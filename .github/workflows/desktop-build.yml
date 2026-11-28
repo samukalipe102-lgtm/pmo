@@ -26,8 +26,11 @@ jobs:
       # npm install já dispara o postinstall (electron-builder install-app-deps),
       # que recompila better-sqlite3 para o ABI do Electron usando a versão LOCAL
       # do electron-builder (25.x) — com o electron já instalado neste ponto.
-      - name: Install dependencies (recompila nativos via postinstall)
-        run: npm install
+      # npm ci instala EXATAMENTE a árvore do package-lock.json (determinístico).
+      # O postinstall (electron-builder install-app-deps) recompila better-sqlite3
+      # para o ABI do Electron usando a versão local do electron-builder.
+      - name: Install dependencies (determinístico + recompila nativos)
+        run: npm ci
 
       # Script npm usa SEMPRE o electron-builder local (25.x), nunca baixa outra versão.
       - name: Build Windows (NSIS + portable)
