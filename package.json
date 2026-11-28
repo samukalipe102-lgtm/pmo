@@ -1,17 +1,78 @@
 {
   "name": "central-pmo-0800",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Central de Solicitações 0800 - PMO (aplicação desktop Electron)",
   "author": "PMO",
   "license": "UNLICENSED",
   "private": true,
   "main": "electron/main.cjs",
   "type": "module",
+  "scripts": {
+    "start": "electron .",
+    "server": "node server/index.js",
+    "dev": "cross-env PMO_DEV=1 electron .",
+    "postinstall": "electron-builder install-app-deps",
+    "build:win": "electron-builder --win --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:portable": "electron-builder --win portable --publish never"
+  },
   "dependencies": {
     "better-sqlite3": "^11.10.0",
     "express": "^4.22.3",
     "googleapis": "^144.0.0",
     "nodemailer": "^6.10.1",
     "pdfkit": "^0.15.2"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.pmo.central0800",
+    "productName": "Central PMO 0800",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/better-sqlite3/**/*",
+      "node_modules/bindings/**/*",
+      "node_modules/file-uri-to-path/**/*"
+    ],
+    "npmRebuild": true,
+    "files": [
+      "electron/**/*",
+      "server/**/*",
+      "web/**/*",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Central-PMO-0800-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Central PMO 0800"
+    },
+    "portable": {
+      "artifactName": "Central-PMO-0800-${version}-portable.${ext}"
+    }
   }
 }

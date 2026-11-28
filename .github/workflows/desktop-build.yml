@@ -22,19 +22,23 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
-      - name: Install dependencies
+      # npm install já dispara o postinstall (electron-builder install-app-deps),
+      # que recompila better-sqlite3 para o ABI do Electron usando a versão LOCAL
+      # do electron-builder (25.x) — com o electron já instalado neste ponto.
+      - name: Install dependencies (recompila nativos via postinstall)
         run: npm install
 
-      # Recompila módulos nativos (better-sqlite3) para o ABI do Electron no mesmo SO alvo.
-      - name: Rebuild native modules for Electron
-        run: npx electron-builder install-app-deps
-
+      # Script npm usa SEMPRE o electron-builder local (25.x), nunca baixa outra versão.
       - name: Build Windows (NSIS + portable)
-        run: npx electron-builder --win --publish never
+        run: npm run build:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: List build output
+        if: always()
+        run: dir release
+        shell: cmd
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
