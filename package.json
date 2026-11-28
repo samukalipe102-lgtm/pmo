@@ -1,6 +1,6 @@
 {
   "name": "central-pmo-0800",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Central de Solicitações 0800 - PMO (aplicação desktop Electron)",
   "author": "PMO",
   "license": "UNLICENSED",
@@ -38,12 +38,12 @@
       "node_modules/file-uri-to-path/**/*"
     ],
     "npmRebuild": true,
+    "includeSubNodeModules": true,
     "files": [
-      "electron/**/*",
-      "server/**/*",
-      "web/**/*",
-      "package.json",
-      "node_modules/**/*"
+      "**/*",
+      "!**/*.map",
+      "!release/**",
+      "!.github/**"
     ],
     "directories": {
       "output": "release"
