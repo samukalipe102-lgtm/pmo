@@ -1,0 +1,280 @@
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import http from 'node:http';
+
+import { initDb, getDb, nextSequence, peekSequence } from './db.js';
+import { initConfig, getConfig, saveConfig } from './config.js';
+import { initGmail, isConnected, getAuthUrl, exchangeCode, sendEmail } from './gmail.js';
+import { initConclude, concluirChamado } from './conclude.js';
+import { SERVICES, getService, buildTree, distinctSelectors } from './catalog.js';
+import { gerarDemanda } from './demands.js';
+import { seedKb } from './kb.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WEB_DIR = path.join(__dirname, '..', 'web');
+const nowBR = () => new Date().toLocaleString('pt-BR');
+
+export async function startServer({ userDataPath } = {}) {
+  initConfig(userDataPath);
+  initDb(userDataPath);
+  initGmail(userDataPath);
+  initConclude(userDataPath);
+  seedKb();
+
+  const app = express();
+  app.use(express.json({ limit: '25mb' }));
+  app.use(express.static(WEB_DIR));
+
+  const db = getDb();
+
+  // ---------- Catálogo / seletores / árvore ----------
+  app.get('/api/services', (req, res) => res.json(SERVICES.map(s => ({
+    id: s.id, nome: s.nome, caminhoNome: s.caminhoNome, produto: s.produto,
+    processo: s.processo, modulo: s.modulo, modalTitulo: s.modalTitulo, pricing: !!s.pricing
+  }))));
+  app.get('/api/service/:id', (req, res) => {
+    const s = getService(req.params.id);
+    if (!s) return res.status(404).json({ error: 'not found' });
+    res.json(s);
+  });
+  app.get('/api/selectors', (req, res) => res.json(distinctSelectors()));
+  app.get('/api/tree', (req, res) => {
+    const { produto, processo, modulo } = req.query;
+    res.json(buildTree({ produto, processo, modulo }));
+  });
+
+  // ---------- Lookups (tamborzinho) ----------
+  app.get('/api/lookup/:tipo', (req, res) => {
+    const tipo = req.params.tipo;
+    const q = (req.query.q || '').toLowerCase();
+    let rows = [];
+    if (tipo === 'clientes') rows = db.prepare('SELECT * FROM clientes ORDER BY nome').all();
+    else if (tipo === 'projetos') rows = db.prepare("SELECT * FROM projetos_peps WHERE situacao!='Encerrado' ORDER BY codigo").all();
+    else if (tipo === 'peps') rows = db.prepare("SELECT * FROM projetos_peps WHERE tipo LIKE 'pep%' ORDER BY codigo").all();
+    else if (tipo === 'chamados') rows = db.prepare('SELECT protocolo, servico_nome, titulo, form_data FROM chamados ORDER BY protocolo DESC LIMIT 50').all()
+      .map(r => ({ ...r, cliente: safeJson(r.form_data).cliente }));
+    else if (tipo === 'socios') rows = distinctCol('socio');
+    else if (tipo === 'gerentes') rows = distinctCol('gerente');
+    else if (tipo === 'centrosCusto') rows = distinctCol('centro_custo').map(x => ({ nome: x.valor }));
+    if (q) rows = rows.filter(r => JSON.stringify(r).toLowerCase().includes(q));
+    res.json(rows);
+  });
+  function distinctCol(col) {
+    return db.prepare(`SELECT DISTINCT ${col} AS valor FROM projetos_peps WHERE ${col} IS NOT NULL`).all();
+  }
+
+  // ---------- Chamados ----------
+  app.get('/api/next-protocolo', (req, res) => res.json({ protocolo: String(peekSequence('protocolo')) }));
+
+  app.post('/api/chamados', (req, res) => {
+    const b = req.body || {};
+    const servico = getService(b.servicoId);
+    if (!servico) return res.status(400).json({ error: 'Serviço inválido' });
+    const protocolo = String(nextSequence('protocolo'));
+    const criado = new Date();
+    const venc = new Date(criado.getTime() + 10 * 60 * 1000); // +10 min
+    db.prepare(`INSERT INTO chamados
+      (protocolo,servico_id,servico_nome,produto,processo,modulo,caminho,natureza,severidade,versao_origem,
+       titulo,descricao,form_data,status,criado_em,vencimento_em,gmail_thread_id,gmail_subject,solicitante_email,solicitante_nome)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      protocolo, servico.id, servico.nome, servico.produto, servico.processo, servico.modulo,
+      servico.caminhoNome, b.natureza || 'Solicitação', b.severidade || 'Média', b.versaoOrigem || '',
+      b.titulo || servico.caminhoNome, b.descricao || '', JSON.stringify(b.formData || {}),
+      'Aberto', criado.toISOString(), venc.toISOString(),
+      b.gmailThreadId || null, b.gmailSubject || null, b.solicitanteEmail || null, b.solicitanteNome || null);
+    db.prepare(`INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)`)
+      .run(protocolo, nowBR(), 'criacao', `Chamado aberto: ${servico.nome}`);
+    res.json({ protocolo, vencimento_em: venc.toISOString() });
+  });
+
+  app.get('/api/chamados', (req, res) => {
+    const rows = db.prepare('SELECT * FROM chamados ORDER BY protocolo DESC').all();
+    res.json(rows.map(r => ({ ...r, form_data: safeJson(r.form_data), conclusao: safeJson(r.conclusao) })));
+  });
+  app.get('/api/chamados/:protocolo', (req, res) => {
+    const r = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
+    if (!r) return res.status(404).json({ error: 'not found' });
+    const timeline = db.prepare('SELECT * FROM timeline WHERE protocolo=? ORDER BY id').all(r.protocolo);
+    const anexos = db.prepare('SELECT * FROM anexos WHERE protocolo=? ORDER BY id').all(r.protocolo);
+    const emails = db.prepare('SELECT * FROM emails WHERE protocolo=? ORDER BY id').all(r.protocolo);
+    res.json({ ...r, form_data: safeJson(r.form_data), conclusao: safeJson(r.conclusao), timeline, anexos, emails });
+  });
+
+  // Validação do protocolo (Pricing Tool)
+  app.get('/api/chamados/:protocolo/resumo', (req, res) => {
+    const p = String(req.params.protocolo).trim();
+    const r = db.prepare('SELECT protocolo,servico_nome,form_data FROM chamados WHERE protocolo=?').get(p);
+    if (!r) return res.json({ found: false });
+    const f = safeJson(r.form_data);
+    res.json({ found: true, protocolo: r.protocolo, cliente: f.cliente || '', servico: r.servico_nome });
+  });
+
+  // ---------- Conclusão ----------
+  app.post('/api/chamados/:protocolo/concluir', async (req, res) => {
+    try {
+      const out = await concluirChamado(req.params.protocolo);
+      res.json(out);
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ---------- Pricing Tool ----------
+  app.post('/api/pricing', (req, res) => {
+    const b = req.body || {};
+    const now = nowBR();
+    if (b.id) {
+      db.prepare('UPDATE pricing SET protocolo=?,status=?,data=?,atualizado_em=? WHERE id=?')
+        .run(b.protocolo || null, b.status || 'Rascunho', JSON.stringify(b.data || {}), now, b.id);
+      return res.json({ id: b.id });
+    }
+    const info = db.prepare('INSERT INTO pricing (protocolo,status,data,criado_em,atualizado_em) VALUES (?,?,?,?,?)')
+      .run(b.protocolo || null, b.status || 'Rascunho', JSON.stringify(b.data || {}), now, now);
+    res.json({ id: info.lastInsertRowid });
+  });
+  app.get('/api/pricing/:id', (req, res) => {
+    const r = db.prepare('SELECT * FROM pricing WHERE id=?').get(req.params.id);
+    if (!r) return res.status(404).json({ error: 'not found' });
+    res.json({ ...r, data: safeJson(r.data) });
+  });
+
+  // Enviar para aprovação (gera PDF revisão -> e-mail real -> resposta aprovação -> status Aprovada)
+  app.post('/api/pricing/:id/aprovar', async (req, res) => {
+    try {
+      const r = db.prepare('SELECT * FROM pricing WHERE id=?').get(req.params.id);
+      if (!r) return res.status(404).json({ error: 'not found' });
+      db.prepare('UPDATE pricing SET status=? WHERE id=?').run('Em revisão', r.id);
+      // (PDF de revisão/aprovação e envio real são montados no handler de pricing-pdf + email)
+      const { gerarPricingPdf } = await import('./pdf/pricing.js');
+      const data = safeJson(r.data);
+      const pdfRev = await gerarPricingPdf(data, { status: 'EM REVISÃO', protocolo: r.protocolo });
+      const sendRev = await sendEmail({
+        to: getConfig().operador.email,
+        subject: `Pricing Tool para aprovação - Chamado ${r.protocolo || ''}`,
+        bodyText: `Segue a Pricing Tool preenchida para revisão e aprovação do chamado ${r.protocolo || ''}.`,
+        attachments: [{ filename: `Pricing_Tool_Revisao_${r.protocolo || r.id}.pdf`, content: pdfRev, mime: 'application/pdf' }]
+      });
+      // resposta de aprovação na mesma thread
+      const pdfApr = await gerarPricingPdf(data, { status: 'APROVADA', protocolo: r.protocolo });
+      const sendApr = await sendEmail({
+        to: getConfig().operador.email,
+        threadId: sendRev.gmail_thread_id,
+        inReplyTo: sendRev.gmail_message_id,
+        subject: `Re: Pricing Tool para aprovação - Chamado ${r.protocolo || ''}`,
+        bodyText: `De acordo, Pricing Tool aprovada para abertura do projeto/PEP.`,
+        attachments: [{ filename: `Pricing_Tool_Aprovada_${r.protocolo || r.id}.pdf`, content: pdfApr, mime: 'application/pdf' }]
+      });
+      db.prepare('UPDATE pricing SET status=? WHERE id=?').run('Aprovada', r.id);
+      if (r.protocolo) {
+        db.prepare('INSERT INTO emails (protocolo,direcao,para,assunto,corpo,gmail_message_id,gmail_thread_id,ts) VALUES (?,?,?,?,?,?,?,?)')
+          .run(r.protocolo, 'enviado', getConfig().operador.email, `Pricing Tool para aprovação`, 'Submissão da Pricing Tool', sendRev.gmail_message_id, sendRev.gmail_thread_id, nowBR());
+      }
+      res.json({ status: 'Aprovada', mode: sendRev.mode });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ---------- Gmail OAuth ----------
+  app.get('/api/gmail/status', (req, res) => {
+    const c = getConfig();
+    res.json({ connected: isConnected(), email: c.gmail.connectedEmail, hasCreds: !!(c.gmail.clientId && c.gmail.clientSecret), hasGemini: !!c.gemini.apiKey });
+  });
+  app.post('/api/gmail/creds', (req, res) => {
+    const { clientId, clientSecret, geminiKey } = req.body || {};
+    const patch = { gmail: {} };
+    if (clientId !== undefined) patch.gmail.clientId = clientId;
+    if (clientSecret !== undefined) patch.gmail.clientSecret = clientSecret;
+    if (geminiKey !== undefined) patch.gemini = { apiKey: geminiKey };
+    saveConfig(patch);
+    res.json({ ok: true });
+  });
+  app.get('/api/gmail/auth-url', (req, res) => {
+    try { res.json({ url: getAuthUrl() }); } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  app.post('/api/gmail/exchange', async (req, res) => {
+    try { res.json(await exchangeCode((req.body || {}).code)); } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // ---------- Receber Demanda no Gmail ----------
+  app.post('/api/demanda', async (req, res) => {
+    try {
+      let servicoId = Number((req.body || {}).servicoId);
+      if (!servicoId || servicoId === 0) servicoId = 1 + Math.floor(Math.random() * 14); // aleatório
+      const demanda = await gerarDemanda(servicoId);
+      const sent = await sendEmail({
+        to: getConfig().operador.email,
+        subject: demanda.subject,
+        bodyText: demanda.body,
+        attachments: demanda.attachments
+      });
+      // registra como e-mail recebido (demanda) sem vínculo a protocolo ainda
+      db.prepare('INSERT INTO emails (direcao,de,para,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run('recebido', demanda.actors.gerente, getConfig().operador.email, demanda.subject, demanda.body,
+          sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(demanda.attachments.map(a => a.filename)), nowBR());
+      res.json({ mode: sent.mode, subject: demanda.subject, anexos: demanda.attachments.map(a => a.filename), servico: demanda.servico.nome, threadId: sent.gmail_thread_id, file: sent.file });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ---------- Resposta manual do operador ----------
+  app.post('/api/chamados/:protocolo/responder', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const ch = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
+      if (!ch) return res.status(404).json({ error: 'not found' });
+      // anexa PDFs já gerados selecionados
+      const anexos = [];
+      for (const rel of (b.anexosSelecionados || [])) {
+        const full = path.join(userDataPath || path.join(process.cwd(), 'data'), rel);
+        if (fs.existsSync(full)) anexos.push({ filename: path.basename(rel).replace(ch.protocolo + '_', ''), content: fs.readFileSync(full), mime: 'application/pdf' });
+      }
+      const sent = await sendEmail({
+        to: b.para || ch.solicitante_email || getConfig().operador.email,
+        cc: b.cc || '',
+        subject: b.assunto || `Re: ${ch.gmail_subject || ch.servico_nome}`,
+        bodyText: b.corpo || '',
+        threadId: ch.gmail_thread_id || undefined,
+        attachments: anexos
+      });
+      db.prepare('INSERT INTO emails (protocolo,direcao,de,para,cc,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        .run(ch.protocolo, 'enviado', getConfig().operador.email, b.para || ch.solicitante_email, b.cc || '', b.assunto, b.corpo, sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(anexos.map(a => a.filename)), nowBR());
+      db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao,meta) VALUES (?,?,?,?,?)')
+        .run(ch.protocolo, nowBR(), 'email_enviado', `Resposta enviada ao solicitante`, JSON.stringify({ gmail_message_id: sent.gmail_message_id, mode: sent.mode }));
+      res.json({ mode: sent.mode, gmail_message_id: sent.gmail_message_id });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ---------- Base de Conhecimento ----------
+  app.get('/api/kb', (req, res) => {
+    const q = (req.query.q || '').toLowerCase();
+    let rows = db.prepare('SELECT id,slug,titulo,palavras_chave,ordem FROM kb_artigos ORDER BY ordem').all();
+    if (q) rows = rows.filter(r => (r.titulo + ' ' + r.palavras_chave).toLowerCase().includes(q));
+    res.json(rows);
+  });
+  app.get('/api/kb/:slug', (req, res) => {
+    const r = db.prepare('SELECT * FROM kb_artigos WHERE slug=?').get(req.params.slug);
+    if (!r) return res.status(404).json({ error: 'not found' });
+    res.json(r);
+  });
+
+  // ---------- PDF download ----------
+  app.get('/api/pdf/*', (req, res) => {
+    const rel = req.params[0];
+    const full = path.join(userDataPath || path.join(process.cwd(), 'data'), rel);
+    if (!fs.existsSync(full)) return res.status(404).end();
+    res.type('application/pdf').send(fs.readFileSync(full));
+  });
+
+  const server = http.createServer(app);
+  const fixedPort = process.env.PMO_PORT ? Number(process.env.PMO_PORT) : 0;
+  await new Promise(resolve => server.listen(fixedPort, '127.0.0.1', resolve));
+  const port = server.address().port;
+  return { port, close: () => server.close() };
+}
+
+function safeJson(s) { try { return JSON.parse(s || '{}'); } catch { return {}; } }
+
+// Permite rodar standalone (npm run server) para desenvolvimento web sem Electron.
+if (process.argv[1] && process.argv[1].endsWith('index.js')) {
+  startServer({ userDataPath: path.join(process.cwd(), 'data') }).then(s => {
+    console.log(`PMO server em http://127.0.0.1:${s.port}`);
+  });
+}

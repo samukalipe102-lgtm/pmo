@@ -1,0 +1,15 @@
+node_modules/
+release/
+dist/
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.eml
+*.log
+.DS_Store
+# Dados sensíveis / PII e configuração local (OAuth, chaves) nunca versionados
+config.json
+pdfs/
+emails-eml/
+_test/

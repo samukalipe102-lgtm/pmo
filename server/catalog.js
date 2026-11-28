@@ -1,0 +1,406 @@
+// Catálogo central dos 14 serviços do PMO.
+// Cada serviço define sua posição na árvore Produto > Processo > Módulo > Caminho
+// e a lista de campos do formulário modal específico.
+//
+// tipos de campo: text | textarea | select | date | checkbox | number | money | lookup
+// lookup = campo de código com tamborzinho (consulta) + borracha (limpar).
+
+export const SERVICES = [
+  {
+    id: 1,
+    nome: '01. Apoio na Elaboração de Propostas',
+    caminhoNome: 'Apoio na Elaboração de Propostas',
+    produto: 'PMO / Apoio Administrativo',
+    processo: 'Propostas e Documentação',
+    modulo: 'Propostas Comerciais',
+    modalTitulo: 'Apoio na Elaboração de Propostas',
+    pricing: true,
+    fields: [
+      { key: 'socio', label: 'Sócio Responsável', type: 'lookup', required: true },
+      { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true },
+      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
+      { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT', 'ADV DEALS'] },
+      { key: 'escritorio', label: 'Escritório', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas', 'Ribeirão Preto'] },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'escopo', label: 'Escopo Resumido', type: 'textarea', required: true },
+      { key: 'premissas', label: 'Premissas e Entregáveis', type: 'textarea', required: true },
+      { key: 'honorarios', label: 'Honorários Estimados', type: 'money', required: true },
+      { key: 'prazo', label: 'Prazo de Entrega', type: 'date', required: true },
+      { key: 'chkLgpd', label: 'Cláusula LGPD', type: 'checkbox', required: true },
+      { key: 'chkConfid', label: 'Confidencialidade', type: 'checkbox', required: true },
+      { key: 'chkResp', label: 'Responsabilidades', type: 'checkbox', required: true },
+      { key: 'chkTemplate', label: 'Template Institucional', type: 'checkbox', required: true }
+    ]
+  },
+  {
+    id: 2,
+    nome: '02. Abertura de Projeto Cobrável',
+    caminhoNome: 'Cadastro de projeto cobrável',
+    produto: 'BS Finanças',
+    processo: 'Projeto Cobrável',
+    modulo: 'Criação de Projetos e/ou Peps',
+    modalTitulo: 'BS FIN - Cadastro de Projeto Cobrável_New',
+    pricing: true,
+    fields: [
+      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
+      { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT', 'ADV DEALS'] },
+      { key: 'escritorioGerente', label: 'Escritório do Gerente Responsável', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] },
+      { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true },
+      { key: 'socio', label: 'Sócio Responsável', type: 'lookup', required: true },
+      { key: 'tipoProjeto', label: 'Tipo de Projeto', type: 'select', required: true, options: ['Consultoria', 'Auditoria', 'Suporte a Auditoria', 'Tax Compliance'] },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'linkSalesforce', label: 'Link Oportunidade Salesforce', type: 'text', required: true },
+      { key: 'linkRisk', label: 'Link/Status Risk', type: 'text', required: true },
+      { key: 'observacoes', label: 'Observações', type: 'textarea', required: false }
+    ],
+    instrucao: 'Anexar ao chamado: Proposta/Contrato assinado ou Minuta + Aceite formal do cliente e Tela do Acceptance Summary Aprovada. Aceite formal entre as áreas (caso trabalho de suporte a Auditoria).'
+  },
+  {
+    id: 3,
+    nome: '03. Abertura de PEP Apoio',
+    caminhoNome: 'Cadastro peps apoio',
+    produto: 'BS Finanças',
+    processo: 'Projeto Cobrável',
+    modulo: 'Criação de Projetos e/ou Peps',
+    modalTitulo: 'BS FIN - Cadastro de PEP Apoio',
+    pricing: true,
+    fields: [
+      { key: 'projetoPrincipal', label: 'Código do Projeto/PEP Principal', type: 'lookup', required: true, placeholder: 'PC.XXX.XXXXXXX-B.XXX' },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'socioPrincipal', label: 'Sócio Principal', type: 'lookup', required: true },
+      { key: 'gerentePrincipal', label: 'Gerente Principal', type: 'lookup', required: true },
+      { key: 'valorTransferido', label: 'Valor a ser Transferido', type: 'money', required: true },
+      { key: 'justificativa', label: 'Justificativa da Divisão', type: 'textarea', required: true },
+      { key: 'centroCusto', label: 'Centro de Custo', type: 'lookup', required: true },
+      { key: 'escritorio', label: 'Escritório', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] },
+      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
+      { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT'] },
+      { key: 'gerentePepApoio', label: 'Gerente PEP Apoio', type: 'lookup', required: true },
+      { key: 'socioPepApoio', label: 'Sócio PEP Apoio', type: 'lookup', required: true }
+    ]
+  },
+  {
+    id: 4,
+    nome: '04. Abertura de PEP Espelho',
+    caminhoNome: 'Cadastro PEP Espelho',
+    produto: 'BS Finanças',
+    processo: 'Projeto Cobrável',
+    modulo: 'Criação de Projetos e/ou Peps',
+    modalTitulo: 'BS FIN - Cadastro de PEP Espelho',
+    pricing: false,
+    fields: [
+      { key: 'projetoOriginal', label: 'Código do Projeto/PEP Original', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'socio', label: 'Sócio', type: 'lookup', required: true },
+      { key: 'gerente', label: 'Gerente', type: 'lookup', required: true },
+      { key: 'motivo', label: 'Motivo da Substituição', type: 'select', required: true, options: ['Correção de Escritório', 'Centro de Custo', 'Outro'] },
+      { key: 'novoEscritorio', label: 'Novo Escritório', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] },
+      { key: 'novoCentroCusto', label: 'Novo Centro de Custo', type: 'lookup', required: true },
+      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
+      { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT'] }
+    ],
+    alerta: 'O PEP Espelho substitui um PEP original para correção cadastral e não deve ser utilizado para incluir novos escopos ou valores (para isso, abra um PEP Apoio). Após a abertura, orientar a transferência dos lançamentos e encerrar o PEP anterior.'
+  },
+  {
+    id: 5,
+    nome: '05. Alterações e Atualizações de Projetos',
+    caminhoNome: 'Alteração de Projeto Cobrável',
+    produto: 'BS Finanças',
+    processo: 'Projeto Cobrável',
+    modulo: 'Alterações/Atualizações',
+    modalTitulo: 'BS FIN - Alteração de Projeto Cobrável',
+    pricing: false,
+    fields: [
+      { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true },
+      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
+      { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT'] },
+      { key: 'function', label: 'Function', type: 'text', required: true },
+      { key: 'escritorio', label: 'Escritório', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] },
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
+      { key: 'pep', label: 'PEP', type: 'lookup', required: true },
+      { key: 'tipoServico', label: 'Tipo de Serviço', type: 'text', required: true },
+      { key: 'bp', label: 'BP', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'socioAtual', label: 'Sócio Atual Projeto/PEP', type: 'text', required: false },
+      { key: 'gerenteAtual', label: 'Gerente Atual Projeto/PEP', type: 'text', required: false },
+      { key: 'secondOwnerAtual', label: 'Second Owner Atual PEP', type: 'text', required: false },
+      { key: 'nomeAtual', label: 'Nome Atual Projeto/PEP', type: 'text', required: false },
+      { key: 'fyAtual', label: 'FY Atual', type: 'text', required: false },
+      { key: 'chkSocioProjeto', label: 'Alteração de sócio do projeto?', type: 'checkbox' },
+      { key: 'chkSocioPep', label: 'Alteração de sócio do Pep?', type: 'checkbox' },
+      { key: 'chkGerenteProjeto', label: 'Alteração de gerente do projeto?', type: 'checkbox' },
+      { key: 'chkGerentePep', label: 'Alteração de gerente do Pep?', type: 'checkbox' },
+      { key: 'chkSecondOwnerPep', label: 'Alteração de second owner do Pep?', type: 'checkbox' },
+      { key: 'chkIncluirSecondOwner', label: 'Inclusão de Second Owner?', type: 'checkbox' },
+      { key: 'chkNomeProjeto', label: 'Alteração de nome do projeto?', type: 'checkbox' },
+      { key: 'chkNomePep', label: 'Alteração de nome do Pep?', type: 'checkbox' },
+      { key: 'chkTipoServico', label: 'Alteração do tipo de serviço?', type: 'checkbox' },
+      { key: 'chkFy', label: 'Alterar FY?', type: 'checkbox' },
+      { key: 'chkOrcamento', label: 'Alteração de orçamento?', type: 'checkbox' }
+    ],
+    alerta: 'Atenção: mensalmente, durante o Fechamento Fiscal, o sistema permanece fechado para alterações. O sistema reabrirá por volta do 5º dia útil do mês sequente.'
+  },
+  {
+    id: 6,
+    nome: '06. Faturamento – Emissão de Honorários',
+    caminhoNome: 'Emissão de Honorários (NF)',
+    produto: 'BS Finanças',
+    processo: 'Faturamento',
+    modulo: 'Honorários (NF)',
+    modalTitulo: 'BS FIN - Faturamento de Nota de Honorários_New',
+    pricing: false,
+    gerarNfse: true,
+    fields: [
+      { key: 'entity', label: 'Entity', type: 'text', required: true, group: 'Entity' },
+      { key: 'fundoInvestimento', label: 'O faturamento é um fundo de Investimento?', type: 'select', required: true, options: ['Sim', 'Não'], group: 'Informações de Faturamento' },
+      { key: 'clientePagadorMesmo', label: 'Cliente pagador é o mesmo da abertura do projeto?', type: 'select', required: true, options: ['Sim', 'Não'], group: 'Informações de Faturamento' },
+      { key: 'tipoCobranca', label: 'Tipo de Cobrança', type: 'select', options: ['Honorários', 'Reembolso', 'Misto'], group: 'Informações de Faturamento' },
+      { key: 'tipoFatura', label: 'Tipo de Fatura', type: 'select', options: ['Nota de Honorários', 'Fatura Complementar'], group: 'Informações de Faturamento' },
+      { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true, group: 'Informações PwC' },
+      { key: 'emailGerente', label: 'Email', type: 'text', required: true, group: 'Informações PwC' },
+      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'], group: 'Informações PwC' },
+      { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT'], group: 'Informações PwC' },
+      { key: 'escritorioGerente', label: 'Escritório do Gerente Responsável', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'], group: 'Informações PwC' },
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true, group: 'Informações do Projeto' },
+      { key: 'numeroPep', label: 'Número do Pep', type: 'lookup', required: true, group: 'Informações do Projeto' },
+      { key: 'escritorioFaturamento', label: 'Escritório de Faturamento / Empresa', type: 'select', required: true, options: ['Jacareí - SP', 'São Paulo - SP', 'Rio de Janeiro - RJ'], group: 'Informações do Projeto' },
+      { key: 'numeroCliente', label: 'Número do Cliente', type: 'lookup', required: true, group: 'Informações do Projeto' },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true, group: 'Informações do Projeto' },
+      { key: 'socio', label: 'Nome do Socio', type: 'lookup', required: true, group: 'Informações do Projeto', nota: 'Anexar documento ISA com dados fiscais.' },
+      { key: 'codigoServicos', label: 'Código de Serviços', type: 'lookup', required: true, group: 'Impostos' },
+      { key: 'moeda', label: 'Moeda do Faturamento', type: 'select', required: true, options: ['BRL', 'USD', 'EUR'], group: 'Impostos' },
+      { key: 'emissao', label: 'Emissão', type: 'date', required: true, group: 'Programação do faturamento' },
+      { key: 'vencimento', label: 'Vencimento', type: 'date', required: true, group: 'Programação do faturamento' },
+      { key: 'valorBruto', label: 'Valor BRUTO', type: 'money', required: true, group: 'Programação do faturamento' },
+      { key: 'historico', label: 'Histórico', type: 'textarea', required: true, group: 'Dados da Nota' },
+      { key: 'contatoNome', label: 'Nome do contato', type: 'text', required: true, group: 'Dados do contato para envio de Nota Fiscal por e-mail' },
+      { key: 'contatoTelefone', label: 'Telefone', type: 'text', group: 'Dados do contato para envio de Nota Fiscal por e-mail' },
+      { key: 'contatoEmail', label: 'Email', type: 'text', required: true, group: 'Dados do contato para envio de Nota Fiscal por e-mail' },
+      { key: 'emailCc', label: 'Email C.C', type: 'text', group: 'E-mail C.C' },
+      { key: 'apNome', label: 'Nome', type: 'text', group: 'Dados do contato de Contas a Pagar do Cliente' },
+      { key: 'apTelefone', label: 'Telefone', type: 'text', group: 'Dados do contato de Contas a Pagar do Cliente' },
+      { key: 'apEmail', label: 'Email', type: 'text', group: 'Dados do contato de Contas a Pagar do Cliente' },
+      { key: 'observacoes', label: 'Observações', type: 'textarea', group: 'Informações Complementares' },
+      { key: 'exigePedidoCompra', label: 'Cliente exige pedido de Compra?', type: 'select', options: ['Selecione uma Opção', 'Sim', 'Não'], group: 'Informações Complementares' },
+      { key: 'exigePortalNfe', label: 'Cliente exige cadastramento da NFe no Portal?', type: 'select', options: ['Selecione uma Opção', 'Sim', 'Não'], group: 'Informações Complementares' }
+    ]
+  },
+  {
+    id: 7,
+    nome: '07. Notas de Débito (Despesas)',
+    caminhoNome: 'Emissão de Nota de Débito',
+    produto: 'BS Finanças',
+    processo: 'Faturamento',
+    modulo: 'Despesas (ND)',
+    modalTitulo: 'BS FIN - Emissão de Nota de Débito',
+    pricing: false,
+    gerarNfse: true,
+    fields: [
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
+      { key: 'codigoPep', label: 'Código do PEP', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'gerente', label: 'Gerente', type: 'lookup', required: true },
+      { key: 'socio', label: 'Sócio', type: 'lookup', required: true },
+      { key: 'tipoDespesa', label: 'Tipo de Despesa', type: 'select', required: true, options: ['Quilometragem', 'Passagens Aéreas', 'Hotel', 'Outras'] },
+      { key: 'valorDespesa', label: 'Valor da Despesa', type: 'money', required: true },
+      { key: 'moeda', label: 'Moeda', type: 'select', required: true, options: ['BRL', 'USD', 'EUR'] },
+      { key: 'dataEmissao', label: 'Data de Emissão', type: 'date', required: true },
+      { key: 'dataVencimento', label: 'Data de Vencimento', type: 'date', required: true },
+      { key: 'historico', label: 'Histórico da ND / Pedido', type: 'textarea', required: true },
+      { key: 'contatoNome', label: 'Nome do Contato', type: 'text', required: true },
+      { key: 'emailCliente', label: 'E-mail do Cliente', type: 'text', required: true },
+      { key: 'emailCc', label: 'E-mail C.C', type: 'text' }
+    ]
+  },
+  {
+    id: 8,
+    nome: '08. Baixa de Despesas (Write Off – WO)',
+    caminhoNome: 'Baixa de Despesas',
+    produto: 'BS Finanças',
+    processo: 'Gestão de Despesas',
+    modulo: 'Write Off (WO)',
+    modalTitulo: 'BS FIN - Baixa de Despesas (Write Off)',
+    pricing: false,
+    fields: [
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
+      { key: 'codigoPep', label: 'Código do PEP', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'gerente', label: 'Gerente', type: 'lookup', required: true },
+      { key: 'socio', label: 'Sócio', type: 'lookup', required: true },
+      { key: 'valorBaixar', label: 'Valor Exato da Despesa a Baixar', type: 'money', required: true },
+      { key: 'naturezaDespesa', label: 'Natureza da Despesa', type: 'select', required: true, options: ['Táxi', 'Almoço com cliente', 'Estacionamento', 'Outros'] },
+      { key: 'motivoBaixa', label: 'Motivo da Baixa', type: 'select', required: true, options: ['Despesa incluída no projeto', 'Cobrança tardia', 'Ausência de comprovantes', 'Outro'] },
+      { key: 'justificativa', label: 'Justificativa Detalhada', type: 'textarea', required: true }
+    ]
+  },
+  {
+    id: 9,
+    nome: '09. Cancelamento de Nota Fiscal',
+    caminhoNome: 'Cancelamento de honorários (NF)',
+    produto: 'BS Finanças',
+    processo: 'Faturamento',
+    modulo: 'Honorários (NF)',
+    modalTitulo: 'BS FIN - Cancelamento de Honorários (NF)',
+    pricing: false,
+    carimboCancelamento: true,
+    fields: [
+      { key: 'numeroNf', label: 'Número da Nota Fiscal', type: 'lookup', required: true },
+      { key: 'dataEmissaoNf', label: 'Data de Emissão da NF', type: 'date', required: true },
+      { key: 'valorBrutoNf', label: 'Valor Bruto da NF', type: 'money', required: true },
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
+      { key: 'codigoPep', label: 'Código do PEP', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'emailDestinatario', label: 'E-mail do Destinatário/Solicitante', type: 'text', required: true },
+      { key: 'motivoCancelamento', label: 'Motivo do Cancelamento', type: 'textarea', required: true },
+      { key: 'justificativa', label: 'Justificativa', type: 'textarea', required: true },
+      { key: 'aprovador', label: 'Aprovador Responsável', type: 'select', required: true, options: ['Sócio Responsável', 'Tax Controller'], group: 'Aprovação Obrigatória' },
+      { key: 'nomeAprovador', label: 'Nome do Aprovador', type: 'text', required: true, group: 'Aprovação Obrigatória' },
+      { key: 'dataAprovacao', label: 'Data da Aprovação', type: 'date', required: true, group: 'Aprovação Obrigatória' }
+    ]
+  },
+  {
+    id: 10,
+    nome: '10. Carta de Correção',
+    caminhoNome: 'Carta de Correção - Nota Fiscal (NF)',
+    produto: 'BS Finanças',
+    processo: 'Faturamento',
+    modulo: 'Honorários (NF)',
+    modalTitulo: 'BS FIN - Carta de Correção (NF)',
+    pricing: false,
+    fields: [
+      { key: 'numeroNf', label: 'Número da Nota Fiscal', type: 'lookup', required: true },
+      { key: 'dataEmissao', label: 'Data de Emissão', type: 'date', required: true },
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
+      { key: 'codigoPep', label: 'Código do PEP', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'campoCorrigir', label: 'Campo a ser corrigido', type: 'text', required: true },
+      { key: 'textoAtual', label: 'Texto Atual', type: 'textarea', required: true },
+      { key: 'textoCorrigido', label: 'Texto Corrigido', type: 'textarea', required: true },
+      { key: 'chkDeclaracao', label: 'Declaro que a correção não altera valores nem tributos', type: 'checkbox', required: true }
+    ]
+  },
+  {
+    id: 11,
+    nome: '11. Encerramento de Projetos',
+    caminhoNome: 'Encerramento de Projeto Cobrável',
+    produto: 'BS Finanças',
+    processo: 'Projeto Cobrável',
+    modulo: 'Encerramento',
+    modalTitulo: 'BS FIN - Encerramento de Projeto Cobrável',
+    pricing: false,
+    fields: [
+      { key: 'elementoCustoPep', label: 'Elemento de Custo PEP', type: 'lookup', required: true },
+      { key: 'socioPep', label: 'Sócio do PEP', type: 'lookup', required: true },
+      { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'emailNotificacao', label: 'E-mail para Notificação', type: 'text', required: true },
+      { key: 'chkSemPendenciaFinanceira', label: 'Sem pendência financeira / trabalho completo', type: 'checkbox', required: true },
+      { key: 'chkSemHorasDespesas', label: 'Sem horas/despesas a lançar', type: 'checkbox', required: true },
+      { key: 'chkSemFaturamentos', label: 'Sem faturamentos/ND/WO pendentes', type: 'checkbox', required: true }
+    ],
+    instrucao: 'Necessária aprovação do sócio. Suporte a arquivo .txt para encerramento em lote.'
+  },
+  {
+    id: 12,
+    nome: '12. Reabertura de Projetos',
+    caminhoNome: 'Reabertura de Projeto Cobrável',
+    produto: 'BS Finanças',
+    processo: 'Projeto Cobrável',
+    modulo: 'Reabertura',
+    modalTitulo: 'BS FIN - Reabertura de Projeto Cobrável',
+    pricing: false,
+    fields: [
+      { key: 'codigoElementoPep', label: 'Código do elemento PEP', type: 'lookup', required: true },
+      { key: 'gerente', label: 'Nome do Gerente', type: 'lookup', required: true },
+      { key: 'socio', label: 'Nome do Sócio', type: 'lookup', required: true },
+      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'emailNotificacao', label: 'E-mail para Notificação', type: 'text', required: true },
+      { key: 'motivoReabertura', label: 'Motivo da reabertura', type: 'textarea', required: true }
+    ],
+    instrucao: 'Aprovação obrigatória do sócio. SLA de 3 dias úteis.'
+  },
+  {
+    id: 13,
+    nome: '13. Atualização Cadastral',
+    caminhoNome: 'BR - EMS - Manutenção de Cadastro',
+    produto: 'BS Finanças',
+    processo: 'Clientes',
+    modulo: 'Cadastro de Entidades',
+    modalTitulo: 'BR - EMS - Formulário para manutenção do cadastro',
+    pricing: false,
+    fields: [
+      { key: 'pridPrincipal', label: 'PRID da entidade principal', type: 'lookup', required: true },
+      { key: 'solicitante', label: 'Nome do solicitante', type: 'text', required: true },
+      { key: 'quantidadeEntidades', label: 'Quantidade de entidades', type: 'number', required: true },
+      { key: 'tipoSolicitacao', label: 'Tipo de solicitação', type: 'select', required: true, options: ['Target', 'Relacionamentos (Hierarquia)', 'Verification Complete', 'Cadastro SAP Clientes (BP)', 'Outros'] },
+      { key: 'socio', label: 'Nome do sócio responsável', type: 'lookup', required: true },
+      { key: 'gerente', label: 'Nome do gerente responsável', type: 'lookup', required: true },
+      { key: 'nomeEntidade', label: 'Nome da entidade principal', type: 'lookup', required: true },
+      { key: 'motivoPrioridade', label: 'Motivo da prioridade', type: 'select', required: true, options: ['Abertura de oportunidade no Salesforce', 'Abertura de projeto cobrável', 'Etapas do processo de risk', 'Faturamento', 'Outros'] },
+      { key: 'documentoEntidade', label: 'Documento da entidade principal', type: 'text', required: true },
+      { key: 'prazoLimite', label: 'Prazo limite da entrega (YYYY-MM-DD)', type: 'date', required: true },
+      { key: 'chkCesTemplate', label: 'Confirmo inclusão do CES Template', type: 'checkbox', required: true }
+    ]
+  },
+  {
+    id: 14,
+    nome: '14. PwC no Cliente',
+    caminhoNome: 'PwC no Cliente',
+    produto: 'PMO / Apoio Administrativo',
+    processo: 'Propostas e Documentação',
+    modulo: 'Homologação',
+    modalTitulo: 'PwC no Cliente - Homologação',
+    pricing: false,
+    fields: [
+      { key: 'solicitante', label: 'Solicitante (Gerente/Sócio)', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente Solicitante', type: 'lookup', required: true },
+      { key: 'cnpj', label: 'CNPJ do Cliente', type: 'text', required: true },
+      { key: 'finalidade', label: 'Finalidade', type: 'select', required: true, options: ['Cadastro de Fornecedor', 'Homologação'] },
+      { key: 'prazoLimite', label: 'Prazo Limite', type: 'date', required: true },
+      { key: 'chkContratoSocial', label: 'Contrato Social', type: 'checkbox' },
+      { key: 'chkExtratos', label: 'Extratos Bancários', type: 'checkbox' },
+      { key: 'chkCertidoes', label: 'Certidões Negativas', type: 'checkbox' },
+      { key: 'chkComprovanteCnpj', label: 'Comprovante CNPJ/Endereço', type: 'checkbox' },
+      { key: 'chkOutros', label: 'Outros', type: 'checkbox' }
+    ]
+  }
+];
+
+export function getService(id) {
+  return SERVICES.find(s => s.id === Number(id));
+}
+
+// Monta a árvore hierárquica Produto > Processo > Módulo > Caminho (sem números na frente).
+export function buildTree(filter = {}) {
+  const tree = {};
+  for (const s of SERVICES) {
+    if (filter.produto && s.produto !== filter.produto) continue;
+    if (filter.processo && s.processo !== filter.processo) continue;
+    if (filter.modulo && s.modulo !== filter.modulo) continue;
+    tree[s.produto] = tree[s.produto] || {};
+    tree[s.produto][s.processo] = tree[s.produto][s.processo] || {};
+    tree[s.produto][s.processo][s.modulo] = tree[s.produto][s.processo][s.modulo] || [];
+    tree[s.produto][s.processo][s.modulo].push({ id: s.id, caminho: s.caminhoNome });
+  }
+  return tree;
+}
+
+// Listas distintas para os selects superiores (Produto/Processo/Módulo).
+export function distinctSelectors() {
+  const produtos = [...new Set(SERVICES.map(s => s.produto))];
+  const byProduto = {};
+  const byProcesso = {};
+  for (const s of SERVICES) {
+    byProduto[s.produto] = byProduto[s.produto] || new Set();
+    byProduto[s.produto].add(s.processo);
+    const key = s.produto + '||' + s.processo;
+    byProcesso[key] = byProcesso[key] || new Set();
+    byProcesso[key].add(s.modulo);
+  }
+  return {
+    produtos,
+    processosPorProduto: Object.fromEntries(Object.entries(byProduto).map(([k, v]) => [k, [...v]])),
+    modulosPorProcesso: Object.fromEntries(Object.entries(byProcesso).map(([k, v]) => [k, [...v]]))
+  };
+}

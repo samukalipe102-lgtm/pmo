@@ -1,0 +1,678 @@
+// Engagement Pricing Tool — formulário completo com cálculo de horas e parcelas.
+(function () {
+  const { el, lookupField, toast } = UI;
+
+  function fmtBRL(n) {
+    const v = Number(n) || 0;
+    return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function parseBRL(s) {
+    if (typeof s === 'number') return s;
+    if (!s) return 0;
+    return parseFloat(String(s).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')) || 0;
+  }
+  const SN = ['Sim', 'Não'];
+
+  // Categorias da distribuição de horas: [custo, venda]
+  const CATEGORIAS = [
+    ['Partner', 2330.16, 6256.80],
+    ['Associate Partner', 675.21, 1813.02],
+    ['Director 2', 598.93, 1608.20],
+    ['Director 1', 598.93, 1608.20],
+    ['Senior Manager 2', 460.38, 1236.19],
+    ['Senior Manager 1', 388.89, 1044.22],
+    ['Manager 2', 288.18, 773.81],
+    ['Manager 1', 231.29, 621.04],
+    ['Senior Associate 2', 125.41, 336.73],
+    ['Senior Associate 1', 101.62, 272.86],
+    ['Associate 2', 71.02, 190.69],
+    ['Associate 1', 66.49, 178.54],
+    ['Administrativo/Specialist', 74.78, 200.79],
+    ['Intern/Aprendiz', 31.94, 85.77]
+  ];
+
+  function render(root, params) {
+    params = params || {};
+    root.innerHTML = '';
+
+    const state = {
+      id: null,
+      protocolo: params.protocolo || null,
+      status: 'Rascunho',
+      inputs: {},        // key -> element
+      required: [],      // {key, label}
+      horas: {},         // categoria -> horas
+      totalHoras: 0,
+      honorarioBruto: 0,
+      taxaMedia: 0,
+      parcelas: [],      // row objects
+      pepCount: 1
+    };
+
+    const wrap = el('div', { class: 'pricing-root' });
+    const sidebar = el('div', { class: 'pt-sidebar' }, [
+      el('div', { class: 'pt-ico', title: 'Visão geral', text: '📊' }),
+      el('div', { class: 'pt-ico sel', title: 'Pricing', text: '＄' })
+    ]);
+    const main = el('div', { class: 'pt-main' });
+    wrap.appendChild(sidebar);
+    wrap.appendChild(main);
+    root.appendChild(wrap);
+
+    // Topo com título e badge de status
+    const statusBadge = el('span', { class: 'pt-status-badge Rascunho', text: 'Rascunho' });
+    main.appendChild(el('div', { style: 'display:flex; align-items:center; gap:12px;' }, [
+      el('h2', { class: 'pt-title', text: 'Engagement Pricing Tool' }),
+      statusBadge,
+      state.protocolo ? el('span', { style: 'color:#6B7280;', text: 'Chamado: ' + state.protocolo }) : null
+    ]));
+
+    function setStatus(s) {
+      state.status = s;
+      statusBadge.textContent = s;
+      statusBadge.className = 'pt-status-badge ' + (s === 'Aprovada' ? 'Aprovada' : (s === 'Rascunho' ? 'Rascunho' : 'Revisao'));
+    }
+
+    // ----- Helpers de campo -----
+    function reg(key, elm, required, label) {
+      state.inputs[key] = elm;
+      if (required) state.required.push({ key, label: label || key });
+      return elm;
+    }
+
+    // field: {key,label,type,options,required,locked,ph,cap,help}
+    function field(f) {
+      const col = el('div', { class: 'pt-field' + (f.locked ? ' locked' : '') });
+      const lbl = el('label', {}, [document.createTextNode(f.label + ' ')]);
+      if (f.required) lbl.appendChild(el('span', { class: 'req', text: '*' }));
+      if (f.help) lbl.appendChild(el('span', { class: 'help-q', 'data-tip': f.help, text: '?' }));
+      col.appendChild(lbl);
+
+      let control;
+      if (f.type === 'select') {
+        control = el('select', {});
+        (f.options || []).forEach(o => control.appendChild(el('option', { value: o, text: o })));
+        if (f.locked) control.disabled = true;
+      } else if (f.type === 'date') {
+        control = el('input', { type: 'date' });
+        if (f.locked) control.disabled = true;
+      } else if (f.type === 'number') {
+        control = el('input', { type: 'number', placeholder: f.ph || '' });
+        if (f.locked) control.disabled = true;
+      } else if (f.type === 'money') {
+        control = el('input', { type: 'text', placeholder: f.ph || 'R$ 0,00' });
+        control.addEventListener('blur', () => { const v = parseBRL(control.value); control.dataset.val = v; control.value = control.value ? fmtBRL(v) : ''; recalcParcelasTotal(); });
+      } else {
+        control = el('input', { type: 'text', placeholder: f.ph || '' });
+        if (f.locked) control.disabled = true;
+      }
+      if (f.onChange) control.addEventListener('change', () => f.onChange(control));
+      reg(f.key, control, f.required, f.label);
+      col.appendChild(control);
+      if (f.cap) col.appendChild(el('div', { class: 'cap' + (f.capCls ? ' ' + f.capCls : ''), text: f.cap }));
+      if (f.after) col.appendChild(f.after);
+      return col;
+    }
+
+    // Campo com lookup (tamborzinho)
+    function lookupFieldCol(f) {
+      const col = el('div', { class: 'pt-field' });
+      const lbl = el('label', {}, [document.createTextNode(f.label + ' ')]);
+      if (f.required) lbl.appendChild(el('span', { class: 'req', text: '*' }));
+      if (f.help) lbl.appendChild(el('span', { class: 'help-q', 'data-tip': f.help, text: '?' }));
+      col.appendChild(lbl);
+      const lf = lookupField({ lookupTipo: f.lookupTipo, placeholder: f.ph || '', onPick: f.onPick });
+      reg(f.key, lf.input, f.required, f.label);
+      col.appendChild(lf.group);
+      if (f.after) col.appendChild(f.after);
+      return col;
+    }
+
+    function section(title) { main.appendChild(el('h3', { class: 'pt-section', text: title })); }
+    function gridRow(cols) { main.appendChild(el('div', { class: 'pt-grid5' }, cols)); }
+
+    // =========================================================
+    // Seção 1 — Dados da PwC
+    // =========================================================
+    section('1. Dados da PwC');
+    gridRow([
+      field({ key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] }),
+      field({ key: 'subLos', label: 'SubLoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT'] }),
+      field({ key: 'businessUnit', label: 'Business Unit', type: 'select', required: true, options: ['Tax Consulting', 'Audit', 'Advisory'] }),
+      field({ key: 'empresaContratada', label: 'Empresa Contratada', type: 'select', required: true, options: ['0008 - PricewaterhouseCoopers Serv...', '0001 - PwC Auditores'] }),
+      field({ key: 'escritorioContratado', label: 'Escritório Contratado', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] })
+    ]);
+
+    // =========================================================
+    // Seção 2 — Dados do Cliente (3 linhas x 5)
+    // =========================================================
+    section('2. Dados do Cliente');
+    gridRow([
+      lookupFieldCol({ key: 'clientePwcBrasil', label: 'Cliente PwC Brasil', type: 'lookup', required: true, lookupTipo: 'clientes' }),
+      field({ key: 'clienteNetwork', label: 'Cliente Network (BP, Nome)', type: 'text', required: true }),
+      field({ key: 'clienteNetworkMesmo', label: 'Cliente Network é o mesmo do Cliente PwC Brasil?', type: 'select', required: true, locked: true, options: ['Automático', 'Sim', 'Não'] }),
+      field({ key: 'municipioClientePagador', label: 'Município do Cliente Pagador', type: 'text', required: true, locked: true, cap: 'Automático' }),
+      field({ key: 'clienteInterTerritory', label: 'Cliente inter-territory PwC?', type: 'select', required: true, options: SN, help: 'Indica se o cliente é de outro território PwC (inter-territory).' })
+    ]);
+    gridRow([
+      lookupFieldCol({ key: 'grupoEconomico', label: 'Grupo Econômico', type: 'lookup', required: true, lookupTipo: 'clientes' }),
+      field({ key: 'numeroGrupoEconomico', label: 'Número do Grupo Econômico', type: 'text', required: true }),
+      field({ key: 'idCluster', label: 'ID Cluster', type: 'text', ph: 'Digite aqui' }),
+      field({ key: 'descCluster', label: 'Descrição Cluster', type: 'text', ph: 'Digite aqui' }),
+      lookupFieldCol({ key: 'codigoIndustria', label: 'Código da Indústria', type: 'lookup', required: true, lookupTipo: 'clientes' })
+    ]);
+    gridRow([
+      field({ key: 'descIndustria', label: 'Descrição da Indústria', type: 'text', required: true }),
+      field({ key: 'contatoNome', label: 'Nome do contato', type: 'text', required: true }),
+      field({ key: 'contatoEmail', label: 'E-mail do contato', type: 'text', required: true }),
+      field({ key: 'emailContasPagar', label: 'Email Contas a Pagar', type: 'text', required: true }),
+      field({ key: 'telContasPagar', label: 'Telefone do Contas a Pagar', type: 'text', required: true })
+    ]);
+
+    // =========================================================
+    // Seção 3 — Dados do Projeto
+    // =========================================================
+    section('3. Dados do Projeto');
+
+    const codProjPrincipal = field({ key: 'codigoProjetoPrincipal', label: 'Código do projeto principal', type: 'text', ph: 'Ex: PC.001.000XXXX', locked: true });
+    const pepPosteriorSel = field({
+      key: 'pepPosteriorAtivo', label: 'PEP apoio negociado posterior ao principal ativo?', type: 'select', required: true, options: SN,
+      onChange: (c) => { const inp = codProjPrincipal.querySelector('input'); inp.disabled = c.value !== 'Sim'; codProjPrincipal.classList.toggle('locked', c.value !== 'Sim'); }
+    });
+    gridRow([
+      pepPosteriorSel,
+      codProjPrincipal,
+      field({ key: 'nomeProjetoPrincipal', label: 'Nome do projeto principal', type: 'text', required: true }),
+      field({ key: 'recorrente', label: 'Recorrente', type: 'select', required: true, options: SN }),
+      field({ key: 'codProjFyAnterior', label: 'Código do Projeto FY Anterior', type: 'text', locked: true })
+    ]);
+
+    // Opportunity ID com contador 18
+    const oppCap = el('div', { class: 'cap', text: '✓ 0/18 caracteres' });
+    const oppField = field({
+      key: 'opportunityId', label: 'Opportunity ID', type: 'text', required: true,
+      onChange: () => { }
+    });
+    oppField.appendChild(oppCap);
+    const oppInput = oppField.querySelector('input');
+    oppInput.addEventListener('input', () => {
+      const n = oppInput.value.length;
+      oppCap.textContent = (n === 18 ? '✓ ' : '✗ ') + n + '/18 caracteres';
+      oppCap.className = 'cap ' + (n === 18 ? 'ok' : 'err');
+    });
+
+    // Chamado BS Finanças (campo-chave)
+    const bsSeal = el('div', { class: 'pt-seal hidden' });
+    const bsCol = lookupFieldCol({
+      key: 'chamadoBsFinancas', label: 'Chamado BS Finanças', type: 'lookup', lookupTipo: 'chamados', ph: '7 dígitos',
+      onPick: (item, input) => { input.value = item.protocolo; validarChamado(item.protocolo); },
+      after: bsSeal
+    });
+    const bsInput = state.inputs.chamadoBsFinancas;
+    async function validarChamado(val) {
+      const p = String(val || '').trim();
+      bsInput.value = p;
+      if (!p) { bsSeal.classList.add('hidden'); state.protocolo = null; return; }
+      try {
+        const r = await API.resumoChamado(p);
+        if (r.found) {
+          state.protocolo = r.protocolo;
+          bsSeal.textContent = `✔ Chamado #${r.protocolo} localizado e vinculado (${r.cliente || '—'} - ${r.servico || '—'})`;
+          bsSeal.className = 'pt-seal';
+        } else {
+          state.protocolo = null;
+          bsSeal.textContent = '✗ Chamado não localizado.';
+          bsSeal.className = 'pt-seal err';
+        }
+      } catch (e) { bsSeal.classList.add('hidden'); }
+    }
+    bsInput.addEventListener('blur', () => validarChamado(bsInput.value));
+    if (state.protocolo) { bsInput.value = state.protocolo; validarChamado(state.protocolo); }
+
+    gridRow([
+      field({ key: 'codProjFyAtual', label: 'Código Do Projeto FY Atual', type: 'text', locked: true }),
+      oppField,
+      field({ key: 'sigiloso', label: 'Sigiloso', type: 'select', required: true, options: SN }),
+      bsCol,
+      field({ key: 'possuiAceiteCliente', label: 'Possui aceite do cliente?', type: 'select', required: true, options: SN })
+    ]);
+    gridRow([
+      field({ key: 'aberturaPreProjeto', label: 'Abertura de pré-projeto?', type: 'select', required: true, options: SN }),
+      field({ key: 'socioProjeto', label: 'Sócio do projeto', type: 'select', required: true, options: ['Selecione', 'João Silva', 'Maria Souza', 'Carlos Lima'] }),
+      field({ key: 'gerenteProjeto', label: 'Gerente do projeto', type: 'select', required: true, options: ['Selecione', 'Ana Paula', 'Pedro Santos', 'Rafael Costa'] }),
+      field({ key: 'dadosNotaFiscal', label: 'Dados da nota fiscal', type: 'text', required: true }),
+      field({ key: 'despesasIncluidas', label: 'Despesas incluídas?', type: 'select', required: true, options: SN })
+    ]);
+    gridRow([
+      field({ key: 'desativarBitributacao', label: 'Desativar bitributação', type: 'select', locked: true, options: ['Não', 'Sim'], cap: 'Bloqueado (somente Admin e status permitido)' }),
+      field({ key: 'overrun', label: 'Overrun', type: 'select', required: true, options: ['N/A', 'Sim', 'Não'], help: 'Indica se o projeto está em overrun (estouro de orçamento).' }),
+      field({ key: 'atualizacaoBsaOverrun', label: 'Atualização BSA/Overrun?', type: 'select', required: true, options: SN, help: 'Atualização do Budget Spending Authorization / Overrun.' }),
+      field({ key: 'perfilProjeto', label: 'Perfil do projeto - PC ou PI', type: 'select', required: true, options: ['PC', 'PI'], help: 'PC = Projeto Cobrável; PI = Projeto Interno.' }),
+      field({ key: 'localPrestacao', label: 'Local prestação de serviço', type: 'select', required: true, options: ['São Paulo - SP', 'Rio de Janeiro - RJ', 'Campinas - SP'] })
+    ]);
+    const duracaoField = field({ key: 'duracaoTotal', label: 'Duração total do projeto', type: 'text', locked: true, cap: 'meses (automático)' });
+    const inicioField = field({ key: 'expectativaInicio', label: 'Expectativa início do projeto', type: 'date', required: true, onChange: calcDuracao });
+    const terminoField = field({ key: 'expectativaTermino', label: 'Expectativa término do projeto', type: 'date', required: true, onChange: calcDuracao });
+    function calcDuracao() {
+      const ini = state.inputs.expectativaInicio.value, fim = state.inputs.expectativaTermino.value;
+      if (ini && fim) {
+        const d1 = new Date(ini), d2 = new Date(fim);
+        const m = Math.max(0, (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth()));
+        state.inputs.duracaoTotal.value = m;
+      }
+    }
+    gridRow([
+      inicioField, terminoField, duracaoField,
+      field({ key: 'chargeCode', label: 'Charge Code', type: 'text' }),
+      field({ key: 'modContratacaoImpostos', label: 'Mod. de contratação impostos incluídos?', type: 'select', required: true, options: SN })
+    ]);
+    const valorPropField = field({ key: 'valorProposta', label: 'Valor da proposta', type: 'money', required: true, ph: 'R$ 0,00' });
+    gridRow([valorPropField, el('div'), el('div'), el('div'), el('div')]);
+
+    // =========================================================
+    // Seção 4 — Dados do Elemento PEP (repetível)
+    // =========================================================
+    section('4. Dados do Elemento PEP');
+    const pepContainer = el('div');
+    main.appendChild(pepContainer);
+    const addPepBtn = el('button', { class: 'pt-add-pep', text: '+ Adicionar um elemento PEP', onclick: () => addPep() });
+    main.appendChild(addPepBtn);
+
+    function addPep() {
+      const idx = state.pepCount;
+      state.pepCount++;
+      const block = el('div', { class: 'pt-pep-block' });
+      block.appendChild(el('div', { class: 'pt-pep-head', text: 'Elemento PEP ' + idx }));
+      const pre = 'pep' + idx + '_';
+      const pepField = (f) => { f.key = pre + f.key; return field(f); };
+      const pepLookup = (f) => { f.key = pre + f.key; return lookupFieldCol(f); };
+
+      block.appendChild(el('div', { class: 'pt-grid5' }, [
+        pepField({ key: 'los', label: 'LoS', type: 'select', options: ['TAX', 'ASSURANCE', 'ADVISORY'] }),
+        pepField({ key: 'subLos', label: 'SubLoS', type: 'select', options: ['TAX TAXES', 'TAX TLS'] }),
+        pepField({ key: 'bu', label: 'BU', type: 'select', options: ['Tax Consulting', 'Audit'] }),
+        pepField({ key: 'empresa', label: 'Empresa', type: 'select', options: ['0008 - PwC Serv...', '0001 - PwC Auditores'] }),
+        pepField({ key: 'escritorio', label: 'Escritório', type: 'select', options: ['PWCSC São Paulo', 'Rio de Janeiro'] })
+      ]));
+      block.appendChild(el('div', { class: 'pt-grid5' }, [
+        pepField({ key: 'despesasIncluidas', label: 'Despesas Incluídas', type: 'select', options: SN }),
+        pepLookup({ key: 'socioPep', label: 'Sócio PEP', type: 'lookup', lookupTipo: 'socios' }),
+        pepLookup({ key: 'gerentePep', label: 'Gerente PEP', type: 'lookup', lookupTipo: 'gerentes' }),
+        pepField({ key: 'secondOwner', label: 'Second Owner', type: 'text' }),
+        pepField({ key: 'fiscalYear', label: 'Fiscal Year', type: 'text', cap: '✓ Ano válido', capCls: 'ok' })
+      ]));
+      block.appendChild(el('div', { class: 'pt-grid5' }, [
+        pepField({ key: 'codPepFyAtual', label: 'Código PEP FY Atual', type: 'text', locked: true }),
+        pepField({ key: 'servicoReferido', label: 'Serviço Referido?', type: 'select', options: SN }),
+        pepField({ key: 'entidadeRefere', label: 'Entidade que refere', type: 'text' }),
+        pepLookup({ key: 'centroCusto', label: 'Centro de custo', type: 'lookup', lookupTipo: 'centrosCusto' }),
+        pepField({ key: 'nomePep', label: 'Nome do PEP', type: 'text' })
+      ]));
+      const proBonoField = pepField({ key: 'percentualProBono', label: 'Percentual pro bono', type: 'number', ph: '0-100' });
+      const proBonoInput = proBonoField.querySelector('input');
+      proBonoInput.disabled = true;
+      block.appendChild(el('div', { class: 'pt-grid5' }, [
+        pepField({ key: 'produto', label: 'Produto', type: 'text' }),
+        pepField({
+          key: 'subTypeJob', label: 'Sub type job', type: 'select', options: ['Standard', 'Pro Bono', 'Fixed Fee'],
+          onChange: (c) => { proBonoInput.disabled = c.value !== 'Pro Bono'; }
+        }),
+        proBonoField,
+        pepField({ key: 'cpi', label: 'É trabalho de CP&I?', type: 'select', options: SN }),
+        pepField({ key: 'receitaBruta', label: 'Receita Bruta', type: 'text', locked: true, cap: 'calculado' })
+      ]));
+      block.appendChild(el('div', { class: 'pt-grid5' }, [
+        pepField({ key: 'oppLineItem', label: 'OPP Line Item', type: 'text', cap: '✓ OK', capCls: 'ok', help: 'Linha de item da oportunidade no Salesforce.' }),
+        el('div'), el('div'), el('div'), el('div')
+      ]));
+      if (idx > 1) {
+        block.appendChild(el('button', { class: 'pt-btn-white', text: '🗑 Remover Elemento PEP ' + idx, onclick: () => block.remove() }));
+      }
+      pepContainer.appendChild(block);
+    }
+    addPep(); // PEP 1
+
+    // =========================================================
+    // Seção 5 — Distribuição de Horas
+    // =========================================================
+    section('5. Distribuição de Horas');
+    const hoursTable = el('table', { class: 'pt-hours' });
+    hoursTable.appendChild(el('thead', {}, [el('tr', {}, ['Categoria do profissional', 'Horas', 'Taxa de custo', 'Taxa de venda', 'Custo CEM (R$)', 'Preço sugerido (R$)'].map(h => el('th', { text: h })))]));
+    const hoursBody = el('tbody');
+    const hoursRows = [];
+    CATEGORIAS.forEach(([cat, custo, venda]) => {
+      const horasInput = el('input', { type: 'number', value: '0', min: '0' });
+      const custoCem = el('td', { text: fmtBRL(0) });
+      const precoSug = el('td', { text: fmtBRL(0) });
+      horasInput.addEventListener('input', recalcHoras);
+      const tr = el('tr', {}, [
+        el('td', { text: cat }),
+        el('td', {}, [horasInput]),
+        el('td', { text: fmtBRL(custo) }),
+        el('td', { text: fmtBRL(venda) }),
+        custoCem, precoSug
+      ]);
+      hoursRows.push({ cat, custo, venda, horasInput, custoCem, precoSug });
+      hoursBody.appendChild(tr);
+    });
+    hoursTable.appendChild(hoursBody);
+    const footHoras = el('td', { text: '0' });
+    const footCusto = el('td', { text: fmtBRL(0) });
+    const footPreco = el('td', { text: fmtBRL(0) });
+    hoursTable.appendChild(el('tfoot', {}, [el('tr', {}, [
+      el('td', { text: 'TOTAL' }), footHoras, el('td', { text: '' }), el('td', { text: '' }), footCusto, footPreco
+    ])]));
+    main.appendChild(hoursTable);
+    const resumoHoras = el('div', { style: 'margin-top:6px; font-weight:700;' });
+    main.appendChild(resumoHoras);
+
+    function recalcHoras() {
+      let totH = 0, totC = 0, totP = 0;
+      hoursRows.forEach(r => {
+        const h = Number(r.horasInput.value) || 0;
+        const c = h * r.custo, p = h * r.venda;
+        r.custoCem.textContent = fmtBRL(c);
+        r.precoSug.textContent = fmtBRL(p);
+        totH += h; totC += c; totP += p;
+      });
+      footHoras.textContent = totH;
+      footCusto.textContent = fmtBRL(totC);
+      footPreco.textContent = fmtBRL(totP);
+      state.totalHoras = totH;
+      state.honorarioBruto = totP;
+      state.taxaMedia = totH > 0 ? totP / totH : 0;
+      resumoHoras.textContent = `Honorário Bruto: ${fmtBRL(totP)} | Total de Horas: ${totH} | Taxa média: ${fmtBRL(state.taxaMedia)}`;
+      // reflete em seção 6
+      if (state.inputs.honorarioBrutoFat) state.inputs.honorarioBrutoFat.value = fmtBRL(totP);
+      if (state.inputs.qtdTotalHoras) state.inputs.qtdTotalHoras.value = totH;
+      if (state.inputs.taxaMediaProjeto) state.inputs.taxaMediaProjeto.value = fmtBRL(state.taxaMedia);
+      recalcParcelasTotal();
+    }
+
+    // =========================================================
+    // Seção 6 — Faturamento e Recebimento
+    // =========================================================
+    section('6. Faturamento e Recebimento');
+    gridRow([
+      field({ key: 'prazoPagamentoDias', label: 'Prazo do pagamento (dias)', type: 'number', onChange: () => recalcParcelas() }),
+      field({ key: 'ultimaParcelaEntrega', label: 'Última parcela atrelada à entrega?', type: 'select', options: SN }),
+      field({ key: 'operacaoRiscoSacado', label: 'Operação risco sacado?', type: 'select', options: SN, help: 'Antecipação de recebíveis / risco sacado.' }),
+      field({ key: 'taxaRiscoSacado', label: 'Taxa Risco Sacado', type: 'text', ph: 'Ex: 0,50%' }),
+      field({ key: 'honorarioBrutoFat', label: 'Honorário Bruto', type: 'text', locked: true })
+    ]);
+    gridRow([
+      field({ key: 'clientePagador', label: 'Cliente pagador', type: 'text' }),
+      field({ key: 'moedaFaturamento', label: 'Moeda faturamento', type: 'select', required: true, options: ['BRL', 'USD', 'EUR'] }),
+      field({ key: 'taxaCambio', label: 'Taxa (obrigatório)', type: 'text', ph: 'câmbio' }),
+      field({ key: 'honorarioMoedaEstrangeira', label: 'Honorário Bruto em moeda estrangeira', type: 'text', locked: true, cap: 'calculado' }),
+      field({ key: 'faturamentoMoedaEstrangeira', label: 'Faturamento em Moeda Estrangeira', type: 'select', options: SN })
+    ]);
+    gridRow([
+      field({ key: 'dataInicioProjeto', label: 'Data de início do projeto', type: 'date', onChange: () => recalcParcelas() }),
+      field({ key: 'dataFimProjeto', label: 'Data de fim do projeto', type: 'date', onChange: () => recalcParcelas() }),
+      field({ key: 'qtdTotalHoras', label: 'Quantidade total de horas', type: 'text', locked: true }),
+      field({ key: 'taxaMediaProjeto', label: 'Taxa média do projeto', type: 'text', locked: true, cap: 'calculado' }),
+      el('div')
+    ]);
+
+    // Barra de automação de parcelas
+    const qtdParcelasSel = el('select', { style: 'height:34px; border:1px solid #D1D5DB; border-radius:4px;' });
+    for (let i = 1; i <= 24; i++) qtdParcelasSel.appendChild(el('option', { value: String(i), text: String(i) }));
+    main.appendChild(el('div', { class: 'pt-auto-bar' }, [
+      el('span', { text: 'Quantidade de Parcelas:' }),
+      qtdParcelasSel,
+      el('button', { class: 'pt-btn-orange', text: '⚡ Gerar Parcelas Automaticamente', onclick: () => gerarParcelas(Number(qtdParcelasSel.value)) }),
+      el('button', { class: 'pt-btn-gray', text: '+ Adicionar Parcela', onclick: () => addParcela() })
+    ]));
+
+    // Tabela de parcelas (cabeçalho laranja)
+    const parcCols = ['Parcela', 'Já faturada', 'Emissão', 'Vencimento', 'Prazo pgto (meses)', 'Vlr líq. ACCA', 'Valor Bruto', 'Recebimento', 'Prev. WIP', 'Horas x Mês', 'Saldo/WP cov.', 'Custo fin.', 'Saldo Total', '% (fat)', 'Total unc.', 'Time unc.', 'Ação'];
+    const parcTable = el('table', { class: 'pt-parcelas' });
+    parcTable.appendChild(el('thead', {}, [el('tr', {}, parcCols.map(h => el('th', { text: h })))]));
+    const parcBody = el('tbody');
+    parcTable.appendChild(parcBody);
+    main.appendChild(parcTable);
+
+    const parcTotalBar = el('div', { class: 'pt-parcel-total' });
+    main.appendChild(parcTotalBar);
+
+    function taxaRiscoNum() {
+      const op = state.inputs.operacaoRiscoSacado.value;
+      if (op !== 'Sim') return 0;
+      return (parseFloat(String(state.inputs.taxaRiscoSacado.value).replace('%', '').replace(',', '.')) || 0) / 100;
+    }
+
+    // Representação de uma parcela como objeto + linha de UI
+    function makeParcelaRow(p) {
+      const jaFat = el('input', { type: 'checkbox' }); jaFat.checked = !!p.jaFaturada;
+      const emissao = el('input', { type: 'date', value: p.emissao || '' });
+      const vencimento = el('input', { type: 'date', value: p.vencimento || '' });
+      const prazoMeses = el('td', { text: String(p.prazoMeses || 0) });
+      const acca = el('input', { type: 'text', value: fmtBRL(p.acca || 0) });
+      const valorBruto = el('input', { type: 'text', value: fmtBRL(p.valorBruto || 0) });
+      const recebimento = el('input', { type: 'date', value: p.recebimento || '' });
+      const prevWip = el('td', { text: fmtBRL(p.prevWip || 0) });
+      const horasMes = el('td', { text: (p.horasMes || 0).toFixed(1) });
+      const saldoWp = el('td', { text: fmtBRL(p.saldoWp || 0) });
+      const custoFin = el('td', { text: fmtBRL(p.custoFin || 0) });
+      const saldoTotal = el('td', { text: fmtBRL(p.saldoTotal || 0) });
+      const pct = el('input', { type: 'text', value: (p.pct || 0).toFixed(2) });
+      const totalUnc = el('td', { text: fmtBRL(p.totalUnc || 0) });
+      const timeUnc = el('td', { text: fmtBRL(p.timeUnc || 0) });
+
+      p._ui = { jaFat, emissao, vencimento, prazoMeses, acca, valorBruto, recebimento, prevWip, horasMes, saldoWp, custoFin, saldoTotal, pct, totalUnc, timeUnc };
+
+      const prazoDias = Number(state.inputs.prazoPagamentoDias.value) || 0;
+      emissao.addEventListener('change', () => { p.emissao = emissao.value; applyPrazo(p, prazoDias); recalcParcelasTotal(); syncRow(p); });
+      pct.addEventListener('input', () => { p.pct = parseFloat(pct.value.replace(',', '.')) || 0; p.valorBruto = state.honorarioBruto * p.pct / 100; p.acca = p.valorBruto * 0.8585; syncRow(p); recalcParcelasTotal(); });
+      valorBruto.addEventListener('blur', () => { p.valorBruto = parseBRL(valorBruto.value); p.pct = state.honorarioBruto ? (p.valorBruto / state.honorarioBruto) * 100 : 0; p.acca = p.valorBruto * 0.8585; syncRow(p); recalcParcelasTotal(); });
+      acca.addEventListener('blur', () => { p.acca = parseBRL(acca.value); syncRow(p); });
+      jaFat.addEventListener('change', () => { p.jaFaturada = jaFat.checked; recalcParcelasTotal(); });
+
+      const trash = el('span', { class: 'trash', title: 'Remover parcela', text: '🗑', onclick: () => { const i = state.parcelas.indexOf(p); if (i >= 0) state.parcelas.splice(i, 1); renderParcelas(); } });
+
+      return el('tr', {}, [
+        el('td', { text: String(p.numero) }),
+        el('td', {}, [jaFat]),
+        el('td', {}, [emissao]),
+        el('td', {}, [vencimento]),
+        prazoMeses,
+        el('td', {}, [acca]),
+        el('td', {}, [valorBruto]),
+        el('td', {}, [recebimento]),
+        prevWip, horasMes, saldoWp, custoFin, saldoTotal,
+        el('td', {}, [pct]),
+        totalUnc, timeUnc,
+        el('td', {}, [trash])
+      ]);
+    }
+
+    function syncRow(p) {
+      if (!p._ui) return;
+      p._ui.acca.value = fmtBRL(p.acca || 0);
+      p._ui.valorBruto.value = fmtBRL(p.valorBruto || 0);
+      p._ui.vencimento.value = p.vencimento || '';
+      p._ui.recebimento.value = p.recebimento || '';
+      p._ui.prazoMeses.textContent = String(p.prazoMeses || 0);
+      p._ui.prevWip.textContent = fmtBRL(p.prevWip || 0);
+      p._ui.horasMes.textContent = (p.horasMes || 0).toFixed(1);
+      p._ui.saldoWp.textContent = fmtBRL(p.saldoWp || 0);
+      p._ui.custoFin.textContent = fmtBRL(p.custoFin || 0);
+      p._ui.saldoTotal.textContent = fmtBRL(p.saldoTotal || 0);
+      p._ui.pct.value = (p.pct || 0).toFixed(2);
+      p._ui.totalUnc.textContent = fmtBRL(p.totalUnc || 0);
+      p._ui.timeUnc.textContent = fmtBRL(p.timeUnc || 0);
+    }
+
+    function applyPrazo(p, dias) {
+      if (!p.emissao) return;
+      const base = new Date(p.emissao);
+      const venc = new Date(base.getTime()); venc.setDate(venc.getDate() + dias);
+      p.vencimento = venc.toISOString().slice(0, 10);
+      p.recebimento = p.vencimento;
+      p.prazoMeses = Math.round(dias / 30);
+    }
+
+    function addMonths(dateStr, m) {
+      const d = new Date(dateStr); d.setMonth(d.getMonth() + m); return d.toISOString().slice(0, 10);
+    }
+
+    function gerarParcelas(n) {
+      n = n || 1;
+      state.parcelas = [];
+      const ini = state.inputs.dataInicioProjeto.value || state.inputs.expectativaInicio.value;
+      const fim = state.inputs.dataFimProjeto.value || state.inputs.expectativaTermino.value;
+      const ultimaEntrega = state.inputs.ultimaParcelaEntrega.value === 'Sim';
+      const dias = Number(state.inputs.prazoPagamentoDias.value) || 0;
+      const hb = state.honorarioBruto;
+      const totH = state.totalHoras;
+      const taxaRisco = taxaRiscoNum();
+
+      let acumuladoPct = 0, acumuladoBruto = 0, acumuladoRealizado = 0;
+      for (let i = 1; i <= n; i++) {
+        const p = { numero: i, jaFaturada: false };
+        // Emissão
+        if (!ini) p.emissao = '';
+        else if (n === 1) p.emissao = (ultimaEntrega && fim) ? fim : ini;
+        else {
+          // distribui mensalmente entre início e fim
+          if (i === n && ultimaEntrega && fim) p.emissao = fim;
+          else p.emissao = addMonths(ini, i - 1);
+        }
+        applyPrazo(p, dias);
+        // percentual
+        let pct = 100 / n;
+        if (i === n) pct = 100 - acumuladoPct; // ajusta última
+        pct = Math.round(pct * 100) / 100;
+        acumuladoPct += pct;
+        p.pct = pct;
+        // valor bruto
+        let vb = Math.round(hb * pct / 100 * 100) / 100;
+        if (i === n) vb = Math.round((hb - acumuladoBruto) * 100) / 100;
+        acumuladoBruto += vb;
+        p.valorBruto = vb;
+        p.acca = Math.round(vb * 0.8585 * 100) / 100;
+        p.horasMes = totH / n;
+        // acumulados faturado vs realizado
+        const realizado = hb / n; // realização linear estimada
+        acumuladoRealizado += realizado;
+        p.prevWip = Math.round((acumuladoRealizado - acumuladoBruto) * 100) / 100;
+        p.saldoWp = Math.round((hb - acumuladoBruto) * 100) / 100;
+        p.custoFin = Math.round(vb * taxaRisco * 100) / 100;
+        p.saldoTotal = Math.round((p.saldoWp - p.custoFin) * 100) / 100;
+        p.totalUnc = Math.round((hb - acumuladoBruto) * 100) / 100;
+        p.timeUnc = Math.round((p.totalUnc) * (totH ? 1 : 0) * 100) / 100;
+        state.parcelas.push(p);
+      }
+      renderParcelas();
+    }
+
+    function addParcela() {
+      const num = state.parcelas.length + 1;
+      const p = { numero: num, jaFaturada: false, pct: 0, valorBruto: 0, acca: 0, emissao: '', vencimento: '', recebimento: '', prazoMeses: 0, horasMes: 0, prevWip: 0, saldoWp: 0, custoFin: 0, saldoTotal: 0, totalUnc: 0, timeUnc: 0 };
+      state.parcelas.push(p);
+      renderParcelas();
+    }
+
+    function renderParcelas() {
+      parcBody.innerHTML = '';
+      state.parcelas.forEach((p, i) => { p.numero = i + 1; parcBody.appendChild(makeParcelaRow(p)); });
+      recalcParcelasTotal();
+    }
+
+    function recalcParcelasTotal() {
+      let somaPct = 0, somaBruto = 0;
+      state.parcelas.forEach(p => { somaPct += (p.pct || 0); somaBruto += (p.valorBruto || 0); });
+      somaPct = Math.round(somaPct * 100) / 100;
+      state.somaPercentual = somaPct;
+      if (Math.abs(somaPct - 100) < 0.001 || state.parcelas.length === 0) {
+        parcTotalBar.className = 'pt-parcel-total ok';
+        parcTotalBar.textContent = `✔ Total das Parcelas: ${somaPct.toFixed(2)}% | ${fmtBRL(somaBruto)}`;
+      } else {
+        parcTotalBar.className = 'pt-parcel-total err';
+        parcTotalBar.textContent = `⚠ Total das Parcelas: ${somaPct.toFixed(2)}% | diferença de ${(100 - somaPct).toFixed(2)}% | ${fmtBRL(somaBruto)}`;
+      }
+    }
+    recalcParcelasTotal();
+
+    // =========================================================
+    // Rodapé — Resumo do Projeto + ações
+    // =========================================================
+    section('Resumo do Projeto');
+
+    function collectData() {
+      const data = {};
+      for (const [k, elm] of Object.entries(state.inputs)) {
+        if (!elm) continue;
+        if (elm.type === 'checkbox') data[k] = elm.checked;
+        else if (elm.dataset && elm.dataset.val != null && elm.type === 'text' && /R\$/.test(elm.value)) data[k] = Number(elm.dataset.val);
+        else data[k] = elm.value;
+      }
+      data.valorProposta = parseBRL(state.inputs.valorProposta.value);
+      data.totalHoras = state.totalHoras;
+      data.honorarioBruto = state.honorarioBruto;
+      data.taxaMedia = state.taxaMedia;
+      data.somaPercentual = state.somaPercentual || 0;
+      data.parcelas = state.parcelas.map(p => ({
+        numero: p.numero, jaFaturada: p.jaFaturada, emissao: p.emissao, vencimento: p.vencimento,
+        recebimento: p.recebimento, prazoMeses: p.prazoMeses, pct: p.pct, valorBruto: p.valorBruto,
+        acca: p.acca, horasMes: p.horasMes, prevWip: p.prevWip, saldoWp: p.saldoWp, custoFin: p.custoFin,
+        saldoTotal: p.saldoTotal, totalUnc: p.totalUnc, timeUnc: p.timeUnc
+      }));
+      return data;
+    }
+
+    async function salvarRascunho(silent) {
+      try {
+        const out = await API.savePricing({ id: state.id || undefined, protocolo: state.protocolo || null, status: state.status === 'Aprovada' ? 'Aprovada' : 'Rascunho', data: collectData() });
+        if (out.id) state.id = out.id;
+        if (state.status !== 'Aprovada') setStatus('Rascunho');
+        if (!silent) toast('Rascunho salvo (#' + state.id + ').', 'ok');
+        return out.id;
+      } catch (e) { toast('Erro ao salvar: ' + e.message, 'err'); throw e; }
+    }
+
+    function missingRequired() {
+      const miss = [];
+      state.required.forEach(r => {
+        const elm = state.inputs[r.key];
+        if (!elm) return;
+        const v = String(elm.value || '').trim();
+        if (!v || v === 'Selecione' || v === 'Automático') miss.push(r.label);
+      });
+      return miss;
+    }
+
+    async function enviarAprovacao() {
+      // 1) salva primeiro
+      try { await salvarRascunho(true); } catch (e) { return; }
+      // 2) valida obrigatórios
+      const miss = missingRequired();
+      if (miss.length) { alert('Preencha os campos obrigatórios:\n\n- ' + miss.join('\n- ')); toast('Campos obrigatórios pendentes.', 'err'); return; }
+      // 3) exige chamado válido
+      if (!state.protocolo) { alert('Vincule um Chamado BS Finanças válido antes de enviar para aprovação.'); toast('Chamado BS Finanças não vinculado.', 'err'); return; }
+      try {
+        await API.savePricing({ id: state.id, protocolo: state.protocolo, status: 'Em revisão', data: collectData() });
+        setStatus('Em revisão');
+        await API.aprovarPricing(state.id);
+        setStatus('Aprovada');
+        toast('Pricing Tool aprovada', 'ok');
+      } catch (e) { toast('Erro ao aprovar: ' + e.message, 'err'); }
+    }
+
+    async function excluir() {
+      UI.confirmModal('Excluir', 'Deseja descartar esta Pricing Tool?', () => { render(root, params); toast('Pricing Tool descartada.', 'ok'); });
+    }
+
+    main.appendChild(el('div', { class: 'pt-auto-bar' }, [
+      el('button', { class: 'pt-btn-gray', text: 'Salvar Rascunho', onclick: () => salvarRascunho(false) }),
+      el('button', { class: 'pt-btn-orange pt-btn-send', text: 'Enviar para aprovação', onclick: enviarAprovacao }),
+      el('button', { class: 'pt-btn-white', text: 'Excluir', onclick: excluir })
+    ]));
+
+    // inicializa cálculos
+    recalcHoras();
+  }
+
+  window.Pricing = { render };
+})();

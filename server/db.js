@@ -1,0 +1,169 @@
+import Database from 'better-sqlite3';
+import path from 'node:path';
+import fs from 'node:fs';
+
+let db = null;
+
+export function initDb(userDataPath) {
+  const dir = userDataPath || path.join(process.cwd(), 'data');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'pmo-central.sqlite');
+  db = new Database(file);
+  db.pragma('journal_mode = WAL');
+  createSchema();
+  seedSequences();
+  return db;
+}
+
+export function getDb() {
+  if (!db) throw new Error('DB not initialized');
+  return db;
+}
+
+function createSchema() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sequences (
+      name TEXT PRIMARY KEY,
+      value INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS chamados (
+      protocolo       TEXT PRIMARY KEY,         -- 7 digitos numericos puros, ex 2566660
+      servico_id      INTEGER NOT NULL,          -- 1..14
+      servico_nome    TEXT NOT NULL,
+      produto         TEXT,
+      processo        TEXT,
+      modulo          TEXT,
+      caminho         TEXT,
+      natureza        TEXT,
+      severidade      TEXT,
+      versao_origem   TEXT,
+      titulo          TEXT,
+      descricao       TEXT,
+      form_data       TEXT,                      -- JSON com todos os campos do modal especifico
+      status          TEXT NOT NULL DEFAULT 'Aberto',   -- Aberto | Em andamento | Concluido | Cancelado
+      criado_em       TEXT NOT NULL,
+      vencimento_em   TEXT NOT NULL,             -- +10 minutos
+      concluido_em    TEXT,
+      conclusao       TEXT,                      -- JSON com resultado oficial (codigos gerados, NF, etc)
+      gmail_thread_id TEXT,
+      gmail_subject   TEXT,
+      solicitante_email TEXT,
+      solicitante_nome  TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS timeline (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      protocolo   TEXT NOT NULL,
+      ts          TEXT NOT NULL,
+      tipo        TEXT NOT NULL,                 -- criacao | status | email_enviado | email_recebido | pdf | conclusao
+      descricao   TEXT NOT NULL,
+      meta        TEXT                           -- JSON opcional (gmail_message_id, arquivo, etc)
+    );
+
+    CREATE TABLE IF NOT EXISTS anexos (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      protocolo   TEXT,
+      nome        TEXT NOT NULL,
+      mime        TEXT NOT NULL,
+      origem      TEXT,                          -- gerado | recebido | upload
+      caminho_rel TEXT,                          -- caminho relativo no diretorio de dados
+      criado_em   TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pricing (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      protocolo   TEXT,                          -- Chamado BS Financas vinculado (7 digitos) ou null (rascunho)
+      status      TEXT NOT NULL DEFAULT 'Rascunho', -- Rascunho | Em revisao | Aprovada
+      data        TEXT NOT NULL,                 -- JSON completo das 6 secoes
+      criado_em   TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS clientes (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome        TEXT NOT NULL,
+      cnpj        TEXT,
+      grupo_economico TEXT,
+      socio       TEXT,
+      gerente     TEXT,
+      los         TEXT,
+      escritorio  TEXT,
+      criado_em   TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS projetos_peps (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      codigo        TEXT NOT NULL UNIQUE,        -- PC.XXX.XXXXXXX ou PC.XXX.XXXXXXX-B.XXX
+      tipo          TEXT NOT NULL,               -- projeto | pep_principal | pep_apoio | pep_espelho
+      projeto_pai   TEXT,
+      cliente       TEXT,
+      socio         TEXT,
+      gerente       TEXT,
+      centro_custo  TEXT,
+      escritorio    TEXT,
+      los           TEXT,
+      situacao      TEXT DEFAULT 'Ativo',        -- Ativo | Substituido | Encerrado
+      protocolo     TEXT,                        -- chamado que o originou
+      criado_em     TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS emails (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      protocolo       TEXT,
+      direcao         TEXT NOT NULL,             -- enviado | recebido
+      de              TEXT,
+      para            TEXT,
+      cc              TEXT,
+      assunto         TEXT,
+      corpo           TEXT,
+      gmail_message_id TEXT,
+      gmail_thread_id  TEXT,
+      anexos          TEXT,                      -- JSON lista de nomes
+      ts              TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS kb_artigos (
+      id        INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug      TEXT UNIQUE,
+      titulo    TEXT NOT NULL,
+      palavras_chave TEXT,
+      conteudo  TEXT NOT NULL,                   -- markdown/html
+      ordem     INTEGER DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS config (
+      chave TEXT PRIMARY KEY,
+      valor TEXT
+    );
+  `);
+}
+
+function seedSequences() {
+  const up = db.prepare('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)');
+  // Protocolo comeca em 2566660 (primeiro chamado usa 2566660).
+  up.run('protocolo', 2566660);
+  // NFS-e comeca em 0000142; primeira emissao gera 0000143.
+  up.run('nfse', 142);
+  // Sequenciais de projeto (parte numerica apos PC.008.)
+  up.run('projeto', 4124);
+}
+
+export function nextSequence(name) {
+  const tx = db.transaction(() => {
+    const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get(name);
+    const current = row ? row.value : 0;
+    const next = name === 'protocolo' ? current : current + 1;
+    // protocolo: retorna o atual e incrementa para o proximo
+    const used = name === 'protocolo' ? current : next;
+    const stored = name === 'protocolo' ? current + 1 : next;
+    db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(stored, name);
+    return used;
+  });
+  return tx();
+}
+
+export function peekSequence(name) {
+  const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get(name);
+  return row ? row.value : 0;
+}

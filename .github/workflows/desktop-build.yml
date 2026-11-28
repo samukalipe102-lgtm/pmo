@@ -1,0 +1,55 @@
+name: Build Desktop (.exe)
+
+# Gera o executável Windows (instalador NSIS + portátil) no runner windows-latest.
+# Dispara ao criar uma tag v* (ex. v1.0.0) ou manualmente (workflow_dispatch).
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      # Recompila módulos nativos (better-sqlite3) para o ABI do Electron no mesmo SO alvo.
+      - name: Rebuild native modules for Electron
+        run: npx electron-builder install-app-deps
+
+      - name: Build Windows (NSIS + portable)
+        run: npx electron-builder --win --publish never
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Central-PMO-0800-windows
+          path: |
+            release/*.exe
+          if-no-files-found: error
+
+      # Em tags v*, anexa o .exe à Release (somente github-actions[bot] consegue anexar assets).
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Central de Solicitações 0800 - PMO</title>
+<link rel="stylesheet" href="css/portal.css" />
+<link rel="stylesheet" href="css/pricing.css" />
+</head>
+<body>
+  <!-- Faixa laranja superior -->
+  <header id="topbar">
+    <div class="avatar" title="Samuel Filipe"></div>
+  </header>
+
+  <!-- Barra de menu sub-superior -->
+  <nav id="menubar">
+    <a href="#" data-nav="portal" class="mi"><span class="ico">🏠</span> Principal <span class="caret">▾</span></a>
+    <a href="#" data-nav="kb" class="mi"><span class="ico">📚</span> Base de Conhecimento</a>
+    <a href="#" data-nav="novo" class="mi"><span class="ico">🆕</span> Novo Chamado</a>
+    <a href="#" data-nav="lista" class="mi"><span class="ico">📋</span> Lista de Chamados</a>
+    <a href="#" data-nav="pricing" class="mi"><span class="ico">💲</span> Pricing Tool</a>
+    <a href="#" data-nav="demanda" class="mi"><span class="ico">📩</span> Receber Demanda no Gmail</a>
+    <a href="#" data-nav="gmail" class="mi"><span class="ico">🔑</span> Status Gmail (OAuth)</a>
+  </nav>
+
+  <!-- Área de conteúdo -->
+  <main id="content"></main>
+
+  <!-- Barra de abas inferior estilo ERP desktop -->
+  <footer id="tabbar">
+    <div class="tab active" data-tab="portal">Portal Corporativo</div>
+  </footer>
+
+  <!-- Widget de ajuda flutuante -->
+  <div id="help-widget" title="Precisa de ajuda?">
+    <div class="help-icon">💬</div>
+    <div class="help-balloon">Precisa de ajuda?</div>
+  </div>
+
+  <!-- Overlay para modais -->
+  <div id="overlay" class="hidden"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/portal.js"></script>
+  <script src="js/novo-chamado.js"></script>
+  <script src="js/modals.js"></script>
+  <script src="js/lista.js"></script>
+  <script src="js/pricing.js"></script>
+  <script src="js/demanda.js"></script>
+  <script src="js/gmail.js"></script>
+  <script src="js/kb.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
