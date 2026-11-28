@@ -38,32 +38,47 @@
     ]));
     root.appendChild(credBox);
 
-    // Conexão OAuth
+    // Conexão OAuth — fluxo AUTOMÁTICO (abre o navegador e captura o login sozinho)
     const connBox = el('fieldset', {}, [el('legend', { text: 'Conexão OAuth' })]);
-    const codeInput = el('input', { type: 'text', style: 'width:420px;', placeholder: 'Cole aqui o código retornado' });
-    connBox.appendChild(el('div', { class: 'btn-row', style: 'justify-content:flex-start;' }, [
+    const statusLine = el('div', { style: 'margin:4px 0; color:#333;' });
+    connBox.appendChild(statusLine);
+
+    const connectBtn = el('button', {
+      class: 'btn primary', text: '🔗 Conectar Gmail (abre o navegador)', onclick: async () => {
+        connectBtn.disabled = true;
+        statusLine.textContent = 'Abrindo o navegador para autorização...';
+        try {
+          const { url } = await API.gmailConnectUrl();          // inicia o loopback e devolve a URL
+          window.open(url, '_blank');                            // abre a tela de login do Google
+          statusLine.textContent = 'Aguardando você entrar na conta e autorizar no navegador...';
+          const out = await API.gmailConnectWait();              // segura até o Google redirecionar
+          toast('Gmail conectado: ' + (out.email || 'OK'), 'ok');
+          render(root);
+        } catch (e) {
+          statusLine.textContent = '';
+          toast('Erro: ' + e.message, 'err');
+          connectBtn.disabled = false;
+        }
+      }
+    });
+    connBox.appendChild(el('div', { class: 'btn-row', style: 'justify-content:flex-start;' }, [connectBtn]));
+    connBox.appendChild(el('div', { style: 'font-size:10px;color:#777;margin-top:4px;', text: 'Vai abrir uma aba do navegador. Entre com a conta samuelfilipesouzas@gmail.com, autorize o acesso e volte — a conexão é capturada automaticamente, sem copiar código.' }));
+
+    // Fallback manual (colar código) — só aparece se precisar
+    const manual = el('div', { style: 'display:none; margin-top:10px; border-top:1px dashed #ccc; padding-top:8px;' });
+    const codeInput = el('input', { type: 'text', style: 'width:420px;', placeholder: 'Cole aqui o código retornado (modo manual)' });
+    manual.appendChild(fld('Código', codeInput));
+    manual.appendChild(el('div', { class: 'btn-row', style: 'justify-content:flex-start;' }, [
       el('button', {
-        class: 'btn', text: 'Conectar Gmail (OAuth)', onclick: async () => {
-          try {
-            const { url } = await API.gmailAuthUrl();
-            window.open(url, '_blank');
-            toast('Autorize no navegador e cole o código abaixo.', 'ok');
-          } catch (e) { toast('Erro: ' + e.message, 'err'); }
+        class: 'btn', text: 'Trocar Código por Token', onclick: async () => {
+          try { const out = await API.gmailExchange(codeInput.value); toast('Conectado: ' + (out.email || 'OK'), 'ok'); render(root); }
+          catch (e) { toast('Erro: ' + e.message, 'err'); }
         }
       })
     ]));
-    connBox.appendChild(fld('Código', codeInput));
-    connBox.appendChild(el('div', { class: 'btn-row', style: 'justify-content:flex-start;' }, [
-      el('button', {
-        class: 'btn primary', text: 'Trocar Código por Token', onclick: async () => {
-          try {
-            const out = await API.gmailExchange(codeInput.value);
-            toast('Conectado: ' + (out.email || out.connectedEmail || 'OK'), 'ok');
-            render(root);
-          } catch (e) { toast('Erro: ' + e.message, 'err'); }
-        }
-      })
-    ]));
+    const toggleManual = el('a', { href: '#', style: 'font-size:10px;color:#2f6fb0;', text: 'usar modo manual (colar código)', onclick: (ev) => { ev.preventDefault(); manual.style.display = manual.style.display === 'none' ? 'block' : 'none'; } });
+    connBox.appendChild(el('div', { style: 'margin-top:6px;' }, [toggleManual]));
+    connBox.appendChild(manual);
     root.appendChild(connBox);
 
     root.appendChild(el('div', { style: 'font-size:10px; color:#777; margin-top:8px; max-width:640px;', text: 'Sem a conexão OAuth o aplicativo continua funcionando: os e-mails são salvos como arquivos .eml na pasta de dados do app (modo offline). As credenciais ficam armazenadas localmente em userData/config.json e nunca no binário.' }));

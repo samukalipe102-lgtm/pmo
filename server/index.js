@@ -6,7 +6,7 @@ import http from 'node:http';
 
 import { initDb, getDb, nextSequence, peekSequence } from './db.js';
 import { initConfig, getConfig, saveConfig } from './config.js';
-import { initGmail, isConnected, getAuthUrl, exchangeCode, sendEmail } from './gmail.js';
+import { initGmail, isConnected, getAuthUrl, exchangeCode, sendEmail, connectInteractive } from './gmail.js';
 import { initConclude, concluirChamado } from './conclude.js';
 import { SERVICES, getService, buildTree, distinctSelectors } from './catalog.js';
 import { gerarDemanda } from './demands.js';
@@ -192,6 +192,40 @@ export async function startServer({ userDataPath } = {}) {
   });
   app.post('/api/gmail/exchange', async (req, res) => {
     try { res.json(await exchangeCode((req.body || {}).code)); } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // Conexão AUTOMÁTICA: inicia o loopback, devolve a authUrl imediatamente (para o
+  // frontend abrir o navegador) e mantém a resposta aberta até o usuário autorizar.
+  app.post('/api/gmail/connect', async (req, res) => {
+    try {
+      const { authUrl, done } = connectInteractive();
+      // Envia a URL por um header para o cliente abrir já; o corpo chega quando autorizar.
+      res.setHeader('X-Auth-Url', authUrl);
+      res.setHeader('Content-Type', 'application/json');
+      res.flushHeaders();
+      const result = await done;
+      res.end(JSON.stringify({ ok: true, email: result.email }));
+    } catch (e) {
+      if (!res.headersSent) res.status(400).json({ error: e.message });
+      else res.end(JSON.stringify({ ok: false, error: e.message }));
+    }
+  });
+  // Variante que só devolve a URL (para o frontend abrir o navegador antes do long-poll).
+  app.post('/api/gmail/connect-url', (req, res) => {
+    try {
+      const { authUrl, done } = connectInteractive();
+      // Guarda a promise para o /wait consumir. Anexa um catch "noop" para evitar
+      // unhandledRejection caso o /wait ainda não esteja aguardando no momento do erro.
+      pendingConnect = done;
+      pendingConnect.catch(() => {});
+      res.json({ url: authUrl });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  let pendingConnect = null;
+  app.post('/api/gmail/connect-wait', async (req, res) => {
+    if (!pendingConnect) return res.status(400).json({ error: 'Nenhuma conexão em andamento.' });
+    try { const r = await pendingConnect; pendingConnect = null; res.json({ ok: true, email: r.email }); }
+    catch (e) { pendingConnect = null; res.status(400).json({ error: e.message }); }
   });
 
   // ---------- Receber Demanda no Gmail ----------

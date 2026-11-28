@@ -5,6 +5,7 @@
 import { google } from 'googleapis';
 import fs from 'node:fs';
 import path from 'node:path';
+import http from 'node:http';
 import { getConfig, saveConfig } from './config.js';
 
 let dataDir = null;
@@ -45,6 +46,84 @@ export async function exchangeCode(code) {
   const me = await oauth2.userinfo.get();
   saveConfig({ gmail: { refreshToken: tokens.refresh_token, connectedEmail: me.data.email } });
   return { email: me.data.email };
+}
+
+// Fluxo AUTOMÁTICO (loopback): sobe um listener local, abre o navegador no Google,
+// e captura o 'code' do redirect sem o usuário copiar/colar nada.
+// Porta fixa 53682 — precisa bater com o redirect do config (http://127.0.0.1:53682/oauth2callback).
+const LOOPBACK_PORT = 53682;
+let pendingServer = null;
+
+export function connectInteractive() {
+  const cfg = getConfig();
+  if (!cfg.gmail.clientId || !cfg.gmail.clientSecret) {
+    throw new Error('Configure Client ID e Client Secret do Google primeiro.');
+  }
+  // Encerra qualquer tentativa anterior pendente.
+  if (pendingServer) { try { pendingServer.close(); } catch (_) {} pendingServer = null; }
+
+  const redirectUri = `http://127.0.0.1:${LOOPBACK_PORT}/oauth2callback`;
+  const client = new google.auth.OAuth2(cfg.gmail.clientId, cfg.gmail.clientSecret, redirectUri);
+  const authUrl = client.generateAuthUrl({
+    access_type: 'offline',
+    prompt: 'consent',
+    scope: ['https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/gmail.modify']
+  });
+
+  const done = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error('Tempo esgotado aguardando a autorização no navegador (5 min).'));
+    }, 5 * 60 * 1000);
+
+    function cleanup() {
+      clearTimeout(timeout);
+      if (pendingServer) { try { pendingServer.close(); } catch (_) {} pendingServer = null; }
+    }
+
+    pendingServer = http.createServer(async (req, res) => {
+      try {
+        const u = new URL(req.url, redirectUri);
+        if (!u.pathname.startsWith('/oauth2callback')) { res.writeHead(404); return res.end(); }
+        const err = u.searchParams.get('error');
+        const code = u.searchParams.get('code');
+        if (err) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(htmlPage('Autorização cancelada', 'Você pode fechar esta aba e tentar novamente no aplicativo.'));
+          cleanup();
+          return reject(new Error('Autorização negada/cancelada: ' + err));
+        }
+        if (!code) { res.writeHead(400); return res.end('missing code'); }
+
+        const { tokens } = await client.getToken(code);
+        client.setCredentials(tokens);
+        const oauth2 = google.oauth2({ version: 'v2', auth: client });
+        const me = await oauth2.userinfo.get();
+        saveConfig({ gmail: { redirectUri, refreshToken: tokens.refresh_token, connectedEmail: me.data.email } });
+
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(htmlPage('Gmail conectado com sucesso ✅', `Conta: ${me.data.email}. Pode fechar esta aba e voltar ao aplicativo.`));
+        cleanup();
+        resolve({ email: me.data.email });
+      } catch (e) {
+        try { res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(htmlPage('Erro ao conectar', String(e.message || e))); } catch (_) {}
+        cleanup();
+        reject(e);
+      }
+    });
+    pendingServer.on('error', (e) => { cleanup(); reject(new Error('Não foi possível abrir a porta ' + LOOPBACK_PORT + ': ' + e.message)); });
+    pendingServer.listen(LOOPBACK_PORT, '127.0.0.1');
+  });
+
+  return { authUrl, done };
+}
+
+function htmlPage(title, msg) {
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<style>body{font-family:Segoe UI,Arial,sans-serif;background:#EAEAEA;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
+.card{background:#fff;border:1px solid #ccc;border-radius:8px;padding:28px 36px;box-shadow:0 4px 20px rgba(0,0,0,.15);max-width:460px;text-align:center}
+h1{color:#D04A02;font-size:18px;margin:0 0 8px}p{color:#333;font-size:13px}</style></head>
+<body><div class="card"><h1>${title}</h1><p>${msg}</p></div></body></html>`;
 }
 
 // Monta o payload MIME multipart/mixed com anexos PDF em Base64.

@@ -30,6 +30,8 @@ const API = {
   gmailCreds: (b) => API.post('/api/gmail/creds', b),
   gmailAuthUrl: () => API.get('/api/gmail/auth-url'),
   gmailExchange: (code) => API.post('/api/gmail/exchange', { code }),
+  gmailConnectUrl: () => API.post('/api/gmail/connect-url', {}),
+  gmailConnectWait: () => API.post('/api/gmail/connect-wait', {}),
   demanda: (servicoId) => API.post('/api/demanda', { servicoId }),
   kb: (q = '') => API.get('/api/kb' + (q ? '?q=' + encodeURIComponent(q) : '')),
   kbArtigo: (slug) => API.get('/api/kb/' + slug)
