@@ -30,11 +30,33 @@ export function isConnected() {
 export function getAuthUrl() {
   const c = oauthClient();
   if (!c) throw new Error('Configure Client ID e Client Secret do Google primeiro.');
-  return c.generateAuthUrl({
-    access_type: 'offline',
-    prompt: 'consent',
-    scope: ['https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/gmail.modify']
-  });
+  return c.generateAuthUrl({ access_type: 'offline', prompt: 'consent', scope: OAUTH_SCOPES });
+}
+
+// Escopos: enviar e-mail, modificar (threads/labels) e ler o e-mail da conta conectada.
+// O userinfo.email é necessário para o userinfo.get() funcionar (senão o Google retorna
+// "Request is missing required authentication credential").
+const OAUTH_SCOPES = [
+  'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/gmail.modify',
+  'https://www.googleapis.com/auth/userinfo.email',
+  'openid'
+];
+
+// Descobre o e-mail da conta de forma tolerante: tenta userinfo; se falhar, usa o
+// perfil do Gmail (getProfile) — nunca derruba a conexão por causa disso.
+async function descobrirEmail(client) {
+  try {
+    const oauth2 = google.oauth2({ version: 'v2', auth: client });
+    const me = await oauth2.userinfo.get();
+    if (me?.data?.email) return me.data.email;
+  } catch (_) {}
+  try {
+    const gmail = google.gmail({ version: 'v1', auth: client });
+    const prof = await gmail.users.getProfile({ userId: 'me' });
+    if (prof?.data?.emailAddress) return prof.data.emailAddress;
+  } catch (_) {}
+  return '';
 }
 
 export async function exchangeCode(code) {
@@ -42,10 +64,9 @@ export async function exchangeCode(code) {
   if (!c) throw new Error('Configure Client ID e Client Secret primeiro.');
   const { tokens } = await c.getToken(code);
   c.setCredentials(tokens);
-  const oauth2 = google.oauth2({ version: 'v2', auth: c });
-  const me = await oauth2.userinfo.get();
-  saveConfig({ gmail: { refreshToken: tokens.refresh_token, connectedEmail: me.data.email } });
-  return { email: me.data.email };
+  const email = await descobrirEmail(c);
+  saveConfig({ gmail: { refreshToken: tokens.refresh_token, connectedEmail: email } });
+  return { email };
 }
 
 // Fluxo AUTOMÁTICO (loopback): sobe um listener local, abre o navegador no Google,
@@ -64,11 +85,7 @@ export function connectInteractive() {
 
   const redirectUri = `http://127.0.0.1:${LOOPBACK_PORT}/oauth2callback`;
   const client = new google.auth.OAuth2(cfg.gmail.clientId, cfg.gmail.clientSecret, redirectUri);
-  const authUrl = client.generateAuthUrl({
-    access_type: 'offline',
-    prompt: 'consent',
-    scope: ['https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/gmail.modify']
-  });
+  const authUrl = client.generateAuthUrl({ access_type: 'offline', prompt: 'consent', scope: OAUTH_SCOPES });
 
   const done = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
@@ -97,14 +114,13 @@ export function connectInteractive() {
 
         const { tokens } = await client.getToken(code);
         client.setCredentials(tokens);
-        const oauth2 = google.oauth2({ version: 'v2', auth: client });
-        const me = await oauth2.userinfo.get();
-        saveConfig({ gmail: { redirectUri, refreshToken: tokens.refresh_token, connectedEmail: me.data.email } });
+        const email = await descobrirEmail(client);
+        saveConfig({ gmail: { redirectUri, refreshToken: tokens.refresh_token, connectedEmail: email } });
 
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(htmlPage('Gmail conectado com sucesso ✅', `Conta: ${me.data.email}. Pode fechar esta aba e voltar ao aplicativo.`));
+        res.end(htmlPage('Gmail conectado com sucesso ✅', `Conta: ${email || '(conectada)'}. Pode fechar esta aba e voltar ao aplicativo.`));
         cleanup();
-        resolve({ email: me.data.email });
+        resolve({ email });
       } catch (e) {
         try { res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(htmlPage('Erro ao conectar', String(e.message || e))); } catch (_) {}
         cleanup();
