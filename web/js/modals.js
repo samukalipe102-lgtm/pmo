@@ -142,6 +142,42 @@
       ]));
     }
 
+    // ---- Serviço 06: herança obrigatória da Empresa + Escritório emissor ----
+    let origemEmissor = null; // { empresa, escritorio, empresaRotulo, escritorioRotulo }
+    let travaBox = null;
+    if (service.id === 6) {
+      travaBox = el('div', { class: 'hidden', style: 'background:#FDE8E8; border:1px solid #E57373; color:#b00; padding:6px 8px; margin:6px 0; font-weight:bold;' });
+      m.body.appendChild(travaBox);
+    }
+    async function herdarEmissor(codigo) {
+      if (!codigo) return;
+      try {
+        const o = await API.projetoOrigem(codigo);
+        if (!o.found) {
+          if (travaBox) {
+            travaBox.textContent = 'Projeto/PEP "' + codigo + '" não localizado na base. Abra o Projeto/PEP antes de faturar.';
+            travaBox.classList.remove('hidden');
+          }
+          origemEmissor = null;
+          if (inputs.empresaEmissora) inputs.empresaEmissora.value = '';
+          if (inputs.escritorioEmissor) inputs.escritorioEmissor.value = '';
+          return;
+        }
+        origemEmissor = { empresa: o.empresa, escritorio: o.escritorio, empresaRotulo: o.empresaRotulo, escritorioRotulo: o.escritorioRotulo };
+        if (inputs.empresaEmissora) inputs.empresaEmissora.value = o.empresaRotulo || o.empresa;
+        if (inputs.escritorioEmissor) inputs.escritorioEmissor.value = o.escritorioRotulo || o.escritorio;
+        // Auto-preenche também o escritório de faturamento (select) travando na filial.
+        if (inputs.cliente && o.cliente) inputs.cliente.value = o.cliente;
+        if (inputs.socio && o.socio) inputs.socio.value = o.socio;
+        if (inputs.gerente && o.gerente) inputs.gerente.value = o.gerente;
+        if (travaBox) {
+          travaBox.style.cssText = 'background:#E6F4EA; border:1px solid #93c7a5; color:#1E6B34; padding:6px 8px; margin:6px 0;';
+          travaBox.textContent = '✔ NF será emitida por ' + (o.empresaRotulo || o.empresa) + ' — Filial ' + (o.escritorioRotulo || o.escritorio) + ' (herdado do Projeto/PEP).';
+          travaBox.classList.remove('hidden');
+        }
+      } catch (_) { /* ignora */ }
+    }
+
     // Alerta ISS dinâmico (serviço 9)
     let issAlert = null;
     if (service.id === 9 && inputs.dataEmissaoNf) {
@@ -159,6 +195,23 @@
         } else issAlert.classList.add('hidden');
       };
       inputs.dataEmissaoNf.addEventListener('change', checkIss);
+    }
+
+    // Trava: se o operador mudar o Escritório de Faturamento para filial diferente da origem.
+    if (service.id === 6 && inputs.escritorioFaturamento) {
+      inputs.escritorioFaturamento.addEventListener('change', () => {
+        if (!origemEmissor) return;
+        const escolhido = inputs.escritorioFaturamento.value.toLowerCase();
+        const origemCidade = String(origemEmissor.escritorioRotulo || origemEmissor.escritorio || '').toLowerCase();
+        const mesma = origemCidade && (escolhido.includes(origemCidade.split(' - ')[0]) || origemCidade.includes(escolhido.split(' - ')[0]));
+        if (!mesma) {
+          travaBox.style.cssText = 'background:#FDE8E8; border:1px solid #E57373; color:#b00; padding:6px 8px; margin:6px 0; font-weight:bold;';
+          travaBox.textContent = 'Atenção: A Nota Fiscal deve ser emitida obrigatoriamente pela mesma empresa e escritório onde o Projeto/PEP foi aberto (' + (origemEmissor.empresaRotulo || origemEmissor.empresa) + ' - Filial ' + (origemEmissor.escritorioRotulo || origemEmissor.escritorio) + '). Para faturar por outro escritório, é necessário abrir um PEP Apoio ou PEP Espelho correspondente.';
+          travaBox.classList.remove('hidden');
+          // reverte para a filial de origem
+          inputs.escritorioFaturamento.value = origemEmissor.escritorioRotulo || inputs.escritorioFaturamento.value;
+        }
+      });
     }
 
     // Prefill
@@ -196,12 +249,27 @@
       if (type === 'lookup' || lt) {
         const lf = lookupField({
           value: '', placeholder: f.placeholder || '', lookupTipo: lt || 'projetos', width: '260px',
-          onPick: (item, input) => { autofillLinked(item, inputs); }
+          onPick: (item, input) => {
+            autofillLinked(item, inputs);
+            // Serviço 06: ao escolher Projeto/PEP, herda Empresa + Escritório emissor.
+            if (service.id === 6 && (f.key === 'numeroProjeto' || f.key === 'numeroPep')) {
+              herdarEmissor(item.codigo || input.value);
+            }
+          }
         });
         control = lf.input;
         inputs[f.key] = control;
+        // Também dispara a herança ao digitar e sair do campo (sem usar o tamborzinho).
+        if (service.id === 6 && (f.key === 'numeroProjeto' || f.key === 'numeroPep')) {
+          control.addEventListener('blur', () => { if (control.value.trim()) herdarEmissor(control.value.trim()); });
+        }
         line.appendChild(lbl);
         line.appendChild(lf.group);
+      } else if (f.locked) {
+        control = el('input', { type: 'text', class: 'locked', readonly: 'true', style: 'width:300px; background:#EAEAEA; color:#555;' });
+        inputs[f.key] = control;
+        line.appendChild(lbl);
+        line.appendChild(control);
       } else if (type === 'textarea') {
         control = el('textarea', { style: 'width:420px; height:54px;' });
         inputs[f.key] = control;
@@ -279,6 +347,11 @@
         else if (f.type === 'money') data[f.key] = moneyVals[f.key] != null ? moneyVals[f.key] : parseBRL(inp.value);
         else data[f.key] = inp.value;
       });
+      // Serviço 06: envia os códigos reais de empresa/escritório herdados (não só o rótulo).
+      if (service.id === 6 && origemEmissor) {
+        data.empresaEmissora = origemEmissor.empresa;
+        data.escritorioEmissor = origemEmissor.escritorio;
+      }
       return data;
     }
 

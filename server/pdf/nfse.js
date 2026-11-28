@@ -67,13 +67,18 @@ export function gerarNfsePdf(dados) {
       y += opts.h || 14;
     };
 
-    // ===== 1. Prestador =====
+    // ===== 1. Prestador (dinâmico: empresa + filial de origem do Projeto/PEP) =====
+    const prest = dados.prestador || {
+      nome: EMITENTE.nome, cnpj: EMITENTE.cnpj, im: EMITENTE.im,
+      endereco: '-', municipio: EMITENTE.cidade
+    };
     section('1. PRESTADOR DE SERVIÇOS (EMITENTE)');
-    doc.rect(left, y, W, 48).stroke();
-    line('Razão Social:', EMITENTE.nome);
-    line('CNPJ:', EMITENTE.cnpj);
-    line('Inscrição Municipal:', EMITENTE.im);
-    line('Município:', EMITENTE.cidade);
+    doc.rect(left, y, W, 62).stroke();
+    line('Razão Social:', prest.nome);
+    line('CNPJ:', prest.cnpj);
+    line('Inscrição Municipal:', prest.im);
+    line('Endereço:', prest.endereco);
+    line('Município:', prest.municipio);
 
     // ===== 2. Tomador =====
     section('2. TOMADOR DE SERVIÇOS (CLIENTE)');

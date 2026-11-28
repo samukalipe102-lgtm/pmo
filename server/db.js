@@ -11,6 +11,7 @@ export function initDb(userDataPath) {
   db = new Database(file);
   db.pragma('journal_mode = WAL');
   createSchema();
+  migrate();
   seedSequences();
   return db;
 }
@@ -18,6 +19,14 @@ export function initDb(userDataPath) {
 export function getDb() {
   if (!db) throw new Error('DB not initialized');
   return db;
+}
+
+// Migrações idempotentes para bancos já existentes (adiciona colunas novas sem perder dados).
+function migrate() {
+  const cols = db.prepare("PRAGMA table_info(projetos_peps)").all().map(c => c.name);
+  if (!cols.includes('empresa')) {
+    db.exec("ALTER TABLE projetos_peps ADD COLUMN empresa TEXT");
+  }
 }
 
 function createSchema() {
@@ -102,6 +111,7 @@ function createSchema() {
       gerente       TEXT,
       centro_custo  TEXT,
       escritorio    TEXT,
+      empresa       TEXT,                        -- Empresa Contratada (ex. 0008)
       los           TEXT,
       situacao      TEXT DEFAULT 'Ativo',        -- Ativo | Substituido | Encerrado
       protocolo     TEXT,                        -- chamado que o originou

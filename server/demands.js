@@ -55,7 +55,7 @@ export async function gerarDemanda(servicoId) {
 
   const attachments = await anexosPorServico(servicoId, ctx);
   const dadosBase = dadosCorpo(servicoId, ctx);
-  const corpo = await gerarCorpoDemanda({ servico, dadosBase, actors: a });
+  const corpo = await gerarCorpoDemanda({ servico, dadosBase, actors: a, anexos: attachments.map(x => x.filename) });
 
   return {
     servico, actors: a, ctx,

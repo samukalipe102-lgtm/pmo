@@ -17,6 +17,7 @@ const API = {
   tree: (f = {}) => API.get('/api/tree?' + new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([, v]) => v)))),
   nextProtocolo: () => API.get('/api/next-protocolo'),
   lookup: (tipo, q = '') => API.get('/api/lookup/' + tipo + (q ? '?q=' + encodeURIComponent(q) : '')),
+  projetoOrigem: (codigo) => API.get('/api/projeto-origem/' + encodeURIComponent(String(codigo).trim())),
   criarChamado: (b) => API.post('/api/chamados', b),
   chamados: () => API.get('/api/chamados'),
   chamado: (p) => API.get('/api/chamados/' + p),

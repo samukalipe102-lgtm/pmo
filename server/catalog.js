@@ -152,6 +152,8 @@ export const SERVICES = [
     gerarNfse: true,
     fields: [
       { key: 'entity', label: 'Entity', type: 'text', required: true, group: 'Entity' },
+      { key: 'empresaEmissora', label: 'Empresa Emissora', type: 'text', locked: true, group: 'Empresa e Escritório Emissor (herdado do Projeto/PEP)', nota: 'Preenchido automaticamente conforme o Projeto/PEP.' },
+      { key: 'escritorioEmissor', label: 'Escritório / Filial Emissora', type: 'text', locked: true, group: 'Empresa e Escritório Emissor (herdado do Projeto/PEP)', nota: 'A NF é emitida pela filial onde o Projeto/PEP foi aberto.' },
       { key: 'fundoInvestimento', label: 'O faturamento é um fundo de Investimento?', type: 'select', required: true, options: ['Sim', 'Não'], group: 'Informações de Faturamento' },
       { key: 'clientePagadorMesmo', label: 'Cliente pagador é o mesmo da abertura do projeto?', type: 'select', required: true, options: ['Sim', 'Não'], group: 'Informações de Faturamento' },
       { key: 'tipoCobranca', label: 'Tipo de Cobrança', type: 'select', options: ['Honorários', 'Reembolso', 'Misto'], group: 'Informações de Faturamento' },

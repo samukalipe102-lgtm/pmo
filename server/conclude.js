@@ -7,8 +7,19 @@ import { getDb, nextSequence } from './db.js';
 import { getService } from './catalog.js';
 import { gerarNfsePdf } from './pdf/nfse.js';
 import * as docs from './pdf/docs.js';
+import { prestadorPara } from './empresas.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
+
+// Busca a Empresa/Escritório de origem de um Projeto/PEP na base.
+function origemProjetoPep(codigo) {
+  if (!codigo) return null;
+  const db = getDb();
+  const base = String(codigo).split('-B.')[0];
+  const row = db.prepare("SELECT escritorio, los, cliente, socio, gerente FROM projetos_peps WHERE codigo = ? OR codigo = ? OR codigo LIKE ? ORDER BY tipo='projeto' DESC LIMIT 1")
+    .get(codigo, base, base + '-B.%');
+  return row || null;
+}
 
 function salvarCliente(f) {
   const db = getDb();
@@ -25,11 +36,26 @@ function salvarProjetoPep(codigo, tipo, f, protocolo, pai) {
   const db = getDb();
   const ex = db.prepare('SELECT id FROM projetos_peps WHERE codigo = ?').get(codigo);
   if (ex) return;
-  db.prepare(`INSERT INTO projetos_peps (codigo,tipo,projeto_pai,cliente,socio,gerente,centro_custo,escritorio,los,situacao,protocolo,criado_em)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+  // Escritório de origem: usa o escritório do gerente (02) ou o escritório informado;
+  // herda do projeto pai quando for PEP apoio/espelho e o campo vier vazio.
+  let escritorio = f.escritorioGerente || f.escritorio || f.novoEscritorio || null;
+  let empresa = empresaDeCodigo(codigo);
+  if (!escritorio && pai) {
+    const orig = db.prepare('SELECT escritorio, empresa FROM projetos_peps WHERE codigo = ? OR codigo LIKE ? LIMIT 1').get(pai, pai + '-B.%');
+    if (orig) { escritorio = orig.escritorio; empresa = orig.empresa || empresa; }
+  }
+  db.prepare(`INSERT INTO projetos_peps (codigo,tipo,projeto_pai,cliente,socio,gerente,centro_custo,escritorio,empresa,los,situacao,protocolo,criado_em)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     codigo, tipo, pai || null, f.cliente || null, f.socio || f.socioPrincipal || null,
-    f.gerente || f.gerentePrincipal || null, f.centroCusto || null, f.escritorio || null,
-    f.los || null, 'Ativo', protocolo, nowBR());
+    f.gerente || f.gerentePrincipal || null, f.centroCusto || null, escritorio,
+    empresa, f.los || null, 'Ativo', protocolo, nowBR());
+}
+
+// A parte "0XX" do código PC.0XX.xxxxxxx é o código da empresa contratada.
+function empresaDeCodigo(codigo) {
+  const m = String(codigo || '').match(/^PC\.(\d{3})\./);
+  if (!m) return '0008';
+  return '0' + m[1]; // PC.008 -> 0008
 }
 
 function novoNumeroProjeto() {
@@ -106,23 +132,36 @@ export async function concluirChamado(protocolo) {
     const num = String(nextSequence('nfse')).padStart(7, '0'); // 0000143...
     const valor = Number(f.valorBruto || f.valorDespesa || 0);
     resultado.numeroNfse = `${num} - Série E`;
+    // Prestador herdado da empresa + escritório onde o Projeto/PEP foi aberto.
+    const origem = origemProjetoPep(f.numeroPep || f.numeroProjeto || f.codigoPep);
+    const empresa = f.empresaEmissora || origem?.empresa || '0008';
+    const escritorio = f.escritorioEmissor || origem?.escritorio || f.escritorioGerente || 'São Paulo';
+    const prestador = prestadorPara(empresa, escritorio);
+    resultado.empresaEmissora = prestador.nome;
+    resultado.escritorioEmissor = prestador.escritorioRotulo;
     const pdf = await gerarNfsePdf({
       numero: num, serie: 'E', dataHora: nowBR(), competencia: new Date().toLocaleDateString('pt-BR').slice(3), verificacao: 'OK',
-      tomador: { nome: f.cliente, cnpj: f.cnpj || '—', endereco: 'Endereço do tomador', municipio: 'São Paulo - SP' },
+      prestador,
+      tomador: { nome: f.cliente, cnpj: f.cnpj || f.numeroCliente || '—', endereco: f.enderecoCliente || 'Conforme cadastro', municipio: f.municipioCliente || prestador.municipio },
       itens: [{ qtd: 1, descricao: f.historico || (ch.servico_id === 7 ? 'Reembolso de despesas' : 'Serviços prestados'), unitario: valor, subtotal: valor }],
-      referencia: f.numeroProjeto || '-', vencimento: f.vencimento || f.dataVencimento || '-',
+      referencia: f.numeroProjeto || f.numeroPep || '-', vencimento: f.vencimento || f.dataVencimento || '-',
       valorServicos: valor, cancelada: null
     });
     anexos.push({ filename: `NFSe_${num}_SerieE.pdf`, mime: 'application/pdf', content: pdf });
   }
 
-  // ---- Cancelamento de NF (09): carimba a NFS-e ----
+  // ---- Cancelamento de NF (09): carimba a NFS-e (mesma empresa/filial de origem) ----
   if (ch.servico_id === 9) {
     const valor = Number(f.valorBrutoNf || 0);
+    const origem = origemProjetoPep(f.codigoPep || f.numeroProjeto);
+    const prestador = prestadorPara(f.empresaEmissora || origem?.empresa || '0008', f.escritorioEmissor || origem?.escritorio || 'São Paulo');
+    resultado.empresaEmissora = prestador.nome;
+    resultado.escritorioEmissor = prestador.escritorioRotulo;
     const pdf = await gerarNfsePdf({
       numero: String(f.numeroNf || '0000142').padStart(7, '0'), serie: 'E',
       dataHora: f.dataEmissaoNf || '10/11/2026', competencia: '11/2026', verificacao: 'OK',
-      tomador: { nome: f.cliente, cnpj: f.cnpj || '—', endereco: 'Endereço do tomador', municipio: 'São Paulo - SP' },
+      prestador,
+      tomador: { nome: f.cliente, cnpj: f.cnpj || '—', endereco: f.enderecoCliente || 'Conforme cadastro', municipio: f.municipioCliente || prestador.municipio },
       itens: [{ qtd: 1, descricao: 'Serviços prestados', unitario: valor, subtotal: valor }],
       referencia: f.numeroProjeto || '-', vencimento: '-', valorServicos: valor,
       cancelada: { protocolo, dataHora: nowBR(), aprovador: f.nomeAprovador || f.aprovador || 'Aprovador' }

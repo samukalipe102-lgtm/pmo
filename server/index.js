@@ -11,6 +11,7 @@ import { initConclude, concluirChamado } from './conclude.js';
 import { SERVICES, getService, buildTree, distinctSelectors } from './catalog.js';
 import { gerarDemanda } from './demands.js';
 import { seedKb } from './kb.js';
+import { prestadorPara, resolveEscritorio } from './empresas.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(__dirname, '..', 'web');
@@ -64,6 +65,25 @@ export async function startServer({ userDataPath } = {}) {
   function distinctCol(col) {
     return db.prepare(`SELECT DISTINCT ${col} AS valor FROM projetos_peps WHERE ${col} IS NOT NULL`).all();
   }
+
+  // Origem fiscal de um Projeto/PEP: empresa + escritório onde foi aberto (para o
+  // faturamento herdar e travar a NF na filial correta).
+  app.get('/api/projeto-origem/:codigo', (req, res) => {
+    const codigo = String(req.params.codigo).trim();
+    const base = codigo.split('-B.')[0];
+    const row = db.prepare("SELECT codigo,tipo,cliente,socio,gerente,escritorio,empresa FROM projetos_peps WHERE codigo=? OR codigo=? OR codigo LIKE ? ORDER BY (tipo='projeto') DESC LIMIT 1")
+      .get(codigo, base, base + '-B.%');
+    if (!row) return res.json({ found: false });
+    const empresa = row.empresa || ('0' + (base.match(/^PC\.(\d{3})\./)?.[1] || '008'));
+    const esc = resolveEscritorio(row.escritorio) || resolveEscritorio('São Paulo');
+    const prest = prestadorPara(empresa, row.escritorio);
+    res.json({
+      found: true, codigo: row.codigo, cliente: row.cliente, socio: row.socio, gerente: row.gerente,
+      empresa, empresaRotulo: prest.nome,
+      escritorio: row.escritorio || esc?.chave, escritorioRotulo: prest.escritorioRotulo,
+      prestador: prest
+    });
+  });
 
   // ---------- Chamados ----------
   app.get('/api/next-protocolo', (req, res) => res.json({ protocolo: String(peekSequence('protocolo')) }));
