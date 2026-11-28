@@ -3,35 +3,61 @@
 // de ESM-main + ASAR e garante um .exe estável.
 const { app, BrowserWindow, Menu, shell } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 
 let mainWindow = null;
 let serverInfo = null;
 const isDev = process.env.PMO_DEV === '1';
 
+function logFile() {
+  try { return path.join(app.getPath('userData'), 'startup.log'); } catch { return null; }
+}
+function log(msg) {
+  const line = `[${new Date().toISOString()}] ${msg}\n`;
+  try { const f = logFile(); if (f) fs.appendFileSync(f, line); } catch (_) {}
+  try { console.log(msg); } catch (_) {}
+}
+
+function splashHtml(msg, isError) {
+  const color = isError ? '#C62828' : '#D04A02';
+  const title = isError ? 'O aplicativo não conseguiu iniciar' : 'Central de Solicitações 0800 — PMO';
+  const safe = String(msg || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const logPath = (logFile() || '').replace(/\\/g, '/');
+  const body = isError
+    ? `<p>Detalhe técnico abaixo. Log salvo em:<br><code>${logPath}</code></p>
+       <pre style="background:#fff;border:1px solid #ccc;padding:12px;overflow:auto;max-height:300px;font-size:12px;white-space:pre-wrap;text-align:left">${safe}</pre>`
+    : `<p>${safe || 'Iniciando o sistema...'}</p>
+       <div class="spin"></div>`;
+  return `<!doctype html><meta charset="utf-8"><body style="font-family:Segoe UI,Arial,sans-serif;background:#EAEAEA;margin:0;height:100vh;display:flex;align-items:center;justify-content:center">
+  <style>.spin{width:28px;height:28px;border:4px solid #ddd;border-top-color:#E87722;border-radius:50%;margin:14px auto 0;animation:r 1s linear infinite}@keyframes r{to{transform:rotate(360deg)}}</style>
+  <div style="background:#fff;border:1px solid #ccc;border-radius:8px;padding:28px 36px;max-width:620px;text-align:center;box-shadow:0 4px 20px rgba(0,0,0,.15)">
+  <h2 style="color:${color};margin:0 0 8px">${title}</h2>${body}</div></body>`;
+}
+
+function showSplash(msg, isError) {
+  if (!mainWindow) return;
+  mainWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(splashHtml(msg, isError)));
+}
+
 async function loadServer() {
   const serverPath = path.join(__dirname, '..', 'server', 'index.js');
+  log('Carregando servidor de: ' + serverPath);
   const mod = await import(pathToFileURL(serverPath).href);
   return mod.startServer;
 }
 
 async function createWindow() {
-  const startServer = await loadServer();
-  serverInfo = await startServer({ userDataPath: app.getPath('userData') });
-
+  // Cria a janela JÁ — com splash — para o usuário nunca ver "nada acontecendo".
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 1024,
-    minHeight: 680,
+    width: 1280, height: 820, minWidth: 1024, minHeight: 680,
     backgroundColor: '#EAEAEA',
     title: 'Central de Solicitações 0800 - PMO',
+    show: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false }
   });
-
   Menu.setApplicationMenu(null);
-  await mainWindow.loadURL(`http://127.0.0.1:${serverInfo.port}/`);
-  if (isDev) mainWindow.webContents.openDevTools({ mode: 'detach' });
+  showSplash('Iniciando o sistema...');
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://127.0.0.1')) return { action: 'allow' };
@@ -39,11 +65,22 @@ async function createWindow() {
     return { action: 'deny' };
   });
   mainWindow.on('closed', () => { mainWindow = null; });
+
+  try {
+    const startServer = await loadServer();
+    serverInfo = await startServer({ userDataPath: app.getPath('userData') });
+    log('Servidor no ar na porta ' + serverInfo.port);
+    await mainWindow.loadURL(`http://127.0.0.1:${serverInfo.port}/`);
+    if (isDev) mainWindow.webContents.openDevTools({ mode: 'detach' });
+  } catch (err) {
+    const msg = (err && (err.stack || err.message)) ? String(err.stack || err.message) : String(err);
+    log('ERRO AO INICIAR: ' + msg);
+    showSplash(msg, true); // mostra o erro na janela em vez de fechar calado
+  }
 }
 
 app.whenReady().then(createWindow).catch(err => {
-  console.error('Falha ao iniciar:', err);
-  app.quit();
+  log('ERRO FATAL no whenReady: ' + (err && (err.stack || err.message) || err));
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

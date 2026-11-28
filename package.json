@@ -31,11 +31,13 @@
     "appId": "com.pmo.central0800",
     "productName": "Central PMO 0800",
     "asar": false,
+    "npmRebuild": true,
     "files": [
       "electron/**/*",
       "server/**/*",
       "web/**/*",
-      "package.json"
+      "package.json",
+      "node_modules/**/*"
     ],
     "directories": {
       "output": "release"
