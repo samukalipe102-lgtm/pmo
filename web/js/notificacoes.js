@@ -104,23 +104,21 @@
     atualizar();
   }
 
-  // Dispara uma mensagem proativa AGORA (botão "Simular").
-  async function simular() {
-    try { const n = await API.chatSimular({}); if (n && n.texto) { vistas.add(n.id || Date.now()); } }
-    catch (_) {}
-    setTimeout(atualizar, 200);
-  }
-
   let timer = null;
+  // Intervalo aleatório entre 10 e 15 minutos para a próxima mensagem proativa.
+  function proximoIntervalo() { return (10 * 60 + Math.floor(Math.random() * 5 * 60 + 1)) * 1000; }
+  function agendarProxima() {
+    timer = setTimeout(async () => {
+      try { await API.chatEspontanea('', '', true); } catch (_) {}
+      await atualizar();
+      agendarProxima();
+    }, proximoIntervalo());
+  }
   function iniciar() {
     if (timer) return;
-    atualizar();
-    // Polling leve: pede ao servidor uma possível mensagem proativa e relê o badge.
-    timer = setInterval(async () => {
-      try { await API.chatEspontanea(); } catch (_) {}
-      atualizar();
-    }, 20000);
+    atualizar();          // relê badge/toasts pendentes ao abrir o app
+    agendarProxima();     // próxima mensagem proativa em 10–15 min
   }
 
-  window.Notificacoes = { iniciar, atualizar, marcarLidas, simular, naoLidasDe, onBadge };
+  window.Notificacoes = { iniciar, atualizar, marcarLidas, naoLidasDe, onBadge };
 })();

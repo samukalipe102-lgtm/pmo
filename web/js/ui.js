@@ -126,7 +126,7 @@ function primaryForLookup(tipo, r) {
 }
 function labelForLookup(tipo, r) {
   if (tipo === 'chamados') return `#${r.protocolo} — ${r.cliente || ''} (${r.servico_nome || ''})`;
-  if (tipo === 'projetos' || tipo === 'peps') return `${r.codigo} — ${r.cliente || ''} [${r.empresa || ''}${r.escritorio ? '/' + r.escritorio : ''}] ${r.situacao || ''}`;
+  if (tipo === 'projetos' || tipo === 'peps') return `${r.codigo} — ${r.cliente || ''} [${r.empresa || ''}${r.escritorio ? '/' + r.escritorio : ''}]`;
   if (tipo === 'clientes') return `${r.nome}${r.cnpj ? ' — ' + r.cnpj : ''}${r.grupo_economico ? ' — ' + r.grupo_economico : ''}`;
   if (tipo === 'socios' || tipo === 'gerentes') return `${r.nome}${r.email ? ' — ' + r.email : ''}${r.escritorio ? ' — ' + r.escritorio : ''}`;
   if (tipo === 'centrosCusto') return `${r.nome}${r.descricao ? ' — ' + r.descricao : ''}`;

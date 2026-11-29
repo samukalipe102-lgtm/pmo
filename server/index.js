@@ -55,9 +55,13 @@ export async function startServer({ userDataPath } = {}) {
     const tipo = req.params.tipo;
     const q = (req.query.q || '').toLowerCase();
     let rows = [];
-    if (tipo === 'clientes') rows = db.prepare('SELECT * FROM clientes ORDER BY nome').all();
-    else if (tipo === 'projetos') rows = db.prepare("SELECT * FROM projetos_peps WHERE situacao!='Encerrado' ORDER BY codigo").all();
-    else if (tipo === 'peps') rows = db.prepare("SELECT * FROM projetos_peps WHERE tipo LIKE 'pep%' ORDER BY codigo").all();
+    // Colunas expostas na consulta (lookup). Opportunity ID e OPP Line Item são CONFIDENCIAIS:
+    // ficam salvos no banco/PDF/formulário, mas NÃO são retornados aqui — o operador consulta no e-mail da demanda.
+    const COLS_PEP = "id,codigo,tipo,projeto_pai,cliente,socio,gerente,centro_custo,escritorio,empresa,los,sub_los,situacao,cnpj,bp,grupo_economico,protocolo,criado_em";
+    const COLS_CLI = "id,nome,cnpj,grupo_economico,socio,gerente,los,escritorio,criado_em";
+    if (tipo === 'clientes') rows = db.prepare(`SELECT ${COLS_CLI} FROM clientes ORDER BY nome`).all();
+    else if (tipo === 'projetos') rows = db.prepare(`SELECT ${COLS_PEP} FROM projetos_peps WHERE situacao!='Encerrado' ORDER BY codigo`).all();
+    else if (tipo === 'peps') rows = db.prepare(`SELECT ${COLS_PEP} FROM projetos_peps WHERE tipo LIKE 'pep%' ORDER BY codigo`).all();
     else if (tipo === 'chamados') rows = db.prepare('SELECT protocolo, servico_nome, titulo, form_data FROM chamados ORDER BY protocolo DESC LIMIT 50').all()
       .map(r => ({ ...r, cliente: safeJson(r.form_data).cliente }));
     else if (tipo === 'socios') {
@@ -531,22 +535,6 @@ export async function startServer({ userDataPath } = {}) {
       }
       if (!parceiro) return res.json({ texto: null });
       if (!req.query.force && Math.random() > 0.5) return res.json({ texto: null }); // frequência moderada
-      const out = await gerarEspontanea(parceiro, papel || 'Gerente');
-      res.json(out || { texto: null });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-  });
-
-  // Botão "Simular Msg Teams": força uma mensagem proativa na hora.
-  app.post('/api/chat/simular', async (req, res) => {
-    try {
-      const b = req.body || {};
-      let parceiro = b.parceiro, papel = b.papel;
-      if (!parceiro) {
-        const ehSocio = Math.random() < 0.5;
-        const row = db.prepare(`SELECT nome FROM ${ehSocio ? 'socios' : 'gerentes'} ORDER BY RANDOM() LIMIT 1`).get();
-        parceiro = row ? row.nome : 'Camila Ribeiro';
-        papel = ehSocio ? 'Sócio' : 'Gerente';
-      }
       const out = await gerarEspontanea(parceiro, papel || 'Gerente');
       res.json(out || { texto: null });
     } catch (e) { res.status(500).json({ error: e.message }); }

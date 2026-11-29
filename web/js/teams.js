@@ -18,8 +18,7 @@
     // ----- Área central (mensagens) -----
     const center = el('div', { class: 'tm-center' });
     const headerTxt = el('span', { class: 'tm-header-txt', text: 'Selecione uma conversa' });
-    const simularBtn = el('button', { class: 'tm-simular', title: 'Simular uma mensagem de um Sócio/Gerente', text: '🔔 Simular Msg Teams', onclick: () => { try { Notificacoes.simular(); } catch (_) {} } });
-    const header = el('div', { class: 'tm-header' }, [headerTxt, simularBtn]);
+    const header = el('div', { class: 'tm-header' }, [headerTxt]);
     const msgs = el('div', { class: 'tm-msgs' });
     const inputBox = el('textarea', { class: 'tm-input', placeholder: 'Digite uma mensagem...', disabled: 'true' });
     const fileBtn = el('button', { class: 'tm-attach', title: 'Anexar arquivo', text: '📎', disabled: 'true' });

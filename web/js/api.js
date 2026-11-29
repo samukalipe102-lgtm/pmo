@@ -40,8 +40,7 @@ const API = {
   chatParceiros: () => API.get('/api/chat/parceiros'),
   chatHistorico: (parceiro) => API.get('/api/chat/historico?parceiro=' + encodeURIComponent(parceiro)),
   chatEnviar: (b) => API.post('/api/chat/enviar', b),
-  chatEspontanea: (parceiro, papel) => API.get('/api/chat/espontanea' + (parceiro ? '?parceiro=' + encodeURIComponent(parceiro) + '&papel=' + encodeURIComponent(papel || '') : '')),
-  chatSimular: (b = {}) => API.post('/api/chat/simular', b),
+  chatEspontanea: (parceiro, papel, force) => API.get('/api/chat/espontanea?' + new URLSearchParams(Object.fromEntries(Object.entries({ parceiro: parceiro || '', papel: papel || '', force: force ? '1' : '' }).filter(([, v]) => v)))),
   notificacoes: () => API.get('/api/notificacoes'),
   notificacoesLer: (parceiro) => API.post('/api/notificacoes/ler', parceiro ? { parceiro } : {}),
   kbArtigo: (slug) => API.get('/api/kb/' + slug)

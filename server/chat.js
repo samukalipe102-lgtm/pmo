@@ -110,7 +110,8 @@ function demandaRecenteDoInterlocutor(parceiro) {
     contatoNome: row.contato_nome || '', contatoEmail: row.contato_email || '', contatoTelefone: row.contato_telefone || '',
     financeiroEmail: row.financeiro_email || '', socioEmail: row.socio_email || '', gerenteEmail: row.gerente_email || '',
     empresa: row.empresa || '', escritorio: row.escritorio || '', los: row.los || '', subLos: row.sub_los || '',
-    projeto: row.projeto_numero || '', pep: row.pep_codigo || '', valor: row.valor_bruto || 0, opportunityId: row.opportunity_id || ''
+    projeto: row.projeto_numero || '', pep: row.pep_codigo || '', valor: row.valor_bruto || 0,
+    opportunityId: row.opportunity_id || '', oppLineItem: row.opp_line_item || ''
   };
 }
 function brl(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }); }
@@ -138,12 +139,15 @@ function detectarFormalizacao(mensagem) {
   const wo = /write ?off|\bwo\b|transfer/.test(m);
   const encerraWip = /encerr/.test(m) && /wip|saldo|pendente|hora/.test(m);
   const pricing = /pricing|hora|rate|distribu/.test(m) && /opp|oportunidade|valor|fecha|batendo|divergen|ajust/.test(m);
+  // Pedido dos dados confidenciais do Salesforce (Opportunity ID / OPP Line Item).
+  const oppDados = /line item|linha de item/.test(m) || ((/opportunity|oportunidade|\bopp\b/.test(m)) && /\b(id|n[uú]mero|qual|passa|informa|manda|envia|preciso|me d[áa])\b/.test(m) && !/hora|rate|distribu|ajust/.test(m));
   // "alterar o valor bruto" NÃO formaliza agora (o sócio vai ajustar a OPP no Salesforce primeiro).
   const mudarValorBruto = /(alterar|mudar|aumentar|subir|mexer).*(valor bruto|valor total|valor da pricing)|valor bruto.*(para|pra|p\/)\s*r?\$?\s*[\d.]/.test(m);
   if (mudarValorBruto) return null;
 
-  if (!(pediuFormalizar || contato || cnpj || cce || po || cancel || risk || wo || encerraWip || pricing)) return null;
+  if (!(pediuFormalizar || contato || cnpj || cce || po || cancel || risk || wo || encerraWip || pricing || oppDados)) return null;
 
+  if (oppDados) return { tipo: 'opp', titulo: 'Dados da Oportunidade (Opportunity ID / OPP Line Item)', arquivo: 'Dados_Oportunidade_Salesforce.pdf' };
   if (contato) return { tipo: 'contato', titulo: 'Dados de Contato do Cliente', arquivo: 'Dados_Contato_Cliente.pdf' };
   if (cnpj) return { tipo: 'cnpj', titulo: 'Retificação de CNPJ do Tomador', arquivo: 'Retificacao_CNPJ_Tomador.pdf' };
   if (cce) return { tipo: 'cce', titulo: 'Formalização de Carta de Correção (CC-e)', arquivo: 'Formalizacao_Carta_Correcao.pdf' };
@@ -187,6 +191,20 @@ function respostaOffline({ mensagem, ctx, formalizar, parceiro }) {
       return `Oi Samuel! ${partes.join(' ')}. Já estou te mandando por e-mail formalizando esses dados pra você anexar no chamado. 👍`;
     }
     return `Oi Samuel! Já te mando por e-mail meu contato corporativo e os dados do cliente pra você anexar no chamado. 👍`;
+  }
+
+  // Operador pede a OPPORTUNITY ID / OPP LINE ITEM (dados confidenciais do Salesforce) -> informa
+  // os valores exatos da demanda e formaliza por e-mail (não ficam visíveis nos tamborzinhos).
+  if (/opportunity|oportunidade|\bopp\b|line item|linha de item|id da opp|n[uú]mero da opp/.test(msg)) {
+    if (dem && (dem.opportunityId || dem.oppLineItem)) {
+      const partes = [];
+      if (dem.opportunityId) partes.push(`a Opportunity ID é ${dem.opportunityId}`);
+      if (dem.oppLineItem) partes.push(`o OPP Line Item é ${dem.oppLineItem}`);
+      const cliTxt = dem.cliente ? ` da ${dem.cliente}` : '';
+      const pepTxt = dem.pep ? ` (PEP ${dem.pep})` : '';
+      return `Opa Samuel! Da oportunidade${cliTxt}${pepTxt}: ${partes.join(' e ')}. Como são dados do Salesforce, já estou te mandando por e-mail pra você anexar no chamado com segurança. 👍`;
+    }
+    return `Oi Samuel! Deixa eu puxar a Opportunity ID e o OPP Line Item certinhos da demanda e já te mando por e-mail pra você anexar no chamado. 👍`;
   }
 
   // Falta e-mail/nome de contato (para Pricing Tool ou NF).
@@ -313,7 +331,7 @@ export async function responderChat({ mensagem, parceiro, papel }) {
       contatoNome: dem && dem.contatoNome, contatoEmail: dem && dem.contatoEmail, contatoTelefone: dem && dem.contatoTelefone,
       financeiroEmail: dem && dem.financeiroEmail,
       socioEmail: dem && dem.socioEmail, gerenteEmail: dem && dem.gerenteEmail,
-      opportunityId: dem && dem.opportunityId,
+      opportunityId: dem && dem.opportunityId, oppLineItem: dem && dem.oppLineItem,
       honorarioBruto: pr && pr.honorarioBruto, valorProposta: (pr && pr.valorProposta) || (dem && dem.valor),
       resumoConversa: mensagem
     };
@@ -365,6 +383,7 @@ function montarPrompt(parceiro, papel, ctxOp, formalizar) {
     'REGRAS DE PRECISÃO (obrigatórias):',
     '- Quando o Samuel NÃO citar um protocolo/cliente específico, assuma que ele fala da DEMANDA RECEBIDA acima; use o cliente, BP, CNPJ, PEP e contatos EXATOS dela.',
     '- Se ele pedir o SEU e-mail, informe o seu e-mail corporativo (socioEmail/gerenteEmail da demanda) e, se útil, o contato e o financeiro do cliente da demanda.',
+    '- Se ele pedir a Opportunity ID ou o OPP Line Item (dados confidenciais do Salesforce, que não aparecem nos tamborzinhos), informe os valores EXATOS da demanda (opportunityId / oppLineItem) e diga que já vai formalizar por e-mail.',
     '- NUNCA invente cliente, e-mail, CNPJ, BP ou protocolo. Se um dado não existir no contexto, diga que vai confirmar e mandar por e-mail. Jamais use um cliente genérico/padrão.',
     '',
     'Mensagem do Samuel: "' + mensagem + '"',
@@ -416,7 +435,7 @@ export function mensagemEspontanea({ parceiro, papel }) {
     tipo: t.k, titulo: t.titulo, arquivo: t.arquivo,
     protocolo: null, parceiro, papel,
     cliente, pep: pep.codigo,
-    bp: pep.bp, cnpj: pep.cnpj, opportunityId: pep.opportunity_id,
+    bp: pep.bp, cnpj: pep.cnpj, opportunityId: pep.opportunity_id, oppLineItem: pep.opp_line_item,
     contatoNome: pep.contato_nome, contatoEmail: pep.contato_email, contatoTelefone: pep.contato_telefone,
     financeiroEmail: pep.financeiro_email,
     socioEmail: emailCorp(pep.socio), gerenteEmail: emailCorp(pep.gerente),

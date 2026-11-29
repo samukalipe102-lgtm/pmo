@@ -411,6 +411,7 @@ export async function docFormalizacao(ctx) {
   if (ctx.bp) linhas.push(['Número do Cliente (BP)', ctx.bp]);
   if (ctx.cnpj) linhas.push(['CNPJ do Tomador', ctx.cnpj]);
   if (ctx.opportunityId) linhas.push(['Opportunity ID', ctx.opportunityId]);
+  if (ctx.oppLineItem) linhas.push(['OPP Line Item', ctx.oppLineItem]);
   if (ctx.honorarioBruto != null) linhas.push(['Honorário Bruto (Pricing)', 'R$ ' + brl(ctx.honorarioBruto)]);
   if (ctx.valorProposta != null) linhas.push(['Valor da Proposta (OPP)', 'R$ ' + brl(ctx.valorProposta)]);
   // Contatos REAIS da demanda recebida (nunca inventa domínio) — úteis para Pricing/NF.
@@ -438,6 +439,13 @@ function textoFormalizacao(ctx) {
   const ref = ctx.protocolo ? `do chamado ${ctx.protocolo}` : (ctx.cliente ? `da ${ctx.cliente}` : 'em questão');
   ctx.__ref = ref;
   if (t === 'proxima_etapa') return `Confirmo que o PEP ${pep} (${ctx.cliente || ''}) está ativo. Solicito a emissão da 1ª parcela de honorários deste projeto, conforme a programação de faturamento, com os dados e documentos anexos. Favor dar andamento no chamado correspondente.`;
+  if (t === 'opp') {
+    const partes = [];
+    if (ctx.opportunityId) partes.push(`Opportunity ID ${ctx.opportunityId}`);
+    if (ctx.oppLineItem) partes.push(`OPP Line Item ${ctx.oppLineItem}`);
+    const det = partes.length ? ` ${partes.join(' / ')}.` : '';
+    return `Segue a confirmação dos dados da Oportunidade (Salesforce) referente ${ref} para preenchimento na Pricing Tool / abertura de projeto.${det} Dados de uso interno — favor tratar com confidencialidade.`;
+  }
   if (t === 'contato') {
     const c = [];
     if (ctx.contatoNome || ctx.contatoEmail) c.push(`contato principal ${[ctx.contatoNome, ctx.contatoEmail].filter(Boolean).join(' (') }${ctx.contatoEmail ? ')' : ''}`);

@@ -330,10 +330,6 @@ h2.page-title { font-size: 13px; color: #2a4059; margin: 4px 0 8px; }
 .tm-send:disabled, .tm-attach:disabled, .tm-input:disabled { opacity: .5; cursor: not-allowed; }
 
 /* ---- Notificações estilo Microsoft Teams ---- */
-/* Botão "Simular Msg Teams" no cabeçalho da conversa */
-.tm-simular { background: #fff; border: 1px solid #c9c9e0; color: #464775; border-radius: 14px; padding: 5px 12px; font-size: 11px; cursor: pointer; font-weight: 600; white-space: nowrap; }
-.tm-simular:hover { background: #eeeefb; }
-
 /* Lista: destaque de conversa com mensagem não lida + círculo de contagem */
 .tm-conversa.naolida .tm-nome { font-weight: 700; color: #fff; }
 .tm-conta { background: #c62828; color: #fff; border-radius: 10px; min-width: 18px; height: 18px; padding: 0 5px; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-left: auto; }
