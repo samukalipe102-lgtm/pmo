@@ -121,16 +121,20 @@ async function openLookupPop(anchor, tipo, onPick) {
 function primaryForLookup(tipo, r) {
   if (tipo === 'chamados') return r.protocolo;
   if (tipo === 'projetos' || tipo === 'peps') return r.codigo;
-  if (tipo === 'centrosCusto') return r.nome;
-  return r.nome;
+  if (tipo === 'notasFiscais') return r.numero || r.valor;
+  return r.__display || r.nome || r.valor;
 }
 function labelForLookup(tipo, r) {
   if (tipo === 'chamados') return `#${r.protocolo} — ${r.cliente || ''} (${r.servico_nome || ''})`;
-  if (tipo === 'projetos' || tipo === 'peps') return `${r.codigo} — ${r.cliente || ''} [${r.tipo}]`;
-  if (tipo === 'clientes') return `${r.nome}${r.cnpj ? ' — ' + r.cnpj : ''}`;
-  if (tipo === 'socios' || tipo === 'gerentes') return r.socio || r.gerente || r.valor;
-  if (tipo === 'centrosCusto') return r.nome;
-  return JSON.stringify(r);
+  if (tipo === 'projetos' || tipo === 'peps') return `${r.codigo} — ${r.cliente || ''} [${r.empresa || ''}${r.escritorio ? '/' + r.escritorio : ''}] ${r.situacao || ''}`;
+  if (tipo === 'clientes') return `${r.nome}${r.cnpj ? ' — ' + r.cnpj : ''}${r.grupo_economico ? ' — ' + r.grupo_economico : ''}`;
+  if (tipo === 'socios' || tipo === 'gerentes') return `${r.nome}${r.email ? ' — ' + r.email : ''}${r.escritorio ? ' — ' + r.escritorio : ''}`;
+  if (tipo === 'centrosCusto') return `${r.nome}${r.descricao ? ' — ' + r.descricao : ''}`;
+  if (tipo === 'escritorios') return r.nome;
+  if (tipo === 'empresas') return r.nome;
+  if (tipo === 'codigosServico') return r.nome;
+  if (tipo === 'notasFiscais') return `${r.numero} - Série ${r.serie} — ${r.cliente || ''} — ${r.status || ''}`;
+  return r.nome || JSON.stringify(r);
 }
 
 // Confirm clássico

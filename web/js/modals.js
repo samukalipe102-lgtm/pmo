@@ -70,17 +70,33 @@
     ]));
   }
 
-  // keys que devem usar tamborzinho (lookup) e o tipo correspondente.
+  // Mapeia cada campo ao seu tamborzinho ESPECÍFICO (ordem importa: do mais específico ao genérico).
   function lookupTipoFor(key, fieldType) {
-    const k = key.toLowerCase();
-    if (/cliente|entidade|bp|prid|numerocliente/.test(k)) return 'clientes';
-    if (/^pep|codigopep|elementocustopep|codigoelementopep|^numeropep/.test(k)) return 'peps';
-    if (/socio/.test(k)) return 'socios';
-    if (/gerente/.test(k)) return 'gerentes';
+    const k = String(key).toLowerCase();
+    // 1. Escritório / Filial
+    if (/escritorio|filial/.test(k)) return 'escritorios';
+    // 6. Empresa / Entity (antes de "cliente" para não confundir)
+    if (/empresa|^entity$/.test(k)) return 'empresas';
+    // 8. Código de serviços / impostos
+    if (/codigoservico|codservico|codigodeservico/.test(k)) return 'codigosServico';
+    // 7. Centro de custo
     if (/centrocusto/.test(k)) return 'centrosCusto';
-    if (/projeto|^pep|principal|original/.test(k)) return 'projetos';
-    if (/codigoservicos/.test(k)) return 'projetos';
-    if (fieldType === 'lookup') return 'projetos';
+    // 3. Sócio
+    if (/socio/.test(k)) return 'socios';
+    // 4. Gerente
+    if (/gerente/.test(k)) return 'gerentes';
+    // 9. Nota Fiscal
+    if (/numeronf|^nf$|notafiscal|^numeronota/.test(k)) return 'notasFiscais';
+    // LoS / Sub-LoS (combinação corporativa)
+    if (/^los$|sublos/.test(k)) return 'losCombo';
+    // PRID / entidade (identificador de cliente) — antes de "principal" para não cair em projeto
+    if (/prid|entidade/.test(k)) return 'clientes';
+    // 5. Projeto / Elemento PEP (inclui original/principal/origem/destino)
+    if (/^pep|codigopep|elementocustopep|codigoelementopep|numeropep|pepdestino|peporigem/.test(k)) return 'peps';
+    if (/projeto|principal|original|peporigem|pepdestino/.test(k)) return 'projetos';
+    // 2. Cliente / BP / PRID / entidade
+    if (/cliente|entidade|^bp$|prid|numerocliente/.test(k)) return 'clientes';
+    if (fieldType === 'lookup') return 'clientes';
     return null;
   }
 
@@ -277,7 +293,26 @@
         return line;
       }
 
-      if (type === 'lookup' || lt) {
+      // LoS/Sub-LoS são selects: mantém o <select> e adiciona um tamborzinho de combinação.
+      if (type === 'select' && lt === 'losCombo') {
+        control = el('select', { style: 'min-width:200px;' });
+        (f.options || []).forEach(o => control.appendChild(el('option', { value: o, text: o })));
+        inputs[f.key] = control;
+        const drum = el('div', {
+          class: 'ibtn drum', title: 'Consultar combinação LoS / Sub-LoS', text: '🛢', style: 'margin-left:2px;',
+          onclick: (ev) => UI.openLookupPop(ev.target, 'losCombo', (item) => {
+            if (inputs.los) inputs.los.value = item.los;
+            if (inputs.subLos) inputs.subLos.value = item.subLos;
+            if (inputs.businessUnit) inputs.businessUnit.value = item.businessUnit;
+          })
+        });
+        const grp = el('div', { class: 'input-group', style: 'display:inline-flex;' }, [control, drum]);
+        line.appendChild(lbl);
+        line.appendChild(grp);
+        return line;
+      }
+
+      if ((type === 'lookup' || lt) && lt !== 'losCombo') {
         const lf = lookupField({
           value: '', placeholder: f.placeholder || '', lookupTipo: lt || 'projetos', width: '260px',
           onPick: (item, input) => {

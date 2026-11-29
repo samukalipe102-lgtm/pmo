@@ -69,10 +69,72 @@ export async function startServer({ userDataPath } = {}) {
       const extra = unionNomes([...distinctCol('gerente').map(x => x.valor), ...distinctClienteCol('gerente')]).filter(n => !tbl.some(t => t.nome === n));
       rows = [...tbl, ...extra.map(n => ({ nome: n }))].map(r => ({ nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email || null, escritorio: r.escritorio || null }));
     }
-    else if (tipo === 'centrosCusto') rows = unionNomes([...distinctCol('centro_custo').map(x => x.valor), ...CENTROS_SEED]).map(n => ({ nome: n, valor: n }));
+    else if (tipo === 'centrosCusto') rows = CENTROS_CATALOGO.map(c => ({ nome: c.codigo, valor: c.codigo, descricao: c.desc, __display: c.codigo }));
+    else if (tipo === 'escritorios') rows = ESCRITORIOS_CATALOGO.map(e => ({ nome: e.rotulo, valor: e.rotulo, cidade: e.cidade, uf: e.uf, __display: e.rotulo }));
+    else if (tipo === 'empresas') rows = EMPRESAS_CATALOGO.map(e => ({ nome: e.rotulo, valor: e.rotulo, codigo: e.codigo, __display: e.rotulo }));
+    else if (tipo === 'codigosServico') rows = CODIGOS_SERVICO_CATALOGO.map(c => ({ nome: c, valor: c, __display: c }));
+    else if (tipo === 'notasFiscais') rows = listarNotasFiscais();
+    else if (tipo === 'losCombo') rows = LOS_COMBOS.map(c => ({ nome: c.los + ' / ' + c.subLos, valor: c.los, los: c.los, subLos: c.subLos, businessUnit: c.bu, __display: c.los }));
     if (q) rows = rows.filter(r => JSON.stringify(r).toLowerCase().includes(q));
     res.json(rows);
   });
+
+  // Catálogos fixos para os tamborzinhos especializados.
+  const ESCRITORIOS_CATALOGO = [
+    { rotulo: 'São Paulo - SP', cidade: 'São Paulo', uf: 'SP' },
+    { rotulo: 'Belo Horizonte - MG', cidade: 'Belo Horizonte', uf: 'MG' },
+    { rotulo: 'Rio de Janeiro - RJ', cidade: 'Rio de Janeiro', uf: 'RJ' },
+    { rotulo: 'Curitiba - PR', cidade: 'Curitiba', uf: 'PR' },
+    { rotulo: 'Porto Alegre - RS', cidade: 'Porto Alegre', uf: 'RS' },
+    { rotulo: 'Brasília - DF', cidade: 'Brasília', uf: 'DF' },
+    { rotulo: 'Campinas - SP', cidade: 'Campinas', uf: 'SP' },
+    { rotulo: 'Recife - PE', cidade: 'Recife', uf: 'PE' },
+    { rotulo: 'Salvador - BA', cidade: 'Salvador', uf: 'BA' },
+    { rotulo: 'Goiânia - GO', cidade: 'Goiânia', uf: 'GO' }
+  ];
+  const EMPRESAS_CATALOGO = [
+    { codigo: '0001', rotulo: '0001 - PricewaterhouseCoopers Auditores Independentes Ltda.' },
+    { codigo: '0008', rotulo: '0008 - PricewaterhouseCoopers Serviços Profissionais Ltda.' },
+    { codigo: '0012', rotulo: '0012 - PricewaterhouseCoopers Consultoria Empresarial Ltda.' }
+  ];
+  const CENTROS_CATALOGO = [
+    { codigo: 'CC2357', desc: 'Tax Consulting' }, { codigo: 'CC6861', desc: 'Advisory Deals' },
+    { codigo: 'CC4102', desc: 'Assurance Audit' }, { codigo: 'CC1090', desc: 'Corporate Finance' },
+    { codigo: 'CC2876', desc: 'Transfer Pricing' }, { codigo: 'CC5543', desc: 'Tax TLS' },
+    { codigo: 'CC7781', desc: 'IFS Operations' }, { codigo: 'CC3310', desc: 'Risk Assurance' }
+  ];
+  // Combinações corporativas válidas LoS / Sub-LoS / Business Unit.
+  const LOS_COMBOS = [
+    { los: 'TAX', subLos: 'TAX TAXES', bu: 'Tax Consulting' },
+    { los: 'TAX', subLos: 'TAX TLS', bu: 'Transfer Pricing' },
+    { los: 'ASSURANCE', subLos: 'ASR AUDIT', bu: 'Assurance Services' },
+    { los: 'ADVISORY', subLos: 'ADV DEALS', bu: 'Advisory Deals' },
+    { los: 'IFS', subLos: 'ASR AUDIT', bu: 'Internal Firm Services' },
+    { los: 'IFS', subLos: 'TAX TLS', bu: 'Internal Firm Services' }
+  ];
+  const CODIGOS_SERVICO_CATALOGO = [
+    '01.07 - Suporte técnico em informática',
+    '17.01 - Assessoria ou consultoria de qualquer natureza',
+    '17.14 - Advocacia',
+    '17.19 - Contabilidade, auditoria, guarda-livros e congêneres',
+    '17.20 - Consultoria e assessoria econômica ou financeira'
+  ];
+  // Notas fiscais já emitidas (dos chamados 06/07 concluídos + os cancelados em 09).
+  function listarNotasFiscais() {
+    const linhas = db.prepare("SELECT protocolo, servico_id, conclusao, form_data FROM chamados WHERE conclusao IS NOT NULL ORDER BY protocolo DESC LIMIT 80").all();
+    const out = [];
+    for (const r of linhas) {
+      const c = safeJson(r.conclusao), f = safeJson(r.form_data);
+      if (c.numeroNfse) {
+        const [numero, serie] = String(c.numeroNfse).split(' - Série ');
+        out.push({ nome: c.numeroNfse, valor: numero, numero, serie: (serie || 'E'), cliente: f.cliente || '', pep: f.numeroPep || f.codigoPep || '', valorBruto: f.valorBruto || f.valorDespesa || '', status: 'Emitida', __display: numero });
+      }
+      if (r.servico_id === 9 && c.canceladaNf) {
+        out.push({ nome: c.canceladaNf + ' - Série E', valor: c.canceladaNf, numero: c.canceladaNf, serie: 'E', cliente: f.cliente || '', pep: f.codigoPep || '', valorBruto: f.valorBrutoNf || '', status: 'Cancelada', __display: c.canceladaNf });
+      }
+    }
+    return out;
+  }
   function distinctCol(col) {
     return db.prepare(`SELECT DISTINCT ${col} AS valor FROM projetos_peps WHERE ${col} IS NOT NULL`).all();
   }

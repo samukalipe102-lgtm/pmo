@@ -253,11 +253,25 @@
     // =========================================================
     // Seção 1 — Dados da PwC
     // =========================================================
+    // Ao escolher a LoS, preenche Sub-LoS e Business Unit coerentes (combinação corporativa).
+    function cascataLos(los) {
+      const mapa = {
+        'TAX': ['TAX TAXES', 'Tax Consulting'],
+        'ASSURANCE': ['ASR AUDIT', 'Assurance Services'],
+        'ADVISORY': ['ADV DEALS', 'Advisory Deals'],
+        'IFS': ['TAX TLS', 'Internal Firm Services']
+      };
+      const c = mapa[los];
+      if (!c) return;
+      if (state.inputs.subLos) state.inputs.subLos.value = c[0];
+      if (state.inputs.businessUnit) state.inputs.businessUnit.value = c[1];
+    }
+
     section('1. Dados da PwC');
     gridRow([
-      field({ key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] }),
-      field({ key: 'subLos', label: 'SubLoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT'] }),
-      field({ key: 'businessUnit', label: 'Business Unit', type: 'select', required: true, options: ['Tax Consulting', 'Audit', 'Advisory'] }),
+      field({ key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'], onChange: (c) => cascataLos(c.value) }),
+      field({ key: 'subLos', label: 'SubLoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT', 'ADV DEALS'] }),
+      field({ key: 'businessUnit', label: 'Business Unit', type: 'select', required: true, options: ['Tax Consulting', 'Transfer Pricing', 'Assurance Services', 'Advisory Deals', 'Internal Firm Services'] }),
       field({ key: 'empresaContratada', label: 'Empresa Contratada', type: 'select', required: true, options: ['0008 - PricewaterhouseCoopers Serv...', '0001 - PwC Auditores'] }),
       field({ key: 'escritorioContratado', label: 'Escritório Contratado', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] })
     ]);
