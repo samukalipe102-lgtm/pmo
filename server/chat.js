@@ -4,7 +4,7 @@
 import { getConfig } from './config.js';
 import { getDb } from './db.js';
 import { PROCESSOS, CAMPOS_OBRIGATORIOS, normalizarProcesso } from './processos.js';
-import { gerarTextoGemini, geminiConfigurado } from './gemini.js';
+import { gerarTextoGemini, geminiConfigurado, gerarRespostaTeams } from './gemini.js';
 const nowBR = () => new Date().toLocaleString('pt-BR');
 
 // ---- Contexto ATIVO da conversa (1 por parceiro): fixa cliente/PEP/processo enquanto o operador
@@ -455,27 +455,31 @@ export async function responderChat({ mensagem, parceiro, papel, historico }) {
 
   let resposta = null;
   let processoLLM = null;   // processo que a LLM decidiu formalizar (via tag), se houver
+  let erroGemini = null;    // motivo técnico real quando o Gemini falha (nunca mascara com saudação)
 
-  // ---------- MOTOR PRINCIPAL: LLM real (Gemini) com resposta LIVRE + tag de formalização ----------
+  // ---------- MOTOR PRINCIPAL: LLM real (Gemini), formato OFICIAL (systemInstruction + contents/roles) ----------
   if (geminiConfigurado()) {
     const ctxOp = contextoOperacional(parceiro, papel, activeCtx);
-    ctxOp.__mensagem = mensagem;
-    ctxOp.__historico = historico || [];
-    const prompt = montarPrompt(parceiro, papel, ctxOp);
-    const t = await gerarTextoGemini(prompt, { temperature: 0.7 });  // já loga qualquer erro HTTP
-    if (t) {
-      // Extrai a tag estruturada [[FORMALIZAR_GMAIL: {...}]] (invisível ao usuário).
-      const parsed = extrairTagFormalizacao(t);
+    const systemPrompt = montarSystemPrompt(parceiro, papel, ctxOp);
+    const r = await gerarRespostaTeams({ systemPrompt, historico: (historico || []).slice(-15), mensagem });
+    if (r.texto) {
+      const parsed = extrairTagFormalizacao(r.texto);   // remove a tag [[FORMALIZAR_GMAIL:...]]
       resposta = parsed.texto;
-      processoLLM = parsed.processoId;    // null se a LLM não pediu formalização neste turno
+      processoLLM = parsed.processoId;
+    } else {
+      erroGemini = r.erro;   // Gemini configurado mas falhou -> NÃO cai na saudação genérica; mostra o erro.
     }
   }
 
-  // ---------- FALLBACK OFFLINE (sem chave Gemini): roteador de intenções ----------
+  // ---------- FALLBACK OFFLINE: SÓ quando NÃO há chave Gemini (roteador de intenções) ----------
   let formalizar = null;
-  if (!resposta) {
+  if (!resposta && !geminiConfigurado()) {
     formalizar = detectarFormalizacao(mensagem);
     resposta = respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx, historico });
+  }
+  // Gemini configurado porém falhou tecnicamente: expõe o motivo real no chat (debug à vista).
+  if (!resposta && erroGemini) {
+    resposta = `[Erro API Gemini: ${erroGemini}] — verifique a chave/modelo. (Mensagem recebida: "${mensagem}")`;
   }
 
   // Decide o processo a formalizar: a LLM (tag) tem prioridade; senão, o roteador offline.
@@ -609,17 +613,16 @@ const MANUAL_PMO = [
   '  14. Write Off (07) exige aprovação do Sócio; Transferência (08) exige De Acordo dos Gerentes/Sócios de origem e destino, por e-mail.'
 ].join('\n');
 
-function montarPrompt(parceiro, papel, ctxOp, formalizar) {
-  const mensagem = ctxOp.__mensagem;
-  const historico = (ctxOp.__historico || []).slice(-15)
-    .map(m => `${m.de === 'operador' ? 'Samuel' : parceiro}: ${m.texto}`).join('\n') || '(início da conversa)';
+// systemInstruction para o Gemini (persona + regras + contexto REAL do banco).
+// O histórico e a mensagem atual NÃO entram aqui — vão como 'contents' com roles (formato oficial).
+function montarSystemPrompt(parceiro, papel, ctxOp) {
   const p = ctxOp.perfil || {};
-  // Tabela resumida dos 14 processos (nome + campos obrigatórios) para a LLM saber o que cada formalização exige.
   const tabelaProcessos = Object.keys(PROCESSOS).map(id => `  ${id} ${PROCESSOS[id].nome}: ${(CAMPOS_OBRIGATORIOS[id] || []).join(', ')}`).join('\n');
   return [
-    `Você é ${parceiro}, ${papel} da PwC Brasil (área ${p.los || 'TAX'}/${p.subLos || 'TAX TAXES'}, escritório ${p.escritorio || 'São Paulo'}).`,
+    `Você é ${parceiro}, ${papel} da PwC Brasil (área ${p.los || 'TAX'}/${p.subLos || 'TAX TAXES'}, escritório ${p.escritorio || 'São Paulo'}). Seu e-mail corporativo é ${emailCorp(parceiro)}.`,
     'Você conversa no Microsoft Teams com Samuel Filipe, analista do PMO. Responda em português do Brasil de forma TOTALMENTE natural, humana, direta e amigável — como um colega real de trabalho no chat.',
-    'SEM bullet points robóticos, SEM linguagem de ofício, SEM repetir frases prontas. Responda EXATAMENTE ao que o Samuel perguntou/comentou, mesmo que seja algo específico, informal ou fora do padrão. Seja breve (1 a 5 frases).',
+    'SEM bullet points robóticos, SEM linguagem de ofício, SEM repetir frases prontas. Responda EXATAMENTE ao que o Samuel escreveu no último turno, mesmo que seja algo informal, uma confirmação curta ("oiie, consigo sim!"), uma dúvida ou um comentário. Seja breve (1 a 5 frases).',
+    'A conversa JÁ ESTÁ EM ANDAMENTO: NUNCA responda com saudação genérica tipo "Oi Samuel, tudo certo? Precisa de algo em algum chamado?" no meio do papo. Leia a SUA última mensagem (role model) e a resposta do Samuel e continue o assunto exato (o projeto/demanda em pauta).',
     'Você NUNCA abre chamado formal pelo Teams; o Teams é alinhamento rápido. Toda decisão/ajuste/dado/processo é FORMALIZADO por e-mail (Gmail) com PDF — e quem abre o chamado é o Samuel.',
     '',
     MANUAL_PMO,
@@ -637,27 +640,20 @@ function montarPrompt(parceiro, papel, ctxOp, formalizar) {
     'Notas Fiscais: ' + JSON.stringify(ctxOp.nfs),
     '===',
     '',
-    '=== HISTÓRICO DESTA CONVERSA (últimas mensagens — mantenha o fio, pronomes e o mesmo cliente/PEP) ===',
-    historico,
-    '===',
-    '',
     'REGRAS (obrigatórias):',
-    '- CONTINUIDADE: se há CONTEXTO ATIVO, toda resposta trata SÓ daquele Cliente/PEP, mesmo em mensagens curtas ("ok", "preciso dos dados", "fico no aguardo"). NUNCA troque de cliente sem o Samuel citar outro.',
-    '- RESPOSTAS CURTAS: se o Samuel responder só "sim"/"não"/"pode"/"ok"/"isso", isso é a RESPOSTA à SUA última pergunta no histórico. Interprete pela sua última fala e responda diretamente (ex.: se você perguntou se o faturamento segue o escritório do PEP e ele disse "sim", agradeça e confirme que vai seguir o escritório do PEP daquele cliente). NUNCA peça "me diz o cliente/chamado".',
+    '- CONTINUIDADE: se há CONTEXTO ATIVO, toda resposta trata SÓ daquele Cliente/PEP, mesmo em mensagens curtas ("ok", "consigo sim", "preciso dos dados"). NUNCA troque de cliente sem o Samuel citar outro.',
+    '- RESPOSTA CURTA/CONFIRMAÇÃO: se o Samuel responde "sim"/"consigo"/"pode"/"ok"/"isso", é a RESPOSTA à SUA última mensagem. Agradeça e dê o próximo passo sobre o MESMO cliente/demanda (ex.: "Show, Samuel! Valeu pela agilidade na demanda da <cliente> — me avisa quando concluir o chamado"). NUNCA peça "me diz o cliente/chamado".',
     '- Use SEMPRE os dados exatos (cliente, BP, CNPJ, PEP, contatos, valores, OPP) do contexto. NUNCA invente cliente, e-mail, CNPJ, BP, valor ou protocolo. Dado inexistente: diga que vai confirmar.',
-    '- SUA IDENTIDADE: você é EXATAMENTE ' + parceiro + '. Se o Samuel pedir o seu e-mail, responda com ' + emailCorp(parceiro) + ' (derivado do SEU nome) — NUNCA com o e-mail de outro sócio/gerente do registro.',
+    '- SUA IDENTIDADE: você é EXATAMENTE ' + parceiro + '; seu e-mail é ' + emailCorp(parceiro) + '. NUNCA use o e-mail/nome de outro sócio/gerente.',
     '- CONTATO DO CLIENTE: ao passar o contato do cliente, use um contato do próprio cliente — NUNCA o nome de outro sócio/gerente da PwC.',
-    '- Pedido de dado cadastral/contato (ex.: "seu email", "contato do cliente") é CADASTRO, não faturamento: se formalizar, use processo 13 (Dados/Cadastro). NUNCA dispare Emissão de Honorários (06) por um pedido de contato.',
-    '- Opportunity ID / OPP Line Item são confidenciais (não aparecem nos tamborzinhos): se pedirem, informe os valores exatos da demanda e formalize por e-mail.',
-    '- CRONOLOGIA: Pricing só antes de abrir o Projeto (02); Faturamento (06)/Alteração (05) só com PEP Ativo; Write Off (08)/Encerramento (11) só depois de haver faturamento; Reabertura (12) só se o PEP está Encerrado. Não sugira processo fora de ordem.',
+    '- Pedido de dado cadastral/contato é CADASTRO, não faturamento: se formalizar, use processo 13. NUNCA dispare Emissão de Honorários (06) por um pedido de contato.',
+    '- Opportunity ID / OPP Line Item são confidenciais: se pedirem, informe os valores exatos da demanda e formalize por e-mail.',
+    '- CRONOLOGIA: Pricing só antes de abrir o Projeto (02); Faturamento (06)/Alteração (05) só com PEP Ativo; Write Off (08)/Encerramento (11) só depois de haver faturamento; Reabertura (12) só se o PEP está Encerrado.',
     '',
     'FORMALIZAÇÃO (gatilho estruturado):',
-    '- Se a conversa resultar numa DECISÃO/liberação/envio de dado faltante/solicitação de um dos 14 processos, inclua NO FINAL da resposta (em linha separada) uma tag: [[FORMALIZAR_GMAIL: {"processo_id":"08","projeto_pep":"PC...","detalhes":{}}]] — o processo_id é o ID do catálogo (01..14). O Samuel NÃO vê essa tag.',
-    '- Se for só uma pergunta/dúvida/comentário que NÃO exige e-mail formal neste turno, responda normalmente SEM a tag (não dispare e-mail à toa).',
-    '- Nunca invente número de chamado: se ainda não foi aberto, trate como "para você anexar no chamado".',
-    '',
-    'Mensagem do Samuel agora: "' + mensagem + '"',
-    'Responda como ' + parceiro + ' no chat (natural, direto), e só adicione a tag [[FORMALIZAR_GMAIL:...]] se este turno exigir formalização.'
+    '- Se a conversa resultar numa DECISÃO/liberação/envio de dado faltante/solicitação de um dos 14 processos, inclua NO FINAL da resposta (em linha separada) a tag: [[FORMALIZAR_GMAIL: {"processo_id":"08"}]] (processo_id = ID do catálogo 01..14). O Samuel NÃO vê essa tag.',
+    '- Se for só pergunta/dúvida/comentário/confirmação que NÃO exige e-mail neste turno, responda SEM a tag.',
+    '- Nunca invente número de chamado: se ainda não foi aberto, trate como "para você anexar no chamado".'
   ].filter(Boolean).join('\n');
 }
 

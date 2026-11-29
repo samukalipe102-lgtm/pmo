@@ -559,9 +559,10 @@ export async function startServer({ userDataPath } = {}) {
     try {
       const { parceiro, papel, texto } = req.body || {};
       if (!parceiro || !texto) return res.status(400).json({ error: 'parceiro e texto obrigatórios' });
-      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,1,?)').run(parceiro, papel || '', 'operador', texto, nowBR());
-      // Histórico das últimas 15 mensagens desta conversa (para a LLM manter o fio).
+      // Histórico ANTES de inserir a mensagem atual (a atual vai como último turno 'user' na LLM,
+      // evitando duplicar). Inclui as mensagens PROATIVAS já gravadas (role 'parceiro').
       const historico = db.prepare('SELECT de,texto,ts FROM chat_mensagens WHERE parceiro=? ORDER BY id DESC LIMIT 15').all(parceiro).reverse();
+      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,1,?)').run(parceiro, papel || '', 'operador', texto, nowBR());
       const out = await responderChat({ mensagem: texto, parceiro, papel: papel || 'Gerente', historico });
       db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,1,?)').run(parceiro, papel || '', 'parceiro', out.resposta, nowBR());
 
