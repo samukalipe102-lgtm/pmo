@@ -55,19 +55,55 @@ function acharProtocolo(texto, chamados) {
 function brl(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }); }
 function primeiroNome(nome) { return String(nome || '').split(' ')[0]; }
 
+// Busca dados de contato do cliente (do cadastro + deriva e-mails coerentes se faltarem).
+function buscarContatoCliente(nome) {
+  const db = getDb();
+  const c = db.prepare('SELECT * FROM clientes WHERE nome=?').get(nome);
+  if (!c) return null;
+  const dom = String(nome).toLowerCase().normalize('NFD').replace(/[^a-z]/g, '').slice(0, 12) + '.com.br';
+  return {
+    contatoNome: c.gerente || 'Contato Comercial',
+    contatoEmail: 'contato@' + dom,
+    apEmail: 'financeiro@' + dom,
+    cnpj: c.cnpj || '',
+    bp: null
+  };
+}
+
 // Detecta a INTENÇÃO de formalizar por e-mail e o TIPO de documento (para disparar o Gmail).
 function detectarFormalizacao(mensagem) {
   const m = String(mensagem).toLowerCase();
-  const pediuFormalizar = /formaliz|por e-?mail|manda.*e-?mail|envia.*e-?mail|autoriza.*e-?mail|документ|documenta/.test(m)
-    || /me manda|me envia|pode mandar|pode enviar/.test(m);
-  if (!pediuFormalizar) return null;
-  if (/pricing|hora|rate|distribu/.test(m)) return { tipo: 'pricing', titulo: 'Formalização de Ajuste da Pricing Tool', arquivo: 'Formalizacao_Ajuste_Pricing_Tool.pdf' };
-  if (/\bpo\b|pedido de compra|purchase/.test(m)) return { tipo: 'po', titulo: 'Pedido de Compra (PO) do Cliente', arquivo: 'Pedido_Compra_PO_Cliente.pdf' };
-  if (/cancel|tax controller/.test(m)) return { tipo: 'cancelamento', titulo: 'Aprovação de Cancelamento (Tax Controller)', arquivo: 'Aprovacao_Cancelamento_Tax_Controller.pdf' };
-  if (/aceite/.test(m)) return { tipo: 'aceite', titulo: 'Aceite Formal do Cliente', arquivo: 'Aceite_Formal_Cliente.pdf' };
-  if (/risk|acceptance/.test(m)) return { tipo: 'risk', titulo: 'Acceptance Summary / Risk Aprovado', arquivo: 'Acceptance_Summary_Aprovada.pdf' };
-  if (/parcela|prazo|pagamento/.test(m)) return { tipo: 'parcelas', titulo: 'Ajuste de Parcelas / Prazo de Pagamento', arquivo: 'Formalizacao_Ajuste_Parcelas.pdf' };
-  if (/write ?off|\bwo\b|transfer/.test(m)) return { tipo: 'wo', titulo: 'Autorização de Write Off / Transferência', arquivo: 'Autorizacao_WriteOff_Transferencia.pdf' };
+
+  // 1) Aviso de ABERTURA de projeto/PEP -> Gerente/Sócio toma iniciativa e pede a próxima etapa.
+  if (/(abri|abriu|aberto|criei|criou|criado|j[áa] (est[áa] )?ativo)/.test(m) && /(pep|projeto|pc\.\d)/.test(m)) {
+    return { tipo: 'proxima_etapa', titulo: 'Solicitação de Emissão de Honorários (1ª parcela)', arquivo: 'Solicitacao_Emissao_Honorarios.pdf', iniciativa: true };
+  }
+
+  // 2) Intenções que prometem um e-mail (explícito OU implícito pelas regras PMO).
+  const pediuFormalizar = /formaliz|por e-?mail|manda.*e-?mail|envia.*e-?mail|autoriza.*e-?mail|documenta|me manda|me envia|pode mandar|pode enviar/.test(m);
+  const contato = /(e-?mail|contato|telefone).*(falta|n[ãa]o (tem|veio|há|ha)|passa|informa)|preciso d[eo].*(e-?mail|contato)|(contato|e-?mail).*(pricing|nota|nf)/.test(m);
+  const cnpj = /cnpj/.test(m) && /(matriz|filial|divergen|qual (eu )?uso|contrato)/.test(m);
+  const cce = /carta de corre|cc-?e/.test(m) || (/corrigir|corre[çc][ãa]o/.test(m) && /nf|nota/.test(m));
+  const po = /\bpo\b|pedido de compra|purchase/.test(m);
+  const cancel = /cancel|tax controller/.test(m);
+  const risk = /risk|acceptance|aceite/.test(m);
+  const wo = /write ?off|\bwo\b|transfer/.test(m);
+  const encerraWip = /encerr/.test(m) && /wip|saldo|pendente|hora/.test(m);
+  const pricing = /pricing|hora|rate|distribu/.test(m) && /opp|oportunidade|valor|fecha|batendo|divergen|ajust/.test(m);
+  // "alterar o valor bruto" NÃO formaliza agora (o sócio vai ajustar a OPP no Salesforce primeiro).
+  const mudarValorBruto = /(alterar|mudar|aumentar|subir|mexer).*(valor bruto|valor total|valor da pricing)|valor bruto.*(para|pra|p\/)\s*r?\$?\s*[\d.]/.test(m);
+  if (mudarValorBruto) return null;
+
+  if (!(pediuFormalizar || contato || cnpj || cce || po || cancel || risk || wo || encerraWip || pricing)) return null;
+
+  if (contato) return { tipo: 'contato', titulo: 'Dados de Contato do Cliente', arquivo: 'Dados_Contato_Cliente.pdf' };
+  if (cnpj) return { tipo: 'cnpj', titulo: 'Retificação de CNPJ do Tomador', arquivo: 'Retificacao_CNPJ_Tomador.pdf' };
+  if (cce) return { tipo: 'cce', titulo: 'Formalização de Carta de Correção (CC-e)', arquivo: 'Formalizacao_Carta_Correcao.pdf' };
+  if (po) return { tipo: 'po', titulo: 'Pedido de Compra (PO) do Cliente', arquivo: 'Pedido_Compra_PO_Cliente.pdf' };
+  if (cancel) return { tipo: 'cancelamento', titulo: 'Aprovação de Cancelamento (Tax Controller)', arquivo: 'Aprovacao_Cancelamento_Tax_Controller.pdf' };
+  if (risk) return { tipo: 'risk', titulo: 'Acceptance Summary / Aceite do Cliente', arquivo: 'Acceptance_Summary_Aprovada.pdf' };
+  if (wo || encerraWip) return { tipo: 'wo', titulo: 'Autorização de Write Off / Transferência', arquivo: 'Autorizacao_WriteOff_Transferencia.pdf' };
+  if (pricing) return { tipo: 'pricing', titulo: 'Formalização de Ajuste da Pricing Tool', arquivo: 'Formalizacao_Ajuste_Pricing_Tool.pdf' };
   return { tipo: 'generico', titulo: 'Formalização de Decisão (PMO)', arquivo: 'Formalizacao_Decisao_PMO.pdf' };
 }
 
@@ -78,11 +114,47 @@ function respostaOffline({ mensagem, ctx, formalizar }) {
   const extra = ch && ch.cliente ? ` (${ch.cliente})` : '';
 
   // Pediu explicitamente para formalizar por e-mail -> confirma a formalização.
-  if (formalizar) {
-    return `Combinado, Samuel${ch ? ' (chamado ' + ch.protocolo + ')' : ''}! Já vou te mandar a formalização por e-mail agora com o PDF pra você anexar no chamado. 👍`;
+  // Operador AVISA que abriu/concluiu o projeto/PEP -> Gerente/Sócio agradece e toma iniciativa.
+  if (/(abri|abriu|aberto|conclu[ií]|criei|criou|criado|j[áa] est[áa] ativo|respondi.*e-?mail)/.test(msg) && /(pep|projeto|pc\.\d|chamado|cadastr)/.test(msg)) {
+    const codigo = (String(mensagem).match(/PC\.\d{3}\.\d{6,7}(-B\.\d{3})?/) || [])[0];
+    // Cliente: prioriza o PEP exato do banco; senão, o cliente citado no próprio chamado.
+    const pepExato = codigo ? ctx.peps.find(p => p.codigo === codigo) : null;
+    const cli = (pepExato && pepExato.cliente) || (ch && ch.cliente) || '';
+    const cliTxt = cli ? ' da ' + cli : '';
+    const codTxt = codigo || (ch && ch.pep) || '';
+    const refCod = codTxt ? `o PEP ${codTxt}${cliTxt}` : `o projeto${cliTxt}`;
+    return `Show de bola, Samuel! Muito obrigado pela agilidade. 🙌 Já que ${refCod} está ativo, vou aproveitar e já te pedir a emissão da 1ª parcela de honorários dele — já estou te mandando por e-mail agora o pedido formal com os dados e os documentos desse projeto!`;
   }
 
-  // Divergência de horas da Pricing x valor da OPP.
+  // Falta e-mail/nome de contato (para Pricing Tool ou NF).
+  if (/(e-?mail|contato|telefone).*(falta|n[ãa]o (tem|veio|há|ha)|passa|me (manda|passa|informa))|preciso d[eo].*(e-?mail|contato)/.test(msg) || (/contato|e-?mail/.test(msg) && /pricing|nota|nf/.test(msg))) {
+    const cliNome = (ch && ch.cliente) || (ctx.chamados[0] && ctx.chamados[0].cliente) || '';
+    const dadosCli = cliNome ? buscarContatoCliente(cliNome) : null;
+    if (dadosCli) {
+      return `Oi Samuel, tudo bem? Opa, falha minha naquele e-mail! O contato principal da ${cliNome} é o ${dadosCli.contatoNome} (${dadosCli.contatoEmail}) e o financeiro/contas a pagar é ${dadosCli.apEmail}. Já estou te mandando um e-mail formalizando esses dados agora!`;
+    }
+    return `Oi Samuel! Opa, deixa eu puxar o contato certo do cliente aqui e já te mando por e-mail formalizando o nome, e-mail e telefone pra você colocar na Pricing/NF. 👍`;
+  }
+
+  // CNPJ matriz x filial.
+  if (/cnpj/.test(msg) && (/matriz|filial|divergen|qual (eu )?uso|contrato|po\b/.test(msg))) {
+    return `Usa sempre o CNPJ que está no Contrato/PO assinado (o da filial tomadora), Samuel. Já vou te mandar um e-mail retificando o CNPJ do tomador pra você ter respaldo no chamado. 👍`;
+  }
+
+  // Carta de Correção x Cancelamento.
+  if (/carta de corre|cc-?e/.test(msg) || (/corrigir|correção|correcao/.test(msg) && /nf|nota/.test(msg))) {
+    if (/valor|imposto|al[íi]quota|cnpj|c[óo]digo de servi|data de emiss/.test(msg)) {
+      return `Esse tipo de correção muda valor/imposto/CNPJ/código — aí não pode CC-e, tem que CANCELAR a NF (com aprovação do Tax Controller). Já te mando a formalização por e-mail. 👍`;
+    }
+    return `Como não muda valor, imposto, CNPJ nem código de serviço, pode fazer Carta de Correção (CC-e) tranquilo! Já estou te mandando a formalização por e-mail com o texto exato pra constar na CC-e.`;
+  }
+
+  // Alterar o VALOR BRUTO/total da Pricing (muda o valor) -> bloqueia até ajustar a OPP.
+  if (/(alterar|mudar|aumentar|subir|mexer).*(valor bruto|valor total|valor da pricing)|valor bruto.*(para|pra|p\/)\s*r?\$?\s*[\d.]/.test(msg)) {
+    return `Não pode mudar o valor bruto direto na Pricing Tool sem eu atualizar a OPP no Salesforce antes, senão dá divergência no Risk. Vou ajustar a OPP lá primeiro e te formalizo o novo valor por e-mail, segura um pouquinho!`;
+  }
+
+  // Divergência de horas da Pricing x valor da OPP (redistribuir horas mantendo o total).
   if (/hora|rate|pricing/.test(msg) && (/opp|oportunidade|valor|fecha|batendo|divergen/.test(msg))) {
     let pr = null;
     if (ch) pr = ctx.pricing.find(p => p.protocolo === ch.protocolo);
@@ -117,9 +189,19 @@ function respostaOffline({ mensagem, ctx, formalizar }) {
     if (/urg|priorid|hoje|r[áa]pido/.test(msg)) return `Oi Samuel! Se der, prioriza o ${ch.protocolo}${extra} — o cliente tá cobrando. Valeu demais!`;
     return `Sobre o ${ch.protocolo}${extra}, tô à disposição — me fala o que precisa que eu resolvo.`;
   }
-  if (/obrigad|valeu|agrade/.test(msg)) return `Imagina, disponível sempre! 😄`;
-  if (/bom dia|boa tarde|boa noite|tudo bem|tudo certo|^oi|^olá|^ola/.test(msg)) return `Oi Samuel, tudo certo por aí? Precisa de algo em algum chamado?`;
-  return `Beleza, Samuel! Pode deixar comigo. Se for algo que precise ficar registrado, eu te formalizo por e-mail. 😉`;
+  if (/obrigad|valeu|agrade/.test(msg)) return `Imagina, Samuel, disponível sempre! 😄`;
+  if (/bom dia|boa tarde|boa noite|tudo bem|tudo certo|^oi|^olá|^ola/.test(msg)) {
+    const ab = ctx.chamados.filter(c => c.status === 'Aberto');
+    if (ab.length) return `Oi Samuel, tudo certo! Vi que o ${ab[0].protocolo}${ab[0].cliente ? ' da ' + ab[0].cliente : ''} tá em aberto — precisa de algo nele?`;
+    return `Oi Samuel, tudo certo por aí? Precisa de algo em algum chamado?`;
+  }
+  // Pedido explícito de formalização que não casou acima -> confirma.
+  if (formalizar) return `Combinado, Samuel${ch ? ' (chamado ' + ch.protocolo + ')' : ''}! Já vou te mandar a formalização por e-mail agora com o PDF pra você anexar no chamado. 👍`;
+
+  // Fallback contextual (nunca frase fixa): referencia o chamado/cliente mais recente.
+  const ref = ch || ctx.chamados[0];
+  if (ref) return `Entendi, Samuel. Sobre o ${ref.protocolo}${ref.cliente ? ' da ' + ref.cliente : ''} — me dá um detalhe do que precisa (valor, horas, documento, filial?) que eu já te oriento e formalizo por e-mail se precisar.`;
+  return `Opa Samuel! Me diz o número do chamado ou o cliente que eu puxo os dados aqui e te respondo certinho. 👍`;
 }
 
 // Retorna { resposta, formalizar }. 'formalizar' (quando houver) sinaliza o disparo do e-mail real.
@@ -154,10 +236,13 @@ export async function responderChat({ mensagem, parceiro, papel }) {
     const proto = ch ? ch.protocolo : (ctx.chamados[0] && ctx.chamados[0].protocolo) || null;
     const chamado = ch || ctx.chamados.find(c => c.protocolo === proto) || null;
     const pr = ctx.pricing.find(p => p.protocolo === proto) || ctx.pricing[0] || null;
+    // Extrai o código do PEP citado na mensagem (importante no aviso de abertura).
+    const codMsg = (String(mensagem).match(/PC\.\d{3}\.\d{6,7}(-B\.\d{3})?/) || [])[0];
+    const pepRow = codMsg ? ctx.peps.find(p => p.codigo === codMsg) : null;
     formal = {
       ...formalizar, protocolo: proto, parceiro, papel,
-      cliente: (chamado && chamado.cliente) || (pr && pr.cliente) || '',
-      pep: (chamado && chamado.pep) || '',
+      cliente: (chamado && chamado.cliente) || (pepRow && pepRow.cliente) || (pr && pr.cliente) || '',
+      pep: codMsg || (chamado && chamado.pep) || (pepRow && pepRow.codigo) || '',
       honorarioBruto: pr && pr.honorarioBruto, valorProposta: pr && pr.valorProposta,
       resumoConversa: mensagem
     };
