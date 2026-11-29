@@ -67,6 +67,7 @@
       case 'lista': return (root) => Lista.render(root);
       case 'pricing': return (root) => Pricing.render(root, params || {});
       case 'gmail': return (root) => Gmail.render(root);
+      case 'teams': return (root) => Teams.render(root);
       default: return (root) => Portal.render(root);
     }
   }
@@ -79,6 +80,7 @@
     if (view === 'kb') { openTab('kb', 'Base de Conhecimento', renderFor('kb'), true); return; }
     if (view === 'lista') { openTab('lista', 'Lista de Chamados', renderFor('lista'), true); return; }
     if (view === 'gmail') { openTab('gmail', 'Status Gmail', renderFor('gmail'), true); return; }
+    if (view === 'teams') { openTab('teams', '💬 Teams', renderFor('teams'), true); return; }
     if (view === 'novo') { openTab('novo', 'Novo Chamado', renderFor('novo'), true); return; }
     if (view === 'pricing') {
       const key = params.protocolo ? 'pricing:' + params.protocolo : 'pricing';

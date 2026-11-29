@@ -1,35 +1,75 @@
-// Portal Corporativo: barra dourada + hero com ilustração minimalista.
+// Portal Corporativo: barra laranja secundária + hero com ilustração e coluna de blocos laranjas.
 (function () {
-  const { el } = UI;
+  const { el, toast } = UI;
+
+  const BLOCOS = [
+    'Advisory Risk & Quality', 'ARMS', 'BS Finanças', 'BS Risk Management',
+    'CF&R Apoio a Auditoria', 'Facilities', 'Joblist', 'Jurídico', 'Recursos Humanos'
+  ];
 
   function render(root) {
     root.innerHTML = '';
 
-    const goldbar = el('div', { class: 'goldbar' }, [
-      el('span', { class: 'label', text: 'Últimos Caminhos' }),
-      el('span', { class: 'label', text: 'Caminhos Favoritos' }),
-      el('div', { class: 'search' }, [
-        el('span', { title: 'Configurações', text: '⚙', style: 'cursor:pointer;' }),
-        el('input', { type: 'text', placeholder: 'O que deseja pesquisar?' }),
-        el('span', { title: 'Pesquisar', text: '🔍', style: 'cursor:pointer;' })
+    // ----- Barra laranja secundária -----
+    const busca = el('input', { type: 'text', class: 'pc-busca', placeholder: 'O que deseja pesquisar?' });
+    async function pesquisar() {
+      const q = busca.value.trim().toLowerCase();
+      if (!q) return;
+      try {
+        const servicos = await API.services();
+        const achou = servicos.find(s => (s.nome + ' ' + s.caminhoNome + ' ' + s.produto).toLowerCase().includes(q));
+        if (achou) { App.navigate('novo'); toast('Caminho encontrado: ' + achou.caminhoNome + '. Abra pela árvore 🔍.', 'ok'); }
+        else toast('Nenhum caminho encontrado para "' + busca.value + '".', 'err');
+      } catch (e) { toast('Erro: ' + e.message, 'err'); }
+    }
+    busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') pesquisar(); });
+
+    const orangeBar = el('div', { class: 'pc-orangebar' }, [
+      el('div', { class: 'pc-ob-left' }, [
+        el('button', { class: 'pc-ob-btn', text: 'ÚLTIMOS CAMINHOS' }),
+        el('button', { class: 'pc-ob-btn', text: 'CAMINHOS FAVORITOS' })
       ]),
-      el('div', { class: 'right' }, [
-        el('a', { href: '#', text: 'NOVO CHAMADO', onclick: (e) => { e.preventDefault(); App.navigate('novo'); } }),
-        el('a', { href: '#', text: 'MEUS CHAMADOS', onclick: (e) => { e.preventDefault(); App.navigate('lista'); } }),
-        el('a', { href: '#', text: 'PERGUNTAS FREQUENTES', onclick: (e) => { e.preventDefault(); App.navigate('kb'); } })
+      el('div', { class: 'pc-ob-search' }, [
+        el('span', { class: 'pc-ob-gear', title: 'Configurações', text: '⚙' }),
+        busca,
+        el('span', { class: 'pc-ob-lupa', title: 'Pesquisar', text: '🔍', onclick: pesquisar })
+      ]),
+      el('div', { class: 'pc-ob-right' }, [
+        el('button', { class: 'pc-ob-btn', text: 'NOVO CHAMADO', onclick: () => App.navigate('novo') }),
+        el('button', { class: 'pc-ob-btn', text: 'MEUS CHAMADOS', onclick: () => App.navigate('lista') }),
+        el('button', { class: 'pc-ob-btn', text: 'PERGUNTAS FREQUENTES', onclick: () => App.navigate('kb') })
       ])
     ]);
+    root.appendChild(orangeBar);
 
-    const hero = el('div', { class: 'portal-hero' }, [
-      el('div', { class: 'illus' }, [
-        el('div', { class: 'big', text: '🏢' }),
-        el('div', { html: '<strong>Central de Solicitações 0800 - PMO</strong>' }),
-        el('div', { text: 'Portal corporativo de atendimento — PwC Brasil' })
+    // acessos discretos
+    root.appendChild(el('div', { class: 'pc-discreto' }, [
+      el('a', { href: '#', text: 'Pricing Tool', onclick: (e) => { e.preventDefault(); App.navigate('pricing'); } }),
+      el('a', { href: '#', text: 'Receber Demanda', onclick: (e) => { e.preventDefault(); App.navigate('demanda'); } }),
+      el('a', { href: '#', text: '💬 Teams / Chat', onclick: (e) => { e.preventDefault(); App.navigate('teams'); } }),
+      el('a', { href: '#', text: 'Status Gmail', onclick: (e) => { e.preventDefault(); App.navigate('gmail'); } })
+    ]));
+
+    // ----- Área central: hero + coluna de blocos -----
+    const area = el('div', { class: 'pc-area' });
+    const hero = el('div', { class: 'pc-hero' }, [
+      el('div', { class: 'pc-illus' }, [
+        el('div', { class: 'pc-illus-big', text: '🏢' }),
+        el('div', { class: 'pc-illus-t1', text: 'Central de Solicitações 0800 — PMO' }),
+        el('div', { class: 'pc-illus-t2', text: 'Portal corporativo de atendimento' })
       ])
     ]);
-
-    root.appendChild(goldbar);
-    root.appendChild(hero);
+    const blocos = el('div', { class: 'pc-blocos' });
+    BLOCOS.forEach(nome => {
+      blocos.appendChild(el('div', {
+        class: 'pc-bloco', text: nome,
+        onclick: () => { if (nome === 'BS Finanças') App.navigate('novo'); else toast(nome + ': módulo externo (fora do escopo da Central PMO).', ''); }
+      }));
+    });
+    blocos.appendChild(el('div', { class: 'pc-pag', html: '&lt;  <b>1</b>  2  &gt;' }));
+    area.appendChild(hero);
+    area.appendChild(blocos);
+    root.appendChild(area);
   }
 
   window.Portal = { render };

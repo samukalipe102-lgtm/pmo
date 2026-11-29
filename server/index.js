@@ -14,6 +14,7 @@ import { seedKb } from './kb.js';
 import { seedBase } from './seed.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
 import { SOCIOS as SOCIOS_SEED, GERENTES as GERENTES_SEED, CENTROS_CUSTO as CENTROS_SEED } from './seed-data.js';
+import { responderChat, mensagemEspontanea } from './chat.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(__dirname, '..', 'web');
@@ -419,6 +420,37 @@ export async function startServer({ userDataPath } = {}) {
         .run(ch.protocolo, nowBR(), 'email_enviado', `Resposta enviada ao solicitante`, JSON.stringify({ gmail_message_id: sent.gmail_message_id, mode: sent.mode }));
       res.json({ mode: sent.mode, gmail_message_id: sent.gmail_message_id });
     } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ---------- Chat (Teams) ----------
+  app.get('/api/chat/parceiros', (req, res) => {
+    const socios = db.prepare('SELECT nome,email,escritorio FROM socios ORDER BY nome').all().map(s => ({ ...s, papel: 'Sócio' }));
+    const gerentes = db.prepare('SELECT nome,email,escritorio FROM gerentes ORDER BY nome').all().map(g => ({ ...g, papel: 'Gerente' }));
+    res.json({ gerentes, socios });
+  });
+  app.get('/api/chat/historico', (req, res) => {
+    const parceiro = String(req.query.parceiro || '');
+    const rows = db.prepare('SELECT de,texto,ts FROM chat_mensagens WHERE parceiro=? ORDER BY id').all(parceiro);
+    res.json(rows);
+  });
+  app.post('/api/chat/enviar', async (req, res) => {
+    try {
+      const { parceiro, papel, texto } = req.body || {};
+      if (!parceiro || !texto) return res.status(400).json({ error: 'parceiro e texto obrigatórios' });
+      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,ts) VALUES (?,?,?,?,?)').run(parceiro, papel || '', 'operador', texto, nowBR());
+      const resposta = await responderChat({ mensagem: texto, parceiro, papel: papel || 'Gerente' });
+      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,ts) VALUES (?,?,?,?,?)').run(parceiro, papel || '', 'parceiro', resposta, nowBR());
+      res.json({ resposta, ts: nowBR() });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  // Mensagem espontânea de um parceiro (polling leve do frontend).
+  app.get('/api/chat/espontanea', (req, res) => {
+    const parceiro = String(req.query.parceiro || '');
+    const papel = String(req.query.papel || 'Gerente');
+    const texto = mensagemEspontanea({ parceiro, papel });
+    if (!texto) return res.json({ texto: null });
+    db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,ts) VALUES (?,?,?,?,?)').run(parceiro, papel, 'parceiro', texto, nowBR());
+    res.json({ texto, ts: nowBR() });
   });
 
   // ---------- Base de Conhecimento ----------

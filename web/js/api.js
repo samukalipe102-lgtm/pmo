@@ -37,6 +37,10 @@ const API = {
   gmailConnectWait: () => API.post('/api/gmail/connect-wait', {}),
   demanda: (servicoId) => API.post('/api/demanda', { servicoId }),
   kb: (q = '') => API.get('/api/kb' + (q ? '?q=' + encodeURIComponent(q) : '')),
+  chatParceiros: () => API.get('/api/chat/parceiros'),
+  chatHistorico: (parceiro) => API.get('/api/chat/historico?parceiro=' + encodeURIComponent(parceiro)),
+  chatEnviar: (b) => API.post('/api/chat/enviar', b),
+  chatEspontanea: (parceiro, papel) => API.get('/api/chat/espontanea?parceiro=' + encodeURIComponent(parceiro) + '&papel=' + encodeURIComponent(papel)),
   kbArtigo: (slug) => API.get('/api/kb/' + slug)
 };
 window.API = API;

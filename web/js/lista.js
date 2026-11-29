@@ -25,59 +25,127 @@
 
   async function render(root) {
     root.innerHTML = '';
-    root.appendChild(el('h2', { class: 'page-title', text: 'Lista de Chamados' }));
-
     let rows = [];
     try { rows = await API.chamados(); } catch (e) { toast('Erro: ' + e.message, 'err'); }
 
-    const table = el('table', { class: 'grid' });
-    const thead = el('thead', {}, [el('tr', {}, ['Protocolo', 'Serviço', 'Cliente', 'Status', 'Abertura', 'Vencimento/SLA', 'Ações'].map(h => el('th', { text: h })))]);
+    const layout = el('div', { class: 'cl-layout' });
+
+    // ----- Painel esquerdo: Menu de Opções -----
+    const side = el('div', { class: 'cl-side' });
+    // Bloco "Ir para o Chamado"
+    const buscaInput = el('input', { type: 'text', placeholder: 'Nº (7 dígitos)', style: 'width:120px;' });
+    const irBloco = el('div', { class: 'cl-sidebox' }, [
+      el('div', { class: 'cl-sidebox-title', text: 'Ir para o Chamado' }),
+      el('div', { class: 'cl-sidebox-body' }, [
+        buscaInput,
+        el('button', { class: 'btn', text: 'Ir', onclick: () => { const p = buscaInput.value.trim(); if (p) openChamado(p); } })
+      ])
+    ]);
+    side.appendChild(irBloco);
+    // Bloco "Sinalizadores" com contadores
+    const abertos = rows.filter(r => r.status === 'Aberto').length;
+    const concl = rows.filter(r => r.status === 'Concluído').length;
+    const canc = rows.filter(r => r.status === 'Cancelado').length;
+    const sinal = [
+      ['Tramites Não Lidos', abertos], ['Indicados como Sugestão', 0],
+      ['Dependendo de minha Aprovação', 0], ['Dependendo de Aprovação', abertos],
+      ['Minhas Aprovações', concl], ['Chamados reprovados', canc]
+    ];
+    const sinalBloco = el('div', { class: 'cl-sidebox' }, [
+      el('div', { class: 'cl-sidebox-title', text: 'Sinalizadores' }),
+      el('div', { class: 'cl-sidebox-body' }, sinal.map(([lbl, n]) =>
+        el('div', { class: 'cl-sinal' }, [el('span', { text: lbl }), el('span', { class: 'cl-sinal-badge', text: String(n) })])
+      ))
+    ]);
+    side.appendChild(sinalBloco);
+    layout.appendChild(side);
+
+    // ----- Área principal -----
+    const main = el('div', { class: 'cl-main' });
+    // Barra de menus clássicos
+    const menubar = el('div', { class: 'cl-menubar' }, [
+      el('span', { class: 'cl-menu', html: 'Visão: <b>Visão Padrão</b> ▾' }),
+      el('span', { class: 'cl-menu', html: 'Filtros: <b>Nenhum Filtro</b> ▾' }),
+      el('span', { class: 'cl-menu', html: 'Status ▾' }),
+      el('span', { class: 'cl-menu', html: 'Ações ▾' })
+    ]);
+    main.appendChild(menubar);
+
+    const table = el('table', { class: 'grid cl-grid' });
+    const cols = ['Título', 'Motivo Alteração Status', 'Número do Chamado', 'Status', 'Produto', 'Caminho', 'Data Abertura', 'Data de Fechamento', 'Anexos'];
+    table.appendChild(el('thead', {}, [el('tr', {}, cols.map(h => el('th', { text: h })))]));
     const tbody = el('tbody');
-    table.appendChild(thead);
     table.appendChild(tbody);
 
-    const slaCells = []; // {td, venc, status}
-
-    if (!rows.length) {
-      tbody.appendChild(el('tr', {}, [el('td', { colspan: '7', text: '(nenhum chamado registrado ainda)' })]));
-    }
+    if (!rows.length) tbody.appendChild(el('tr', {}, [el('td', { colspan: String(cols.length), text: '(nenhum chamado registrado ainda)' })]));
 
     rows.forEach(r => {
-      const cliente = (r.form_data && r.form_data.cliente) || '-';
       const statusBadge = el('span', { class: 'status-badge status-' + (r.status || '').replace(/\s/g, ''), text: r.status || '' });
-      const slaTd = el('td');
+      const motivo = r.status === 'Cancelado' ? 'Cancelamento' : (r.status === 'Concluído' ? 'Conclusão' : '');
+      const nAnexos = (r.anexos_count != null ? r.anexos_count : '');
       const tr = el('tr', {}, [
+        el('td', { text: r.titulo || '-' }),
+        el('td', { text: motivo }),
         el('td', { text: r.protocolo }),
-        el('td', { text: r.servico_nome || '' }),
-        el('td', { text: cliente }),
         el('td', {}, [statusBadge]),
+        el('td', { text: r.produto || '' }),
+        el('td', { text: r.caminho || '' }),
         el('td', { text: fmtDateTime(r.criado_em) }),
-        slaTd,
-        el('td', {}, [el('button', { class: 'btn', text: 'Abrir', onclick: (e) => { e.stopPropagation(); openChamado(r.protocolo); } })])
+        el('td', { text: r.concluido_em ? (fmtDateTime(r.concluido_em.includes('T') ? r.concluido_em : '') || r.concluido_em) : '-' }),
+        el('td', { text: '📎' })
       ]);
       tr.style.cursor = 'pointer';
       tr.addEventListener('click', () => openChamado(r.protocolo));
       tbody.appendChild(tr);
-
-      const active = r.status === 'Aberto';
-      slaCells.push({ td: slaTd, venc: r.vencimento_em, active });
     });
+    main.appendChild(table);
+    // paginação inferior
+    main.appendChild(el('div', { class: 'cl-footer' }, [
+      el('span', { text: 'Página 1 de 1' }),
+      el('span', { class: 'cl-menu', html: 'Pesquisar ▾' })
+    ]));
 
-    root.appendChild(table);
+    layout.appendChild(main);
+    root.appendChild(layout);
+  }
 
-    function paint() {
-      slaCells.forEach(c => {
-        if (!c.active) { c.td.innerHTML = ''; c.td.appendChild(el('span', { text: '—' })); return; }
-        const s = slaInfo(c.venc);
-        c.td.innerHTML = '';
-        c.td.appendChild(el('span', { class: 'sla ' + s.cls, text: s.text }));
-      });
-    }
-    paint();
-    const timer = setInterval(() => {
-      if (!document.body.contains(table)) { clearInterval(timer); return; }
-      paint();
-    }, 1000);
+  // Humaniza uma chave camelCase/técnica em rótulo PT-BR (fallback quando não há no catálogo).
+  function humanizeKey(k) {
+    const dic = {
+      cliente: 'Nome do Cliente', cnpj: 'CNPJ', socio: 'Sócio Responsável', gerente: 'Gerente Responsável',
+      los: 'LoS', subLos: 'Sub-LoS', businessUnit: 'Business Unit', escritorio: 'Escritório',
+      escritorioGerente: 'Escritório do Gerente Responsável', escritorioFaturamento: 'Escritório de Faturamento / Empresa',
+      numeroProjeto: 'Número do Projeto', numeroPep: 'Número do PEP', codigoPep: 'Código do PEP',
+      projetoPrincipal: 'Projeto/PEP Principal', projetoOriginal: 'Projeto/PEP Original',
+      elementoCustoPep: 'Elemento de Custo PEP', codigoElementoPep: 'Código do Elemento PEP',
+      emailNotificacao: 'E-mail de Notificação', emailDestinatario: 'E-mail do Destinatário/Solicitante',
+      emailCliente: 'E-mail do Cliente', emailGerente: 'E-mail do Gerente', emailCc: 'E-mail C.C',
+      motivoReabertura: 'Motivo da Reabertura', motivoCancelamento: 'Motivo do Cancelamento', motivo: 'Motivo',
+      justificativa: 'Justificativa', valorBruto: 'Valor BRUTO', valorBrutoNf: 'Valor Bruto da NF',
+      valorDespesa: 'Valor da Despesa', valorBaixar: 'Valor Exato da Despesa a Baixar', valorTransferido: 'Valor a ser Transferido',
+      numeroNf: 'Número da Nota Fiscal', numeroCliente: 'Número do Cliente (BP)', centroCusto: 'Centro de Custo',
+      codigoServicos: 'Código de Serviços', moeda: 'Moeda', emissao: 'Emissão', vencimento: 'Vencimento',
+      dataEmissao: 'Data de Emissão', dataVencimento: 'Data de Vencimento', dataEmissaoNf: 'Data de Emissão da NF',
+      historico: 'Histórico', entity: 'Entity', empresaEmissora: 'Empresa Emissora', escritorioEmissor: 'Escritório / Filial Emissora',
+      numeroProjeto_: 'Número do Projeto', aprovador: 'Aprovador Responsável', nomeAprovador: 'Nome do Aprovador',
+      dataAprovacao: 'Data da Aprovação', contatoNome: 'Nome do Contato', contatoEmail: 'E-mail do Contato',
+      servicoId: 'Serviço / Caminho', numeroNfse: 'Número da NFS-e', codigoPepGerado: 'Código do PEP Criado'
+    };
+    if (dic[k]) return dic[k];
+    // genérico: camelCase -> "Camel Case"
+    return k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).replace(/\bpep\b/i, 'PEP').replace(/\bnf\b/i, 'NF');
+  }
+
+  let labelMapCache = {};
+  async function labelMapFor(servicoId) {
+    if (labelMapCache[servicoId]) return labelMapCache[servicoId];
+    const map = {};
+    try {
+      const svc = await API.service(servicoId);
+      (svc.fields || []).forEach(f => { map[f.key] = f.label; });
+    } catch (_) { /* usa só o humanizador */ }
+    labelMapCache[servicoId] = map;
+    return map;
   }
 
   // ---------- Detalhe do chamado ----------
@@ -99,23 +167,42 @@
       el('span', { text: ch.servico_nome || '' })
     ]));
 
-    // Dados do formulário (read-only)
+    // Mapa de rótulos (catálogo do serviço + humanizador).
+    const labelMap = await labelMapFor(ch.servico_id);
+    const rotulo = (k) => labelMap[k] || humanizeKey(k);
+    const fmtVal = (k, v) => {
+      if (v === true) return 'Sim';
+      if (v === false) return 'Não';
+      if (v == null || v === '') return '-';
+      if (/valor|honorario|bruto|despesa/i.test(k) && typeof v === 'number') return 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+      return String(v);
+    };
+
+    // Dados do formulário (read-only) — rótulos formais, tabela de duas colunas.
     const fs1 = el('fieldset', {}, [el('legend', { text: 'Dados do Chamado' })]);
     const grid = el('table', { class: 'grid' });
     grid.appendChild(el('tr', {}, [el('th', { text: 'Campo' }), el('th', { text: 'Valor' })]));
+    grid.appendChild(el('tr', {}, [el('td', { text: 'Serviço / Caminho' }), el('td', { text: ch.servico_nome || '' })]));
     grid.appendChild(el('tr', {}, [el('td', { text: 'Título' }), el('td', { text: ch.titulo || '' })]));
     grid.appendChild(el('tr', {}, [el('td', { text: 'Natureza' }), el('td', { text: ch.natureza || '' })]));
     grid.appendChild(el('tr', {}, [el('td', { text: 'Severidade' }), el('td', { text: ch.severidade || '' })]));
     Object.entries(ch.form_data || {}).forEach(([k, v]) => {
-      grid.appendChild(el('tr', {}, [el('td', { text: k }), el('td', { text: String(v) })]));
+      if (v === '' || v == null || v === false) return; // oculta vazios/checkbox não marcado
+      grid.appendChild(el('tr', {}, [el('td', { text: rotulo(k) }), el('td', { text: fmtVal(k, v) })]));
     });
     fs1.appendChild(grid);
     root.appendChild(fs1);
 
-    // Resultado da conclusão
+    // Resultado da conclusão — rótulos formais.
     if (ch.conclusao && Object.keys(ch.conclusao).length) {
       const fsc = el('fieldset', {}, [el('legend', { text: 'Resultado da Conclusão' })]);
-      Object.entries(ch.conclusao).forEach(([k, v]) => fsc.appendChild(el('div', { text: k + ': ' + v })));
+      const gc = el('table', { class: 'grid' });
+      gc.appendChild(el('tr', {}, [el('th', { text: 'Campo' }), el('th', { text: 'Valor' })]));
+      Object.entries(ch.conclusao).forEach(([k, v]) => {
+        if (k === 'servicoId') return; // não expõe id técnico
+        gc.appendChild(el('tr', {}, [el('td', { text: rotulo(k) }), el('td', { text: fmtVal(k, v) })]));
+      });
+      fsc.appendChild(gc);
       root.appendChild(fsc);
     }
 

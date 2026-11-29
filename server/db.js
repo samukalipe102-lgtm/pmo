@@ -147,6 +147,15 @@ function createSchema() {
       valor TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS chat_mensagens (
+      id        INTEGER PRIMARY KEY AUTOINCREMENT,
+      parceiro  TEXT NOT NULL,          -- nome do Gerente/Sócio
+      papel     TEXT,                   -- Gerente | Sócio
+      de        TEXT NOT NULL,          -- 'operador' | 'parceiro'
+      texto     TEXT NOT NULL,
+      ts        TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS socios (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
       nome       TEXT UNIQUE NOT NULL,
