@@ -3,6 +3,7 @@
 // O Teams é alinhamento rápido; qualquer decisão/ajuste é FORMALIZADO por e-mail real (Gmail) + PDF.
 import { getConfig } from './config.js';
 import { getDb } from './db.js';
+import { PROCESSOS, CAMPOS_OBRIGATORIOS, normalizarProcesso } from './processos.js';
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
 const nowBR = () => new Date().toLocaleString('pt-BR');
@@ -380,71 +381,146 @@ function respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx }) {
 }
 
 // Retorna { resposta, formalizar }. 'formalizar' (quando houver) sinaliza o disparo do e-mail real.
-export async function responderChat({ mensagem, parceiro, papel }) {
+// 'historico' = últimas mensagens desta conversa (para a LLM manter o fio) — passado pela rota.
+export async function responderChat({ mensagem, parceiro, papel, historico }) {
   const cfg = getConfig();
   const ctx = contextoBanco();
-  const ch = acharProtocolo(mensagem, ctx.chamados);
-  const formalizar = detectarFormalizacao(mensagem);
   const activeCtx = carregarContexto(parceiro); // contexto fixo da conversa (cliente/PEP/processo)
 
+  // Resolve o registro EXATO da conversa (fixa cliente/PEP) e atualiza o contexto ativo.
+  const reg = resolverRegistro({ mensagem, parceiro, ctx, activeCtx });
+  if (reg.cliente) salvarContexto(parceiro, { cliente: reg.cliente, pep: reg.pep });
+
   let resposta = null;
+  let processoLLM = null;   // processo que a LLM decidiu formalizar (via tag), se houver
+
+  // ---------- MOTOR PRINCIPAL: LLM real (Gemini) com resposta LIVRE + tag de formalização ----------
   if (cfg.gemini && cfg.gemini.apiKey) {
     try {
       const ctxOp = contextoOperacional(parceiro, papel, activeCtx);
       ctxOp.__mensagem = mensagem;
-      const prompt = montarPrompt(parceiro, papel, ctxOp, formalizar);
+      ctxOp.__historico = historico || [];
+      const prompt = montarPrompt(parceiro, papel, ctxOp);
       const res = await fetch(`${GEMINI_URL}?key=${cfg.gemini.apiKey}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7 } })
       });
       if (res.ok) {
         const j = await res.json();
         const t = j?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (t) resposta = t.trim();
+        if (t) {
+          // Extrai a tag estruturada [[FORMALIZAR_GMAIL: {...}]] (invisível ao usuário).
+          const parsed = extrairTagFormalizacao(t.trim());
+          resposta = parsed.texto;
+          processoLLM = parsed.processoId;    // null se a LLM não pediu formalização neste turno
+        }
+      } else {
+        console.error('[Teams LLM] Gemini retornou status', res.status);
       }
-    } catch (_) { /* offline */ }
+    } catch (e) { console.error('[Teams LLM] erro na chamada:', e.message); }
   }
-  if (!resposta) resposta = respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx });
 
-  // Resolve o registro EXATO (respeitando o contexto fixo da conversa) e ATUALIZA o contexto ativo.
-  const reg = resolverRegistro({ mensagem, parceiro, ctx, activeCtx });
-  if (reg.cliente) salvarContexto(parceiro, { cliente: reg.cliente, pep: reg.pep, processo: formalizar ? formalizar.tipo : null });
-
-  // Monta o pacote de formalização (o route dispara o Gmail + PDF) — contexto EXATO da conversa.
-  let formal = null;
-  if (formalizar) {
-    const dem = reg.demanda || demandaDoCliente(reg.cliente) || demandaRecenteDoInterlocutor(parceiro);
-    // SÓ inclui protocolo se existir um chamado REAL vinculado (nunca inventa número antigo).
-    const protoReal = reg.chamadoReal ? reg.protocolo : null;
-    const pr = protoReal ? ctx.pricing.find(p => p.protocolo === protoReal) : (reg.cliente ? ctx.pricing.find(p => p.cliente === reg.cliente) : null);
-    // Dados do PEP real (empresa/escritório/BP/CNPJ/centro de custo) para processos como Write Off.
-    const pepReal = reg.pep ? pepDaBase(reg.pep) : null;
-    formal = {
-      ...formalizar,
-      protocolo: protoReal,                 // null => e-mail/PDF sem "Chamado XXXXXXX"
-      parceiro, papel, parceiroSocio: papel === 'Sócio' ? parceiro : (pepReal && pepReal.socio),
-      cliente: reg.cliente || (dem && dem.cliente) || '',
-      projeto: (reg.pep ? String(reg.pep).split('-B.')[0] : '') || (dem && dem.projeto) || '',
-      pep: reg.pep || (dem && dem.pep) || '',
-      // dados reais da demanda recebida (contatos/e-mails/BP/valores) — nunca inventa.
-      bp: (dem && dem.bp) || (pepReal && pepReal.bp), cnpj: (dem && dem.cnpj) || (pepReal && pepReal.cnpj),
-      empresa: (pepReal && pepReal.empresa) || (dem && dem.empresa), escritorio: (pepReal && pepReal.escritorio) || (dem && dem.escritorio),
-      socio: (pepReal && pepReal.socio) || (dem && dem.socio), gerente: (pepReal && pepReal.gerente) || (dem && dem.gerente),
-      centroCusto: pepReal && pepReal.centro_custo,
-      contatoNome: dem && dem.contatoNome, contatoEmail: dem && dem.contatoEmail, contatoTelefone: dem && dem.contatoTelefone,
-      financeiroEmail: dem && dem.financeiroEmail,
-      socioEmail: dem && dem.socioEmail, gerenteEmail: dem && dem.gerenteEmail,
-      opportunityId: dem && dem.opportunityId, oppLineItem: dem && dem.oppLineItem,
-      honorarioBruto: pr && pr.honorarioBruto, valorProposta: (pr && pr.valorProposta) || (dem && dem.valor),
-      resumoConversa: mensagem
-    };
-    // Write Off (08): completa 100% dos campos (tipo/período/horas/valor/CC/justificativa) + 2 PDFs.
-    if (formalizar.tipo === 'wo') {
-      Object.assign(formal, dadosWriteOff({ pep: formal.pep, cliente: formal.cliente, centroCusto: formal.centroCusto }));
-      formal.anexosMulti = ['writeoff'];     // sinaliza ao route para anexar os 2 PDFs do WO
-    }
+  // ---------- FALLBACK OFFLINE (sem chave Gemini): roteador de intenções ----------
+  let formalizar = null;
+  if (!resposta) {
+    formalizar = detectarFormalizacao(mensagem);
+    resposta = respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx });
   }
+
+  // Decide o processo a formalizar: a LLM (tag) tem prioridade; senão, o roteador offline.
+  const processoId = processoLLM || (formalizar ? tipoParaProcesso(formalizar.tipo) : null);
+
+  // Monta o pacote de formalização COMPLETO (dados dos 14 processos) — o route dispara Gmail + PDF.
+  const formal = processoId ? montarFormal(processoId, { reg, parceiro, papel, ctx, mensagem }) : null;
+  if (formal) salvarContexto(parceiro, { processo: processoId });
   return { resposta, formalizar: formal };
+}
+
+// Extrai e remove a tag [[FORMALIZAR_GMAIL: {json}]] do texto gerado pela LLM.
+function extrairTagFormalizacao(texto) {
+  const re = /\[\[\s*FORMALIZAR_GMAIL\s*:\s*(\{[\s\S]*?\})\s*\]\]/i;
+  const m = texto.match(re);
+  if (!m) return { texto: texto.trim(), processoId: null };
+  let processoId = null;
+  try { const obj = JSON.parse(m[1]); processoId = normalizarProcesso(obj.processo_id || obj.processoId || obj.processo); }
+  catch (_) { /* tag malformada: ignora, só limpa o texto */ }
+  const limpo = texto.replace(re, '').replace(/\n{3,}/g, '\n\n').trim();
+  return { texto: limpo, processoId };
+}
+
+// Converte o 'tipo' do roteador offline no ID de processo (catálogo real do app).
+function tipoParaProcesso(tipo) {
+  const mapa = {
+    proxima_etapa: '06', pricing: '02', contato: '06', opp: '02', cnpj: '06',
+    cce: '10', po: '06', cancelamento: '09', risk: '02', wo: '08', generico: null
+  };
+  return mapa[tipo] || null;
+}
+
+// Monta o pacote de formalização COMPLETO para qualquer um dos 14 processos.
+// Usa SEMPRE o registro resolvido (cliente/PEP fixos da conversa) + dados reais do PEP/demanda.
+function montarFormal(processoId, { reg, parceiro, papel, ctx, mensagem }) {
+  const proc = PROCESSOS[processoId];
+  if (!proc) return null;
+  const dem = reg.demanda || demandaDoCliente(reg.cliente) || demandaRecenteDoInterlocutor(parceiro);
+  const protoReal = reg.chamadoReal ? reg.protocolo : null;   // nunca inventa protocolo
+  const pr = protoReal ? ctx.pricing.find(p => p.protocolo === protoReal) : (reg.cliente ? ctx.pricing.find(p => p.cliente === reg.cliente) : null);
+  const pepReal = reg.pep ? pepDaBase(reg.pep) : null;
+
+  const formal = {
+    processoId,
+    tipo: processoId,                       // compat com templates antigos
+    titulo: 'Formalização — ' + proc.nome,
+    arquivo: proc.arquivo || null,
+    anexosLista: proc.arquivos || (proc.arquivo ? [proc.arquivo] : []),
+    protocolo: protoReal,                   // null => "Chamado PMO: Aguardando abertura"
+    parceiro, papel, parceiroSocio: papel === 'Sócio' ? parceiro : (pepReal && pepReal.socio),
+    cliente: reg.cliente || (dem && dem.cliente) || '',
+    projeto: (reg.pep ? String(reg.pep).split('-B.')[0] : '') || (dem && dem.projeto) || '',
+    pep: reg.pep || (dem && dem.pep) || '',
+    bp: (dem && dem.bp) || (pepReal && pepReal.bp), cnpj: (dem && dem.cnpj) || (pepReal && pepReal.cnpj),
+    empresa: (pepReal && pepReal.empresa) || (dem && dem.empresa), escritorio: (pepReal && pepReal.escritorio) || (dem && dem.escritorio),
+    los: (dem && dem.los) || (pepReal && pepReal.los), subLos: (dem && dem.subLos) || (pepReal && pepReal.sub_los),
+    socio: (pepReal && pepReal.socio) || (dem && dem.socio), gerente: (pepReal && pepReal.gerente) || (dem && dem.gerente),
+    centroCusto: pepReal && pepReal.centro_custo,
+    contatoNome: dem && dem.contatoNome, contatoEmail: dem && dem.contatoEmail, contatoTelefone: dem && dem.contatoTelefone,
+    financeiroEmail: dem && dem.financeiroEmail,
+    socioEmail: dem && dem.socioEmail, gerenteEmail: dem && dem.gerenteEmail,
+    opportunityId: dem && dem.opportunityId, oppLineItem: dem && dem.oppLineItem,
+    valorProposta: (pr && pr.valorProposta) || (dem && dem.valor),
+    honorarioBruto: (pr && pr.honorarioBruto) || (dem && dem.valor),
+    camposObrigatorios: CAMPOS_OBRIGATORIOS[processoId] || [],
+    resumoConversa: mensagem
+  };
+  // Write Off / Transferência (08): completa tipo/período/horas/valor/CC/justificativa + 2 PDFs.
+  if (processoId === '08') {
+    Object.assign(formal, dadosWriteOff({ pep: formal.pep, cliente: formal.cliente, centroCusto: formal.centroCusto }));
+    formal.anexosMulti = ['writeoff'];
+  }
+  // Pricing (ajuste) e Abertura: tabela de horas/rates por categoria + parcelas, fechando na OPP.
+  if (processoId === '02' || reg.processoPricing) {
+    const grade = gradePricingDoCliente(formal.cliente);
+    if (grade) { formal.gradeHoras = grade.linhas; formal.parcelasPricing = grade.parcelas; formal.taxaRecuperacao = grade.taxaRecuperacao; }
+  }
+  return formal;
+}
+
+// Lê a Pricing Tool aprovada do cliente e devolve a grade de horas/rates + parcelas (para a formalização de ajuste).
+function gradePricingDoCliente(cliente) {
+  if (!cliente) return null;
+  try {
+    const db = getDb();
+    const rows = db.prepare('SELECT data FROM pricing ORDER BY id DESC LIMIT 60').all();
+    for (const r of rows) {
+      let d = {}; try { d = JSON.parse(r.data || '{}'); } catch (_) {}
+      if (d.clientePwcBrasil && String(d.clientePwcBrasil).trim() === String(cliente).trim() && Array.isArray(d.horas_json)) {
+        const linhas = d.horas_json.filter(h => (h.horas || 0) > 0).map(h => [h.categoria, `${h.horas}h`, 'R$ ' + (Number(h.rate_venda) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }), 'R$ ' + (Number(h.honorario_linha) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })]);
+        const parcelas = Array.isArray(d.parcelas) ? d.parcelas.filter(p => p.pct || p.valorBruto).map(p => [`Parcela ${p.numero}`, (p.pct ? p.pct + '%' : ''), 'R$ ' + (Number(p.valorBruto) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }), p.vencimento || '']) : [];
+        return { linhas, parcelas, taxaRecuperacao: d.taxaRecuperacao || d.taxaMedia || null };
+      }
+    }
+  } catch (_) { /* ignore */ }
+  return null;
 }
 
 // Lê os dados cadastrais do PEP real (para preencher processos como Write Off).
@@ -481,34 +557,49 @@ const MANUAL_PMO = [
 
 function montarPrompt(parceiro, papel, ctxOp, formalizar) {
   const mensagem = ctxOp.__mensagem;
+  const historico = (ctxOp.__historico || []).slice(-15)
+    .map(m => `${m.de === 'operador' ? 'Samuel' : parceiro}: ${m.texto}`).join('\n') || '(início da conversa)';
+  const p = ctxOp.perfil || {};
+  // Tabela resumida dos 14 processos (nome + campos obrigatórios) para a LLM saber o que cada formalização exige.
+  const tabelaProcessos = Object.keys(PROCESSOS).map(id => `  ${id} ${PROCESSOS[id].nome}: ${(CAMPOS_OBRIGATORIOS[id] || []).join(', ')}`).join('\n');
   return [
-    `Você é ${parceiro}, ${papel} de uma consultoria, no chat (estilo Teams) com o Samuel, operador do PMO.`,
-    'Fale como colega brasileiro real: curto (1-4 frases), direto, humano, colaborativo. SEM bullet points, SEM linguagem de ofício.',
-    'NUNCA abre chamado formal pelo Teams; toda decisão/ajuste/documento é FORMALIZADO por e-mail no Gmail com PDF.',
-    formalizar ? 'O Samuel pediu para FORMALIZAR. Confirme naturalmente que você já vai mandar a formalização por e-mail com o PDF pra ele anexar no chamado.' : '',
+    `Você é ${parceiro}, ${papel} da PwC Brasil (área ${p.los || 'TAX'}/${p.subLos || 'TAX TAXES'}, escritório ${p.escritorio || 'São Paulo'}).`,
+    'Você conversa no Microsoft Teams com Samuel Filipe, analista do PMO. Responda em português do Brasil de forma TOTALMENTE natural, humana, direta e amigável — como um colega real de trabalho no chat.',
+    'SEM bullet points robóticos, SEM linguagem de ofício, SEM repetir frases prontas. Responda EXATAMENTE ao que o Samuel perguntou/comentou, mesmo que seja algo específico, informal ou fora do padrão. Seja breve (1 a 5 frases).',
+    'Você NUNCA abre chamado formal pelo Teams; o Teams é alinhamento rápido. Toda decisão/ajuste/dado/processo é FORMALIZADO por e-mail (Gmail) com PDF — e quem abre o chamado é o Samuel.',
     '',
     MANUAL_PMO,
     '',
-    '=== contexto_operacional (dados REAIS — cite protocolos, PEPs, valores exatos) ===',
-    'Perfil do interlocutor: ' + JSON.stringify(ctxOp.perfil),
-    ctxOp.activeCtx && ctxOp.activeCtx.cliente ? 'CONTEXTO ATIVO DESTA CONVERSA (OBRIGATÓRIO manter — enquanto o Samuel não citar outro cliente/PEP, continue tratando SÓ deste): ' + JSON.stringify(ctxOp.activeCtx) : 'CONTEXTO ATIVO DESTA CONVERSA: ainda não definido.',
-    ctxOp.demanda ? 'DEMANDA RECEBIDA (fonte da verdade — é o SEU caso atual com o Samuel; use estes dados exatos de cliente, BP, CNPJ, PEP, contatos e e-mails): ' + JSON.stringify(ctxOp.demanda) : 'DEMANDA RECEBIDA: nenhuma registrada para você.',
-    'Chamados vinculados: ' + JSON.stringify(ctxOp.chamados),
-    'Pricing Tools (compare honorarioBruto x valorOPP; diferenca já calculada): ' + JSON.stringify(ctxOp.pricing),
-    'Projetos/PEPs: ' + JSON.stringify(ctxOp.peps),
+    '=== PROCESSOS PMO (id — campos que a formalização de cada um exige) ===',
+    tabelaProcessos,
+    '',
+    '=== contexto_banco (dados REAIS — cite PEPs, valores, contatos EXATOS; nunca invente) ===',
+    'Seu perfil: ' + JSON.stringify(p),
+    ctxOp.activeCtx && ctxOp.activeCtx.cliente ? 'CONTEXTO ATIVO DESTA CONVERSA (mantenha preso — enquanto o Samuel não citar outro cliente/PEP, fale SÓ deste): ' + JSON.stringify(ctxOp.activeCtx) : 'CONTEXTO ATIVO DESTA CONVERSA: ainda não definido.',
+    ctxOp.demanda ? 'DEMANDA RECEBIDA sua (fonte da verdade): ' + JSON.stringify(ctxOp.demanda) : 'DEMANDA RECEBIDA: nenhuma registrada para você.',
+    'Chamados vinculados a você: ' + JSON.stringify(ctxOp.chamados),
+    'Pricing Tools (compare honorarioBruto x valorOPP): ' + JSON.stringify(ctxOp.pricing),
+    'Seus Projetos/PEPs (status Ativo/Encerrado): ' + JSON.stringify(ctxOp.peps),
     'Notas Fiscais: ' + JSON.stringify(ctxOp.nfs),
     '===',
     '',
-    'REGRAS DE PRECISÃO (obrigatórias):',
-    '- CONTINUIDADE DA CONVERSA: se existir CONTEXTO ATIVO acima, TODA resposta trata exclusivamente daquele mesmo Cliente/PEP, mesmo que a mensagem do Samuel seja curta ("ok", "preciso dos dados", "fico no aguardo"). NUNCA troque de cliente sem o Samuel citar outro explicitamente.',
-    '- Quando o Samuel NÃO citar um protocolo/cliente específico, use o CONTEXTO ATIVO; se não houver, use a DEMANDA RECEBIDA acima. Use o cliente, BP, CNPJ, PEP e contatos EXATOS.',
-    '- WRITE OFF (08): ao solicitar/formalizar, informe SEMPRE o quadro completo (tipo de baixa, período, horas, valor total, centro de custo e justificativa) e diga que vai mandar os 2 PDFs (Aprovação do Sócio + Extrato de WIP).',
-    '- Se ele pedir o SEU e-mail, informe o seu e-mail corporativo (socioEmail/gerenteEmail da demanda) e, se útil, o contato e o financeiro do cliente da demanda.',
-    '- Se ele pedir a Opportunity ID ou o OPP Line Item (dados confidenciais do Salesforce, que não aparecem nos tamborzinhos), informe os valores EXATOS da demanda (opportunityId / oppLineItem) e diga que já vai formalizar por e-mail.',
-    '- NUNCA invente cliente, e-mail, CNPJ, BP ou protocolo. Se um dado não existir no contexto, diga que vai confirmar e mandar por e-mail. Jamais use um cliente genérico/padrão.',
+    '=== HISTÓRICO DESTA CONVERSA (últimas mensagens — mantenha o fio, pronomes e o mesmo cliente/PEP) ===',
+    historico,
+    '===',
     '',
-    'Mensagem do Samuel: "' + mensagem + '"',
-    'Responda em português do Brasil, 1-4 frases, citando os números reais quando fizer sentido.'
+    'REGRAS (obrigatórias):',
+    '- CONTINUIDADE: se há CONTEXTO ATIVO, toda resposta trata SÓ daquele Cliente/PEP, mesmo em mensagens curtas ("ok", "preciso dos dados", "fico no aguardo"). NUNCA troque de cliente sem o Samuel citar outro.',
+    '- Use SEMPRE os dados exatos (cliente, BP, CNPJ, PEP, contatos, valores, OPP) do contexto. NUNCA invente cliente, e-mail, CNPJ, BP, valor ou protocolo. Dado inexistente: diga que vai confirmar.',
+    '- Opportunity ID / OPP Line Item são confidenciais (não aparecem nos tamborzinhos): se pedirem, informe os valores exatos da demanda e formalize por e-mail.',
+    '- CRONOLOGIA: Pricing só antes de abrir o Projeto (02); Faturamento (06)/Alteração (05) só com PEP Ativo; Write Off (08)/Encerramento (11) só depois de haver faturamento; Reabertura (12) só se o PEP está Encerrado. Não sugira processo fora de ordem.',
+    '',
+    'FORMALIZAÇÃO (gatilho estruturado):',
+    '- Se a conversa resultar numa DECISÃO/liberação/envio de dado faltante/solicitação de um dos 14 processos, inclua NO FINAL da resposta (em linha separada) uma tag: [[FORMALIZAR_GMAIL: {"processo_id":"08","projeto_pep":"PC...","detalhes":{}}]] — o processo_id é o ID do catálogo (01..14). O Samuel NÃO vê essa tag.',
+    '- Se for só uma pergunta/dúvida/comentário que NÃO exige e-mail formal neste turno, responda normalmente SEM a tag (não dispare e-mail à toa).',
+    '- Nunca invente número de chamado: se ainda não foi aberto, trate como "para você anexar no chamado".',
+    '',
+    'Mensagem do Samuel agora: "' + mensagem + '"',
+    'Responda como ' + parceiro + ' no chat (natural, direto), e só adicione a tag [[FORMALIZAR_GMAIL:...]] se este turno exigir formalização.'
   ].filter(Boolean).join('\n');
 }
 
@@ -535,61 +626,48 @@ function pepJaFaturado(pep, cliente) {
   } catch (_) { return false; }
 }
 
-// Mensagem PROATIVA de Sócio/Gerente, contextualizada num Projeto/PEP real do operador.
-// Retorna { texto, tipo: 'duvida'|'processo', formal } — 'formal' aciona e-mail real quando é processo.
-export function mensagemEspontanea({ parceiro, papel }) {
+// Mensagem PROATIVA de Sócio/Gerente. REGRAS (ponto 4):
+// - Só o Sócio/Gerente REAL do projeto/demanda fala dele (sender derivado do registro, não aleatório).
+// - Conteúdo exclusivamente: (a) urgência/acompanhamento de uma demanda JÁ na caixa do operador; ou
+//   (b) dúvida operacional rápida. NUNCA inventa processo novo nem dispara e-mail sozinha.
+// Retorna { parceiro, papel, texto, tipo:'urgencia'|'duvida', formal:null }.
+export function mensagemEspontanea() {
   const db = getDb();
-  const pep = pepAtivoAleatorio();
-  const { chamados } = contextoBanco();
-  const abertos = chamados.filter(c => c.status === 'Aberto');
-
-  // ~45% das vezes: DÚVIDA/pedido de ajuda rápido (sem processo, sem e-mail).
-  if (!pep || Math.random() < 0.45) {
-    const cli = pep ? pep.cliente : (abertos[0] && abertos[0].cliente) || 'um cliente novo';
-    const cod = pep ? pep.codigo : '';
-    const filial = pep ? (pep.escritorio || 'Curitiba') : 'Curitiba';
-    const duvidas = [
-      `Oi Samuel, tudo bem? Tô preenchendo uma oportunidade no Salesforce pro cliente ${cli} e fiquei na dúvida se uso a empresa 0008 ou 0001 pra Consultoria em ${filial}. Consegue me dar um help rápido? 🙏`,
-      cod ? `Samuel, consegue confirmar se o PEP ${cod} já tá liberado pro time apontar horas?` : `Samuel, consegue confirmar se já posso abrir a oportunidade desse cliente no Salesforce?`,
-      `Fala Samuel! Rapidinho: pra ${cli}, o escritório de faturamento segue o do PEP mesmo, né? Só confirmando antes de montar a Pricing.`,
-      `Oi Samuel! Dúvida boba: o CNPJ que vai na NF é o da matriz ou o da filial que tá no contrato? É pra ${cli}.`
+  // 1) Base preferencial: uma DEMANDA já recebida (está na caixa do operador) — urgência/acompanhamento.
+  const dem = db.prepare('SELECT * FROM demandas_recebidas ORDER BY RANDOM() LIMIT 1').get();
+  if (dem && Math.random() < 0.6) {
+    // Remetente = o Sócio ou Gerente REAL daquela demanda (nunca um terceiro).
+    const usarSocio = !!dem.socio_nome && (Math.random() < 0.5 || !dem.gerente_nome);
+    const parceiro = usarSocio ? dem.socio_nome : (dem.gerente_nome || dem.socio_nome);
+    if (!parceiro) return null;
+    const papel = usarSocio ? 'Sócio' : 'Gerente';
+    const cli = dem.cliente_nome || 'o cliente';
+    const pepTxt = dem.pep_codigo ? ` (PEP ${dem.pep_codigo})` : '';
+    const motivos = ['o cliente tá cobrando o retorno', 'é fechamento de mês', 'a janela da Prefeitura aperta essa semana', 'o cliente segura o pagamento até sair'];
+    const motivo = motivos[Math.floor(Math.random() * motivos.length)];
+    const frases = [
+      `Oi Samuel, tudo bem? Te mandei por e-mail a demanda da ${cli}${pepTxt} — consegue dar uma prioridade? ${motivo.charAt(0).toUpperCase() + motivo.slice(1)}. 🙏`,
+      `Fala Samuel! Só acompanhando aquele e-mail que te mandei da ${cli}${pepTxt}, conseguiu abrir o chamado? Qualquer dado que falte me avisa.`,
+      `Samuel, bom dia! A demanda da ${cli}${pepTxt} que mandei no seu e-mail tá com um pouco de urgência — ${motivo}. Dá pra adiantar hoje?`
     ];
-    return { texto: duvidas[Math.floor(Math.random() * duvidas.length)], tipo: 'duvida', formal: null };
+    return { parceiro, papel, texto: frases[Math.floor(Math.random() * frases.length)], tipo: 'urgencia', formal: null };
   }
 
-  // ~55%: PEDIDO DE PROCESSO — FORMALIZA por e-mail.
-  const cliente = pep.cliente || 'o cliente';
-  const faturado = pepJaFaturado(pep.codigo, pep.cliente);
-  // Etapas sempre permitidas (pré ou pós faturamento).
-  const tiposBase = [
-    { k: 'pricing', titulo: 'Formalização de Ajuste da Pricing Tool', arquivo: 'Formalizacao_Ajuste_Pricing_Tool.pdf', frase: (c, cod) => `Oi Samuel, tudo certo? Preciso ajustar a distribuição de horas da Pricing do PEP ${cod} da ${c} mantendo o valor da OPP. Já tô te mandando o e-mail formal com os dados e o PDF agora mesmo!` },
-    { k: 'contato', titulo: 'Dados de Contato do Cliente', arquivo: 'Dados_Contato_Cliente.pdf', frase: (c, cod) => `Samuel, te passo o contato certo da ${c} (PEP ${cod}) por e-mail agora pra você usar na Pricing/NF. Já tô formalizando!` },
-    { k: 'cnpj', titulo: 'Retificação de CNPJ do Tomador', arquivo: 'Retificacao_CNPJ_Tomador.pdf', frase: (c, cod) => `Oi Samuel! A NF da ${c} (PEP ${cod}) sai contra o CNPJ da filial do contrato. Já te mando o e-mail formal retificando pra você anexar no chamado.` },
-    // Emissão de Honorários (06): próxima etapa lógica de um PEP recém-aberto.
-    { k: 'proxima_etapa', titulo: 'Solicitação de Emissão de Honorários (1ª parcela)', arquivo: 'Solicitacao_Emissao_Honorarios.pdf', frase: (c, cod) => `Oi Samuel! O PEP ${cod} da ${c} já está ativo — pode emitir a 1ª parcela de honorários? Já tô te mandando o e-mail formal com os dados e os documentos.` }
+  // 2) Dúvida operacional rápida — remetente = Sócio/Gerente REAL de um PEP ativo.
+  const pep = pepAtivoAleatorio();
+  if (!pep) return null;
+  const usarSocio = !!pep.socio && (Math.random() < 0.5 || !pep.gerente);
+  const parceiro = usarSocio ? pep.socio : (pep.gerente || pep.socio);
+  if (!parceiro) return null;
+  const papel = usarSocio ? 'Sócio' : 'Gerente';
+  const cli = pep.cliente || 'o cliente';
+  const filial = pep.escritorio || 'Curitiba';
+  const duvidas = [
+    `Oi Samuel, tudo bem? Tô montando uma oportunidade no Salesforce pra ${cli} e fiquei na dúvida: uso a empresa 0008 ou 0001 pra Consultoria em ${filial}? 🙏`,
+    `Samuel, consegue confirmar se o PEP ${pep.codigo} já tá liberado pro time apontar horas?`,
+    `Fala Samuel! Rapidinho: pra ${cli}, o escritório de faturamento segue o do PEP mesmo, né?`,
+    `Oi Samuel! Dúvida boba: o CNPJ da NF da ${cli} é o da matriz ou o da filial do contrato?`
   ];
-  // Write Off (08) só é oferecido para PEP que JÁ teve faturamento/andamento (regra cronológica).
-  const tiposFaturado = faturado ? [
-    { k: 'wo', titulo: 'Autorização de Write Off (Baixa de Horas/Despesas)', arquivo: 'Aprovacao_Socio_WriteOff.pdf', frase: (c, cod) => `Samuel, no PEP ${cod} da ${c} sobrou um saldo de WIP após o faturamento — vou te mandar por e-mail a Aprovação do Sócio do Write Off com o quadro completo (tipo, período, horas, valor e justificativa) + o Extrato de WIP pra você abrir o chamado.` }
-  ] : [];
-  const tipos = [...tiposBase, ...tiposFaturado];
-  const t = tipos[Math.floor(Math.random() * tipos.length)];
-  const texto = t.frase(cliente, pep.codigo);
-  // Pacote de formalização com os dados EXATOS do PEP real (sem protocolo de chamado — o operador abre o novo).
-  const formal = {
-    tipo: t.k, titulo: t.titulo, arquivo: t.arquivo,
-    protocolo: null, parceiro, papel, parceiroSocio: papel === 'Sócio' ? parceiro : pep.socio,
-    cliente, projeto: String(pep.codigo).split('-B.')[0], pep: pep.codigo,
-    bp: pep.bp, cnpj: pep.cnpj, empresa: pep.empresa, escritorio: pep.escritorio,
-    socio: pep.socio, gerente: pep.gerente, centroCusto: pep.centro_custo,
-    opportunityId: pep.opportunity_id, oppLineItem: pep.opp_line_item,
-    contatoNome: pep.contato_nome, contatoEmail: pep.contato_email, contatoTelefone: pep.contato_telefone,
-    financeiroEmail: pep.financeiro_email,
-    socioEmail: emailCorp(pep.socio), gerenteEmail: emailCorp(pep.gerente),
-    valorProposta: pep.valor_bruto != null ? Number(pep.valor_bruto) : undefined,
-    resumoConversa: texto
-  };
-  if (t.k === 'wo') { Object.assign(formal, dadosWriteOff({ pep: pep.codigo, cliente, centroCusto: pep.centro_custo })); formal.anexosMulti = ['writeoff']; }
-  return { texto, tipo: 'processo', formal };
+  return { parceiro, papel, texto: duvidas[Math.floor(Math.random() * duvidas.length)], tipo: 'duvida', formal: null };
 }
 function emailCorp(nome) { return nome ? String(nome).toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br' : null; }

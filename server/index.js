@@ -488,15 +488,21 @@ export async function startServer({ userDataPath } = {}) {
   async function dispararFormalizacao(formal, parceiro, papel) {
     const docsMod = await import('./pdf/docs.js');
     const ctxF = { ...formal, dataHora: nowBR() };
-    // Anexos: Write Off manda 2 PDFs (Aprovação do Sócio + Extrato de WIP); demais, 1 PDF.
+    // Anexos por processo (todos no template executivo, 1 página A4 cada):
+    // Write Off (08): Aprovação do Sócio + Extrato de WIP. Reabertura (12): Espelho + Autorização. Demais: 1 PDF.
     let attachments;
     if (Array.isArray(ctxF.anexosMulti) && ctxF.anexosMulti.includes('writeoff')) {
       attachments = [
         { filename: 'Aprovacao_Socio_WriteOff.pdf', content: await docsMod.docWriteOffAprovacao(ctxF), mime: 'application/pdf' },
         { filename: 'Extrato_WIP_Horas_Despesas.pdf', content: await docsMod.docExtratoWip(ctxF), mime: 'application/pdf' }
       ];
+    } else if (ctxF.processoId === '12') {
+      attachments = [
+        { filename: 'Espelho_Status_Encerrado_SAP.pdf', content: await docsMod.docFormalizacao({ ...ctxF, titulo: 'Espelho de Status — PEP Encerrado (SAP)' }), mime: 'application/pdf' },
+        { filename: 'Autorizacao_Excepcional_Socio_Reabertura.pdf', content: await docsMod.docFormalizacao({ ...ctxF, titulo: 'Autorização Excepcional de Reabertura (Sócio)' }), mime: 'application/pdf' }
+      ];
     } else {
-      attachments = [{ filename: ctxF.arquivo, content: await docsMod.docFormalizacao(ctxF), mime: 'application/pdf' }];
+      attachments = [{ filename: ctxF.arquivo || 'Formalizacao_PMO.pdf', content: await docsMod.docFormalizacao(ctxF), mime: 'application/pdf' }];
     }
     // Assunto/thread: só usa "Chamado XXXXXXX" se houver chamado REAL vinculado.
     let threadId = null;
@@ -524,7 +530,9 @@ export async function startServer({ userDataPath } = {}) {
       const { parceiro, papel, texto } = req.body || {};
       if (!parceiro || !texto) return res.status(400).json({ error: 'parceiro e texto obrigatórios' });
       db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,1,?)').run(parceiro, papel || '', 'operador', texto, nowBR());
-      const out = await responderChat({ mensagem: texto, parceiro, papel: papel || 'Gerente' });
+      // Histórico das últimas 15 mensagens desta conversa (para a LLM manter o fio).
+      const historico = db.prepare('SELECT de,texto,ts FROM chat_mensagens WHERE parceiro=? ORDER BY id DESC LIMIT 15').all(parceiro).reverse();
+      const out = await responderChat({ mensagem: texto, parceiro, papel: papel || 'Gerente', historico });
       db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,1,?)').run(parceiro, papel || '', 'parceiro', out.resposta, nowBR());
 
       let formalizado = null;
@@ -538,35 +546,23 @@ export async function startServer({ userDataPath } = {}) {
 
   // Mensagem PROATIVA de um parceiro (polling leve do front OU botão "Simular").
   // Se for pedido de processo, dispara AUTOMATICAMENTE o e-mail formal (nenhum processo anda só pelo chat).
-  async function gerarEspontanea(parceiro, papel) {
-    const out = mensagemEspontanea({ parceiro, papel });
-    if (!out || !out.texto) return null;
+  // Gera a mensagem proativa. O REMETENTE é decidido por mensagemEspontanea (sócio/gerente REAL do
+  // projeto/demanda) — nunca um terceiro. Proativa NÃO dispara e-mail sozinha (só urgência/dúvida).
+  async function gerarEspontanea() {
+    const out = mensagemEspontanea();
+    if (!out || !out.texto || !out.parceiro) return null;
     const ts = nowBR();
-    db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,0,?)').run(parceiro, papel, 'parceiro', out.texto, ts);
-    let formalizado = null;
-    if (out.tipo === 'processo' && out.formal) {
-      try { formalizado = await dispararFormalizacao(out.formal, parceiro, papel); } catch (e) { formalizado = { erro: e.message }; }
-    }
+    db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,0,?)').run(out.parceiro, out.papel, 'parceiro', out.texto, ts);
     db.prepare('INSERT INTO notificacoes (parceiro,papel,texto,tipo,formalizado,lida,ts) VALUES (?,?,?,?,?,0,?)')
-      .run(parceiro, papel, out.texto, out.tipo, formalizado ? JSON.stringify(formalizado) : null, ts);
-    return { parceiro, papel, texto: out.texto, tipo: out.tipo, formalizado, ts };
+      .run(out.parceiro, out.papel, out.texto, out.tipo, null, ts);
+    return { parceiro: out.parceiro, papel: out.papel, texto: out.texto, tipo: out.tipo, formalizado: null, ts };
   }
 
-  // Polling: sorteia um parceiro real e, às vezes, gera uma mensagem proativa (nem sempre, para não floodar).
+  // Polling (a cada 10–15 min no front): às vezes gera uma mensagem proativa.
   app.get('/api/chat/espontanea', async (req, res) => {
     try {
-      let parceiro = String(req.query.parceiro || '');
-      let papel = String(req.query.papel || '');
-      if (!parceiro) {
-        // Sorteia um Sócio ou Gerente real do banco.
-        const ehSocio = Math.random() < 0.5;
-        const row = db.prepare(`SELECT nome FROM ${ehSocio ? 'socios' : 'gerentes'} ORDER BY RANDOM() LIMIT 1`).get();
-        parceiro = row ? row.nome : '';
-        papel = ehSocio ? 'Sócio' : 'Gerente';
-      }
-      if (!parceiro) return res.json({ texto: null });
       if (!req.query.force && Math.random() > 0.5) return res.json({ texto: null }); // frequência moderada
-      const out = await gerarEspontanea(parceiro, papel || 'Gerente');
+      const out = await gerarEspontanea();
       res.json(out || { texto: null });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });

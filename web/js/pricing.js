@@ -289,6 +289,14 @@
       elm.value = val;
       elm.classList && elm.classList.remove('vazio');
     }
+    // MODO MANUAL: só preenche se o campo estiver vazio/placeholder (nunca sobrescreve o que foi digitado),
+    // salvo quando force=true (ex.: o próprio nome do cliente escolhido no tamborzinho).
+    function setValSoftOuForce(key, val, force) {
+      const elm = state.inputs[key];
+      if (!elm) return;
+      const atual = String(elm.value || '').trim();
+      if (force || !atual || atual === 'Selecione' || atual === 'Automático') { elm.value = val; elm.classList && elm.classList.remove('vazio'); }
+    }
     function municipioDoCliente(item) {
       // Deriva o município/UF a partir do escritório cadastrado do cliente (que é uma cidade).
       const mapa = {
@@ -299,31 +307,28 @@
       const esc = item && item.escritorio;
       return (esc && (mapa[esc] || (/-\s*[A-Z]{2}$/.test(esc) ? esc : esc + ' - SP'))) || 'São Paulo - SP';
     }
-    async function preencherAutoCliente(item) {
+    // fromPick=true quando o operador escolhe no tamborzinho (pode trocar o nome do cliente);
+    // nos demais campos derivados, SÓ preenche se estiverem vazios (modo manual).
+    async function preencherAutoCliente(item, fromPick) {
       if (!item) return;
       const nome = item.nome || item.__display || '';
-      if (nome) setVal('clientePwcBrasil', nome);
-      // Cliente Network é o mesmo? -> Sim por padrão (Não se o cliente tiver rede diferente marcada)
-      setVal('clienteNetworkMesmo', item.networkDiferente ? 'Não' : 'Sim');
-      // Município do Cliente Pagador
-      setVal('municipioClientePagador', municipioDoCliente(item));
-      // Grupo Econômico / Indústria / Inter-territory
-      if (item.grupo_economico) setVal('grupoEconomico', item.grupo_economico);
-      if (item.grupo_economico) setVal('numeroGrupoEconomico', 'GE-' + String(Math.abs(hashStr(item.grupo_economico)) % 100000).padStart(5, '0'));
-      if (!state.inputs.clienteInterTerritory.value || state.inputs.clienteInterTerritory.value === 'Selecione') setVal('clienteInterTerritory', 'Não');
-      if (!state.inputs.descIndustria.value) setVal('descIndustria', 'Serviços Profissionais');
-      if (!state.inputs.codigoIndustria.value) setVal('codigoIndustria', 'IND-001');
-      // Cliente pagador (Seção 6) = mesmo cliente
-      if (state.inputs.clientePagador && !state.inputs.clientePagador.value) setVal('clientePagador', nome);
-      // Contatos: preenche se vazios (fallback coerente)
-      if (!state.inputs.contatoNome.value) setVal('contatoNome', item.gerente || 'Contato Comercial');
-      // Recalcula totais (Honorário Bruto / Horas / Taxa média) no estado.
+      if (nome) setValSoftOuForce('clientePwcBrasil', nome, !!fromPick);
+      // Campos automáticos/derivados: nunca sobrescrevem o que já foi digitado à mão.
+      setValSoftOuForce('clienteNetworkMesmo', item.networkDiferente ? 'Não' : 'Sim');
+      setValSoftOuForce('municipioClientePagador', municipioDoCliente(item));
+      if (item.grupo_economico) setValSoftOuForce('grupoEconomico', item.grupo_economico);
+      if (item.grupo_economico) setValSoftOuForce('numeroGrupoEconomico', 'GE-' + String(Math.abs(hashStr(item.grupo_economico)) % 100000).padStart(5, '0'));
+      setValSoftOuForce('clienteInterTerritory', 'Não');
+      setValSoftOuForce('descIndustria', 'Serviços Profissionais');
+      setValSoftOuForce('codigoIndustria', 'IND-001');
+      if (state.inputs.clientePagador) setValSoftOuForce('clientePagador', nome);
+      if (state.inputs.contatoNome) setValSoftOuForce('contatoNome', item.gerente || 'Contato Comercial');
       try { recalcHoras(); } catch (_) {}
     }
     function hashStr(s) { let h = 0; for (let i = 0; i < String(s).length; i++) { h = (h << 5) - h + s.charCodeAt(i); h |= 0; } return h; }
 
     gridRow([
-      lookupFieldCol({ key: 'clientePwcBrasil', label: 'Cliente PwC Brasil', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'nome', onPick: (item) => preencherAutoCliente(item) }),
+      lookupFieldCol({ key: 'clientePwcBrasil', label: 'Cliente PwC Brasil', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'nome', onPick: (item) => preencherAutoCliente(item, true) }),
       field({ key: 'clienteNetwork', label: 'Cliente Network (BP, Nome)', type: 'text', required: true }),
       field({ key: 'clienteNetworkMesmo', label: 'Cliente Network é o mesmo do Cliente PwC Brasil?', type: 'select', required: true, locked: true, options: ['Automático', 'Sim', 'Não'] }),
       field({ key: 'municipioClientePagador', label: 'Município do Cliente Pagador', type: 'text', required: true, locked: true, cap: 'Automático' }),
@@ -528,6 +533,7 @@
     hoursTable.appendChild(el('thead', {}, [el('tr', {}, ['Categoria do profissional', 'Horas', 'Taxa de custo', 'Taxa de venda', 'Custo CEM (R$)', 'Preço sugerido (R$)'].map(h => el('th', { text: h })))]));
     const hoursBody = el('tbody');
     const hoursRows = [];
+    state.hoursRows = hoursRows;   // exposto para salvar/hidratar (horas_json)
     CATEGORIAS.forEach(([cat, custo, venda]) => {
       const horasInput = el('input', { type: 'number', value: '0', min: '0' });
       const custoCem = el('td', { text: fmtBRL(0) });
@@ -801,6 +807,15 @@
       data.honorarioBruto = state.honorarioBruto;
       data.taxaMedia = state.taxaMedia;
       data.somaPercentual = state.somaPercentual || 0;
+      // Grade de esforço COMPLETA (persistida e re-hidratada): categoria, horas, rates e totais por linha.
+      data.horas_json = (state.hoursRows || []).map(r => ({
+        categoria: r.cat,
+        horas: Number(r.horasInput.value) || 0,
+        rate_custo: r.custo,
+        rate_venda: r.venda,
+        custo_total: (Number(r.horasInput.value) || 0) * r.custo,
+        honorario_linha: (Number(r.horasInput.value) || 0) * r.venda
+      }));
       data.parcelas = state.parcelas.map(p => ({
         numero: p.numero, jaFaturada: p.jaFaturada, emissao: p.emissao, vencimento: p.vencimento,
         recebimento: p.recebimento, prazoMeses: p.prazoMeses, pct: p.pct, valorBruto: p.valorBruto,
@@ -882,6 +897,21 @@
       } catch (e) { toast('Erro ao aprovar: ' + e.message, 'err'); }
     }
 
+    // Salva + Aprova direto no banco (status 'Aprovada'), SEM exigir chamado nem cliente pré-existente.
+    // Cliente/projeto novo digitado na mão salva normalmente; a Pricing fica vinculada para o serviço 02.
+    async function salvarAprovar() {
+      autoPreencherPendentes();
+      const miss = missingRequired();
+      if (miss.length) { alert('Preencha os campos obrigatórios:\n\n- ' + miss.join('\n- ')); toast('Campos obrigatórios pendentes.', 'err'); return; }
+      try {
+        const out = await API.savePricing({ id: state.id || undefined, protocolo: state.protocolo || null, status: 'Aprovada', data: collectData() });
+        if (out.id) state.id = out.id;
+        setStatus('Aprovada');
+        setSavedLine('Pricing Tool salva e APROVADA em ' + new Date().toLocaleString('pt-BR') + ' (#' + state.id + ').');
+        toast('Pricing Tool salva e aprovada com sucesso! (#' + state.id + ')', 'ok');
+      } catch (e) { toast('Erro ao salvar: ' + e.message, 'err'); }
+    }
+
     async function excluir() {
       UI.confirmModal('Excluir', 'Deseja descartar esta Pricing Tool?', async () => {
         try { if (state.id) await API.deletePricing(state.id); } catch (_) {}
@@ -892,7 +922,8 @@
 
     main.appendChild(el('div', { class: 'pt-auto-bar' }, [
       el('button', { class: 'pt-btn-gray', text: 'Salvar Rascunho', onclick: () => salvarRascunho(false) }),
-      el('button', { class: 'pt-btn-orange pt-btn-send', text: 'Enviar para aprovação', onclick: enviarAprovacao }),
+      el('button', { class: 'pt-btn-orange', text: 'Salvar / Aprovar Pricing Tool', onclick: salvarAprovar }),
+      el('button', { class: 'pt-btn-orange pt-btn-send', text: 'Enviar para aprovação (e-mail)', onclick: enviarAprovacao }),
       el('button', { class: 'pt-btn-white', text: 'Excluir', onclick: excluir })
     ]));
 
@@ -909,6 +940,13 @@
         else elm.value = (typeof v === 'number' && /valor|honorario/i.test(k)) ? fmtBRL(v) : v;
       }
       if (d.valorProposta != null && state.inputs.valorProposta) state.inputs.valorProposta.value = fmtBRL(d.valorProposta);
+      // Re-hidrata a grade de horas por categoria (cada linha volta exatamente como foi digitada).
+      if (Array.isArray(d.horas_json) && state.hoursRows) {
+        d.horas_json.forEach(h => {
+          const row = state.hoursRows.find(r => r.cat === h.categoria);
+          if (row) row.horasInput.value = (h.horas != null ? h.horas : 0);
+        });
+      }
       setSavedLine('Editando Pricing Tool #' + state.id + ' — última atualização ' + (loaded.atualizado_em || '-') + '.');
       try { recalcHoras(); } catch (_) {}
       if (state.status) setStatus(state.status);

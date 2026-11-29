@@ -132,6 +132,224 @@ function tabela(d, colunas, larguras, linhas) {
   d.y = y + 8;
 }
 
+// ============================================================================
+// TEMPLATE EXECUTIVO PwC (1 página A4) — reproduz o layout HTML/CSS mestre em pdfkit.
+// Cores e medidas espelham o template: faixa laranja degradê, header, meta-box,
+// seção de identificação (grade 4 col), tabela dinâmica, parecer, assinatura e auditoria.
+// ============================================================================
+const EX = {
+  laranja: '#D04A02', laranjaClaro: '#EB8C00', texto: '#2D2D2D', cinza: '#5A626A',
+  borda: '#E1E4E8', fundo: '#F8F9FA', verde: '#137333', verdeBg: '#E6F4EA', verdeBorda: '#CEEAD6',
+  rodapeFundo: '#FFF5F0', auditoria: '#6C757D'
+};
+const EXM = 40;                         // margem lateral (~14mm)
+function docEx() { return new PDFDocument({ size: 'A4', margin: EXM, bufferPages: true }); }
+function EXW(d) { return d.page.width - EXM * 2; }
+function money(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }); }
+function hashAud(ctx) {
+  const s = [ctx.cliente, ctx.pep, ctx.titulo, ctx.dataHora].join('|');
+  let h = 0; for (let i = 0; i < s.length; i++) { h = (h << 5) - h + s.charCodeAt(i); h |= 0; }
+  return 'PMO-' + Math.abs(h).toString(16).toUpperCase().padStart(8, '0').slice(0, 8) + '-' + (new Date().getFullYear());
+}
+// vazio-seguro: só mostra '—' quando o dado realmente não existe (nunca quando existe no banco/demanda).
+function val(v) { return (v === null || v === undefined || String(v).trim() === '') ? '—' : String(v); }
+
+// Faixa superior laranja com degradê (D04A02 -> EB8C00) simulada por 2 blocos (72%/28%).
+function exTopo(d) {
+  const y = EXM, w = EXW(d);
+  d.rect(EXM, y, w * 0.72, 5).fill(EX.laranja);
+  d.rect(EXM + w * 0.72, y, w * 0.28, 5).fill(EX.laranjaClaro);
+  d.fillColor('#000');
+  return y + 11;
+}
+// Cabeçalho: título + subtítulo à esquerda; badge de status + timestamp à direita.
+function exHeader(d, yTop, { titulo, subtitulo, badge, dataHora }) {
+  const w = EXW(d);
+  d.font('Helvetica-Bold').fontSize(15).fillColor(EX.texto).text(titulo || 'Documento', EXM, yTop, { width: w * 0.62 });
+  const yTit = d.y;
+  if (subtitulo) d.font('Helvetica').fontSize(8.5).fillColor(EX.cinza).text(subtitulo, EXM, d.y + 1, { width: w * 0.62 });
+  // Badge verde arredondado (direita)
+  const bTxt = '✔ ' + (badge || 'FORMALIZADO POR E-MAIL');
+  d.font('Helvetica-Bold').fontSize(7.5);
+  const bw = d.widthOfString(bTxt) + 20;
+  const bx = d.page.width - EXM - bw;
+  d.roundedRect(bx, yTop, bw, 16, 8).fillAndStroke(EX.verdeBg, EX.verdeBorda);
+  d.fillColor(EX.verde).text(bTxt.toUpperCase(), bx, yTop + 4.5, { width: bw, align: 'center' });
+  d.font('Helvetica').fontSize(8).fillColor(EX.cinza).text('Emitido em ' + (dataHora || new Date().toLocaleString('pt-BR')), bx - 60, yTop + 20, { width: bw + 60, align: 'right' });
+  const yEnd = Math.max(d.y, yTop + 34) + 6;
+  d.moveTo(EXM, yEnd).lineTo(d.page.width - EXM, yEnd).lineWidth(1).strokeColor(EX.borda).stroke();
+  d.fillColor('#000');
+  return yEnd + 8;
+}
+// meta-box cinza (2 colunas): Remetente / Destinatário / Processo PMO / Chamado PMO.
+function exMetaBox(d, y, itens) {
+  const w = EXW(d), colW = (w - 24) / 2, rh = 14, rows = Math.ceil(itens.length / 2);
+  const h = rows * rh + 12;
+  d.roundedRect(EXM, y, w, h, 6).fillAndStroke(EX.fundo, EX.borda);
+  itens.forEach(([lbl, v], i) => {
+    const col = i % 2, row = Math.floor(i / 2);
+    const x = EXM + 12 + col * (colW);
+    const yy = y + 7 + row * rh;
+    d.font('Helvetica-Bold').fontSize(8).fillColor(EX.cinza).text(lbl + ' ', x, yy, { continued: true, width: colW - 12 });
+    d.font('Helvetica').fontSize(8).fillColor(EX.texto).text(val(v), { width: colW - 12 });
+  });
+  d.fillColor('#000');
+  return y + h + 12;
+}
+// Título de seção laranja com underline.
+function exSecao(d, y, texto) {
+  d.font('Helvetica-Bold').fontSize(9).fillColor(EX.laranja).text(texto.toUpperCase(), EXM, y, { width: EXW(d) });
+  const yl = d.y + 2;
+  d.moveTo(EXM, yl).lineTo(d.page.width - EXM, yl).lineWidth(1.5).strokeColor(EX.laranja).stroke();
+  d.fillColor('#000');
+  return yl + 7;
+}
+// Grade de campos (células com borda): cada célula = rótulo pequeno + valor. cells: [{label,value,span}]
+function exInfoGrid(d, y, cells) {
+  const w = EXW(d), col = w / 4, rh = 30;
+  let x = EXM, yy = y, usados = 0;
+  cells.forEach((c) => {
+    const span = c.span || 1;
+    const cw = col * span;
+    if (usados + span > 4) { usados = 0; x = EXM; yy += rh; }
+    d.rect(x, yy, cw, rh).lineWidth(0.8).strokeColor(EX.borda).stroke();
+    d.font('Helvetica-Bold').fontSize(7).fillColor(EX.cinza).text(String(c.label).toUpperCase(), x + 7, yy + 5, { width: cw - 14 });
+    d.font('Helvetica-Bold').fontSize(9).fillColor(EX.texto).text(val(c.value), x + 7, yy + 15, { width: cw - 14, lineBreak: false, height: 11 });
+    x += cw; usados += span;
+  });
+  d.fillColor('#000');
+  const linhas = Math.ceil((cells.reduce((s, c) => s + (c.span || 1), 0)) / 4);
+  return y + linhas * rh + 12;
+}
+// Tabela dinâmica: cabeçalho preto, zebra, rodapé laranja (total). cols:[{t,w,num}], rows:[[...]], foot:[...]
+function exTabela(d, y, cols, rows, foot) {
+  const w = EXW(d), hH = 17, rH = 16;
+  let x = EXM;
+  d.rect(EXM, y, w, hH).fill(EX.texto);
+  cols.forEach(c => {
+    d.fillColor('#fff').font('Helvetica-Bold').fontSize(7.5).text(String(c.t).toUpperCase(), x + 6, y + 5, { width: c.w - 12, align: c.num ? 'right' : 'left' });
+    x += c.w;
+  });
+  let yy = y + hH;
+  rows.forEach((r, ri) => {
+    if (ri % 2 === 1) { d.rect(EXM, yy, w, rH).fill(EX.fundo); }
+    x = EXM;
+    r.forEach((cell, ci) => {
+      d.fillColor(EX.texto).font('Helvetica').fontSize(8.5).text(val(cell), x + 6, yy + 4, { width: cols[ci].w - 12, align: cols[ci].num ? 'right' : 'left', lineBreak: false, height: 11 });
+      x += cols[ci].w;
+    });
+    yy += rH;
+  });
+  if (foot && foot.length) {
+    d.rect(EXM, yy, w, rH + 2).fill(EX.rodapeFundo);
+    d.moveTo(EXM, yy).lineTo(EXM + w, yy).lineWidth(1.5).strokeColor(EX.laranja).stroke();
+    d.moveTo(EXM, yy + rH + 2).lineTo(EXM + w, yy + rH + 2).lineWidth(1.5).strokeColor(EX.laranja).stroke();
+    x = EXM;
+    foot.forEach((cell, ci) => {
+      d.fillColor(EX.texto).font('Helvetica-Bold').fontSize(8.5).text(val(cell), x + 6, yy + 5, { width: cols[ci].w - 12, align: cols[ci].num ? 'right' : 'left', lineBreak: false, height: 11 });
+      x += cols[ci].w;
+    });
+    yy += rH + 2;
+  }
+  d.fillColor('#000');
+  return yy + 12;
+}
+// Caixa de parecer com borda esquerda laranja.
+function exParecer(d, y, texto) {
+  const w = EXW(d);
+  const alt = d.heightOfString(texto, { width: w - 24, align: 'justify' }) + 24;
+  d.roundedRect(EXM, y, w, alt, 4).fillAndStroke(EX.fundo, EX.borda);
+  d.rect(EXM, y, 4, alt).fill(EX.laranja);
+  d.font('Helvetica-Bold').fontSize(8.5).fillColor(EX.texto).text('Parecer e Justificativa Operacional', EXM + 12, y + 7, { width: w - 24 });
+  d.font('Helvetica').fontSize(8.8).fillColor('#3C4043').text(texto, EXM + 12, d.y + 2, { width: w - 24, align: 'justify' });
+  d.fillColor('#000');
+  return y + alt + 10;
+}
+// Assinatura (esquerda) + caixa de auditoria (direita).
+function exAssinatura(d, y, { nome, cargo, losEsc, dataHora, hash }) {
+  const w = EXW(d);
+  d.moveTo(EXM, y).lineTo(EXM + w, y).dash(2, { space: 2 }).lineWidth(1).strokeColor('#CBD2D9').stroke().undash();
+  const yb = y + 8;
+  // assinatura
+  d.moveTo(EXM, yb + 2).lineTo(EXM + 200, yb + 2).lineWidth(1).strokeColor(EX.texto).stroke();
+  d.font('Helvetica-Bold').fontSize(9.5).fillColor(EX.texto).text(val(nome), EXM, yb + 6);
+  d.font('Helvetica').fontSize(8).fillColor(EX.cinza).text(`${val(cargo)} • ${val(losEsc)}`, EXM, d.y + 1, { width: 260 });
+  d.font('Helvetica').fontSize(8).fillColor(EX.cinza).text('Assinado eletronicamente via e-mail corporativo em ' + val(dataHora), EXM, d.y + 1, { width: 260 });
+  // auditoria (direita)
+  const aw = 180, ax = d.page.width - EXM - aw, ah = 42;
+  d.roundedRect(ax, yb, aw, ah, 4).fillAndStroke(EX.fundo, EX.borda);
+  d.font('Helvetica-Bold').fontSize(7.3).fillColor(EX.auditoria).text('Código de Autenticidade: ', ax + 8, yb + 6, { continued: true, width: aw - 16 });
+  d.font('Helvetica').text(val(hash));
+  d.font('Helvetica').fontSize(7.3).fillColor(EX.auditoria).text('Integridade: válido para anexo no chamado', ax + 8, d.y + 2, { width: aw - 16 });
+  d.text('Formato: 1 página A4 (Uso Interno)', ax + 8, d.y + 1, { width: aw - 16 });
+  d.fillColor('#000');
+  return Math.max(d.y, yb + ah) + 6;
+}
+function exRodape(d) {
+  // Fica ACIMA do limite inferior (height - margin) para não disparar paginação do pdfkit.
+  const y = d.page.height - EXM - 16;
+  d.moveTo(EXM, y - 4).lineTo(d.page.width - EXM, y - 4).lineWidth(1).strokeColor(EX.borda).stroke();
+  d.font('Helvetica').fontSize(7.3).fillColor(EX.auditoria)
+    .text('Central de Solicitações 0800 — Governança PMO Brasil', EXM, y, { width: EXW(d) * 0.7, lineBreak: false, height: 10 });
+  d.text('Página 1 de 1', EXM, y, { width: EXW(d), align: 'right', lineBreak: false, height: 10 });
+  d.fillColor('#000');
+}
+
+// Monta o documento executivo completo. opts define título/badge/parecer/tabela da Seção 2.
+// ctx carrega os dados reais (cliente, bp, cnpj, pep, empresa, etc.).
+async function docExecutivo(ctx, opts = {}) {
+  const d = docEx();
+  const remNome = ctx.parceiro || ctx.socio || ctx.gerente || 'Responsável PwC';
+  const remEmail = ctx.socioEmail || ctx.gerenteEmail || emailCorpPdf(remNome);
+  const remCargo = ctx.papel || (ctx.parceiroSocio === ctx.parceiro ? 'Sócio' : 'Gerente');
+  const losEsc = [val(ctx.los) + (ctx.subLos ? '/' + ctx.subLos : ''), ctx.escritorio].filter(x => x && x !== '—').join(' — ') || '—';
+  let y = exTopo(d);
+  y = exHeader(d, y, { titulo: opts.titulo || ctx.titulo, subtitulo: opts.subtitulo || 'Formalização operacional — alinhada no Teams e registrada por e-mail', badge: opts.badge, dataHora: ctx.dataHora });
+  y = exMetaBox(d, y, [
+    ['Remetente:', `${remNome} • ${remCargo} <${remEmail}>`],
+    ['Destinatário:', 'Samuel Filipe • Analista PMO <samuelfilipesouzas@gmail.com>'],
+    ['Processo PMO:', opts.processoLabel || (ctx.processoId ? ctx.processoId + ' — ' + (ctx.titulo || '') : (ctx.titulo || '—'))],
+    ['Chamado PMO:', ctx.protocolo ? String(ctx.protocolo) : 'Aguardando abertura']
+  ]);
+  y = exSecao(d, y, '1. Identificação do Cliente, Projeto e Estrutura Fiscal');
+  y = exInfoGrid(d, y, [
+    { label: 'Razão Social do Cliente', value: ctx.cliente, span: 2 },
+    { label: 'Código BP', value: ctx.bp },
+    { label: 'CNPJ do Tomador', value: ctx.cnpj },
+    { label: 'Número do Projeto', value: ctx.projeto || (ctx.pep ? String(ctx.pep).split('-B.')[0] : '') },
+    { label: 'Código do Elemento PEP', value: ctx.pep },
+    { label: 'Empresa Contratada', value: ctx.empresa },
+    { label: 'Escritório / Filial', value: ctx.escritorio },
+    { label: 'LoS / Sub-LoS', value: [ctx.los, ctx.subLos].filter(Boolean).join(' / ') },
+    { label: 'Centro de Custo', value: ctx.centroCusto },
+    { label: 'Sócio Responsável', value: ctx.socio || ctx.parceiroSocio },
+    { label: 'Gerente Responsável', value: ctx.gerente }
+  ]);
+  y = exSecao(d, y, '2. Detalhamento Operacional e Financeiro da Solicitação');
+  const t = opts.tabela || tabelaPadrao(ctx);
+  y = exTabela(d, y, t.cols, t.rows, t.foot);
+  y = exParecer(d, y, opts.parecer || 'Formalizo a decisão alinhada no Teams, conforme os dados acima, para que o Samuel dê andamento no chamado correspondente.');
+  y = exAssinatura(d, y, { nome: remNome, cargo: remCargo, losEsc, dataHora: ctx.dataHora, hash: hashAud(ctx) });
+  exRodape(d);
+  return render(d);
+}
+function emailCorpPdf(nome) { return String(nome || 'responsavel').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@pwc.com'; }
+
+// Tabela padrão da Seção 2 quando o processo não define uma específica (OPP Line Item NUNCA vira valor R$).
+function tabelaPadrao(ctx) {
+  const rows = [];
+  if (ctx.opportunityId) rows.push(['Opportunity ID', ctx.opportunityId]);
+  if (ctx.oppLineItem) rows.push(['OPP Line Item', ctx.oppLineItem]);           // código do item, nunca R$
+  if (ctx.valorProposta != null) rows.push(['Valor da Proposta (OPP)', money(ctx.valorProposta)]);
+  if (ctx.honorarioBruto != null && ctx.honorarioBruto !== ctx.valorProposta) rows.push(['Honorário Bruto (Pricing)', money(ctx.honorarioBruto)]);
+  if (ctx.contatoNome || ctx.contatoEmail) rows.push(['Contato do Cliente', [ctx.contatoNome, ctx.contatoEmail].filter(Boolean).join(' — ')]);
+  if (ctx.contatoTelefone) rows.push(['Telefone do Contato', ctx.contatoTelefone]);
+  if (ctx.financeiroEmail) rows.push(['Financeiro / Contas a Pagar', ctx.financeiroEmail]);
+  if (!rows.length) rows.push(['Solicitação', ctx.titulo || 'Formalização PMO']);
+  // Largura de conteúdo A4 com margem EXM=40: 595.28 - 80 = 515.28 pt.
+  return { cols: [{ t: 'Campo', w: 250 }, { t: 'Valor', w: 265 }], rows };
+}
+
 // ===================== DOCUMENTOS =====================
 
 export async function docCartaoCnpj(ctx) {
@@ -219,38 +437,22 @@ export async function docPropostaComercial(ctx) {
 }
 
 export async function docAprovacao(ctx, { tipo = 'Aprovação', aprovador, cargo = 'Sócio Responsável' }) {
-  const d = doc();
-  timbre(d, 'Registro Formal de Aprovação', 'Comunicação corporativa auditável');
-  cabecalhoEmail(d, {
-    de: `${aprovador || ctx.socio} <${(aprovador || ctx.socio || 'aprovador').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(/\s+/g, '.')}@corp.com.br> (${cargo})`,
-    para: 'PMO — Central de Solicitações <pmo@corp.com.br>',
-    data: ctx.dataHora || new Date().toLocaleString('pt-BR'),
-    assunto: `${tipo} — ${ctx.cliente}`
+  const c = { ...ctx, parceiro: aprovador || ctx.socio || ctx.parceiro, papel: cargo, dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
+  const rows = [];
+  if (c.cliente) rows.push(['Cliente', c.cliente]);
+  if (c.pep || c.projeto) rows.push(['Projeto / PEP', c.pep || c.projeto]);
+  if (c.numeroNf) rows.push(['Nota Fiscal', c.numeroNf]);
+  const valor = c.valorBrutoNf != null ? c.valorBrutoNf : c.valorProposta;
+  if (valor != null) rows.push(['Valor', money(valor)]);
+  if (c.centroCusto) rows.push(['Centro de Custo', c.centroCusto]);
+  if (!rows.length) rows.push(['Objeto', tipo]);
+  return docExecutivo(c, {
+    titulo: 'Registro Formal de Aprovação — ' + tipo,
+    badge: /tax controller|cancel/i.test(tipo) ? 'Aprovado (Tax Controller)' : 'Aprovado pelo Sócio',
+    processoLabel: tipo,
+    tabela: { cols: [{ t: 'Campo', w: 250 }, { t: 'Valor', w: 265 }], rows },
+    parecer: `Aprovo formalmente ${tipo.toLowerCase()} referente ao objeto acima, em conformidade com as políticas internas vigentes (${cargo}: ${val(aprovador || ctx.socio)}). Podem seguir com o atendimento do chamado.`
   });
-
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Resumo do objeto', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  grid2(d, [
-    ['Cliente', ctx.cliente],
-    ['Projeto / PEP', ctx.pep || ctx.projeto || '-'],
-    ['Nota Fiscal', ctx.numeroNf || '-'],
-    ['Valor', ctx.valorBrutoNf ? 'R$ ' + brl(ctx.valorBrutoNf) : (ctx.valorProposta ? 'R$ ' + brl(ctx.valorProposta) : '-')],
-    ['Centro de Custo', ctx.centroCusto || '-'],
-    ['Escritório', ctx.escritorio || '-']
-  ]);
-
-  d.moveDown(0.2);
-  d.font('Helvetica').fontSize(9.5).fillColor('#111').text(
-    `Prezados, aprovo formalmente ${tipo.toLowerCase()} referente ao objeto acima, em conformidade com as políticas internas vigentes. Podem seguir com o atendimento do chamado.`,
-    MARGIN, d.y, { width: W(d) });
-  d.fillColor('#000').moveDown(0.8);
-  badgeRow(d, [['STATUS: APROVADO', '#1E8E3E']]);
-  d.moveDown(0.4);
-  d.font('Helvetica').fontSize(8.5).fillColor('#444')
-    .text(`____________________________\nAssinatura eletrônica\n${aprovador || ctx.socio} — ${cargo}\nValidado em ${ctx.dataHora || new Date().toLocaleString('pt-BR')}`, MARGIN, d.y, { width: 280 });
-  d.fillColor('#000');
-  footer(d);
-  return render(d);
 }
 
 export async function docSalesforce(ctx) {
@@ -332,113 +534,88 @@ export async function docRelatorioDespesas(ctx) {
 }
 
 // Comprovante denso de Cadastro de Projeto/PEP (4 blocos, 1 página A4 cheia).
+// Comprovante de Conclusão (Cadastro de Projeto/PEP) no template executivo PwC.
 export async function docConfirmacaoPep(ctx) {
-  const d = doc();
-  timbre(d, 'COMPROVANTE DE CADASTRO DE PROJETO E ELEMENTO PEP',
-    `Protocolo ${ctx.protocolo || '-'} • Concluído em ${ctx.dataHora || new Date().toLocaleString('pt-BR')}`);
-  badgeRow(d, [['STATUS: ATIVO / CADASTRADO NO SAP', '#1E8E3E']]);
-
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#334155').text('1. Identificação Estrutural', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  grid2(d, [
-    ['Número do Projeto', ctx.numeroProjeto || ctx.projetoPrincipal || '-'],
-    ['Código do Elemento PEP', ctx.codigoPep || '-'],
-    ['Perfil', ctx.perfil || 'PC'],
-    ['Empresa Contratada', ctx.empresa || '0008'],
-    ['Escritório / Filial', ctx.escritorio || '-'],
-    ['Centro de Custo', ctx.centroCusto || '-'],
-    ['LoS', ctx.los || '-'],
-    ['Sub-LoS', ctx.subLos || '-'],
-    ['Business Unit', ctx.businessUnit || 'Tax Consulting']
-  ]);
-
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#334155').text('2. Dados do Cliente e Oportunidade', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  grid2(d, [
-    ['Razão Social', ctx.cliente || '-'],
-    ['CNPJ', ctx.cnpj || '-'],
-    ['Grupo Econômico', ctx.grupoEconomico || '-'],
-    ['Município Pagador', ctx.municipioPagador || ctx.escritorio || '-'],
-    ['Opportunity ID', ctx.opportunityId || '-'],
-    ['OPP Line Item', ctx.oppLineItem || '-']
-  ]);
-
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#334155').text('3. Responsáveis e Governança', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  grid2(d, [
-    ['Sócio Responsável', ctx.socio || '-'],
-    ['Gerente Responsável', ctx.gerente || '-'],
-    ['Analista PMO Executor', 'Samuel Filipe'],
-    ['Valor Bruto', ctx.valorProposta ? 'R$ ' + brl(ctx.valorProposta) : '-'],
-    ['Moeda', ctx.moeda || 'BRL'],
-    ['Overrun', ctx.overrun || 'Não']
-  ]);
-
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#334155').text('4. Instruções Operacionais e Trilha de Auditoria', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  const y0 = d.y;
-  d.rect(MARGIN, y0, W(d), 64).fillAndStroke('#F7F7F7', '#CBD5E1');
-  d.fillColor('#333').font('Helvetica').fontSize(8).text(
-    '• Apontamento de horas (timesheet) deve ser lançado exclusivamente neste Elemento PEP.\n' +
-    '• O faturamento está vinculado à empresa/filial de abertura (' + (ctx.empresa || '0008') + ' - ' + (ctx.escritorio || '-') + ').\n' +
-    '• Qualquer alteração de escopo/valor exige novo PEP Apoio; correção cadastral exige PEP Espelho.',
-    MARGIN + 8, y0 + 6, { width: W(d) - 16 });
-  d.fillColor('#000').y = y0 + 70;
-  d.font('Helvetica').fontSize(7).fillColor('#888')
-    .text('Hash de auditoria: ' + (ctx.protocolo || '') + '-' + Date.now().toString(36).toUpperCase(), MARGIN, d.y);
-  d.fillColor('#000');
-  footer(d);
-  return render(d);
+  const c = {
+    ...ctx,
+    pep: ctx.codigoPep || ctx.pep,
+    projeto: ctx.numeroProjeto || ctx.projetoPrincipal || (ctx.codigoPep ? String(ctx.codigoPep).split('-B.')[0] : ''),
+    parceiro: ctx.socio || ctx.gerente || 'PMO Brasil',
+    papel: 'Sócio',
+    dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR')
+  };
+  const rows = [];
+  if (c.opportunityId) rows.push(['Opportunity ID', c.opportunityId]);
+  if (c.oppLineItem) rows.push(['OPP Line Item', c.oppLineItem]);     // código do item, nunca R$
+  const valor = c.valorProposta != null ? c.valorProposta : c.valorBruto;
+  if (valor != null) rows.push(['Valor Bruto', money(valor)]);
+  rows.push(['Perfil', c.perfil || 'PC']);
+  rows.push(['Moeda', c.moeda || 'BRL']);
+  rows.push(['Business Unit', c.businessUnit || 'Tax Consulting']);
+  rows.push(['Analista PMO Executor', 'Samuel Filipe']);
+  return docExecutivo(c, {
+    titulo: 'Comprovante de Cadastro de Projeto e Elemento PEP',
+    subtitulo: `Protocolo ${c.protocolo || '—'} • Concluído em ${c.dataHora}`,
+    badge: 'Ativo / Cadastrado no SAP',
+    processoLabel: 'Comprovante de Conclusão (SAP)',
+    tabela: { cols: [{ t: 'Campo', w: 250 }, { t: 'Valor', w: 265 }], rows },
+    parecer: `Projeto/Elemento PEP cadastrado e ATIVO no SAP. Apontamento de horas exclusivamente neste PEP; faturamento vinculado à empresa/filial de abertura (${val(c.empresa)} - ${val(c.escritorio)}). Alteração de escopo/valor exige PEP Apoio; correção cadastral exige PEP Espelho.`
+  });
 }
 
-// Termo de formalização de decisão alinhada no Teams (e-mail auditável, 1 página A4).
+// Termo de formalização (template executivo PwC, 1 página A4). A Seção 2 muda por processo.
 export async function docFormalizacao(ctx) {
-  const d = doc();
-  timbre(d, ctx.titulo || 'Formalização de Decisão (PMO)', 'Registro formal — alinhado no chat e formalizado por e-mail');
-  cabecalhoEmail(d, {
-    de: `${ctx.parceiro || 'Responsável'} <${String(ctx.parceiro || 'responsavel').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(/\s+/g, '.')}@corp.com.br> (${ctx.papel || 'Gerente'})`,
-    para: 'Samuel Filipe — PMO <samuelfilipesouzas@gmail.com>',
-    data: ctx.dataHora || new Date().toLocaleString('pt-BR'),
-    assunto: (ctx.titulo || 'Formalização') + (ctx.protocolo ? ' — Chamado ' + ctx.protocolo : '')
+  ctx = { ...ctx, dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
+  return docExecutivo(ctx, {
+    titulo: ctx.titulo || 'Formalização de Decisão (PMO)',
+    badge: 'Formalizado por E-mail',
+    tabela: tabelaSecao2PorProcesso(ctx),
+    parecer: textoFormalizacao(ctx)
   });
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#334155').text('Resumo da decisão', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  const linhas = [
-    ['Chamado PMO', ctx.protocolo || '-'],
-    ['Cliente', ctx.cliente || '-'],
-    ['Projeto / PEP', ctx.pep || '-']
-  ];
-  if (ctx.bp) linhas.push(['Número do Cliente (BP)', ctx.bp]);
-  if (ctx.cnpj) linhas.push(['CNPJ do Tomador', ctx.cnpj]);
-  if (ctx.opportunityId) linhas.push(['Opportunity ID', ctx.opportunityId]);
-  if (ctx.oppLineItem) linhas.push(['OPP Line Item', ctx.oppLineItem]);
-  if (ctx.honorarioBruto != null) linhas.push(['Honorário Bruto (Pricing)', 'R$ ' + brl(ctx.honorarioBruto)]);
-  if (ctx.valorProposta != null) linhas.push(['Valor da Proposta (OPP)', 'R$ ' + brl(ctx.valorProposta)]);
-  // Campos completos de Write Off (08) — permitem preencher o formulário do chamado.
-  if (ctx.empresa) linhas.push(['Empresa Contratada', ctx.empresa]);
-  if (ctx.escritorio) linhas.push(['Escritório / Filial', ctx.escritorio]);
-  if (ctx.tipoBaixa) linhas.push(['Tipo de Baixa', ctx.tipoBaixa]);
-  if (ctx.periodoRef) linhas.push(['Período de Referência', ctx.periodoRef]);
-  if (ctx.horasWo) linhas.push(['Quantidade de Horas', ctx.horasWo]);
-  if (ctx.valorWo != null) linhas.push(['Valor Total do Write Off', 'R$ ' + brl(ctx.valorWo)]);
-  if (ctx.centroCusto) linhas.push(['Centro de Custo Impactado', ctx.centroCusto]);
-  // Contatos REAIS da demanda recebida (nunca inventa domínio) — úteis para Pricing/NF.
-  if (ctx.contatoNome || ctx.contatoEmail) linhas.push(['Contato do Cliente', [ctx.contatoNome, ctx.contatoEmail].filter(Boolean).join(' — ')]);
-  if (ctx.contatoTelefone) linhas.push(['Telefone do Contato', ctx.contatoTelefone]);
-  if (ctx.financeiroEmail) linhas.push(['Financeiro / Contas a Pagar', ctx.financeiroEmail]);
-  if (ctx.socioEmail || ctx.gerenteEmail) linhas.push(['E-mail do Responsável (PwC)', ctx.socioEmail || ctx.gerenteEmail]);
-  grid2(d, linhas);
-  d.moveDown(0.2);
-  d.font('Helvetica').fontSize(9.5).fillColor('#111').text(
-    textoFormalizacao(ctx), MARGIN, d.y, { width: W(d) });
-  d.fillColor('#000').moveDown(0.8);
-  badgeRow(d, [['STATUS: FORMALIZADO POR E-MAIL', '#1E8E3E']]);
-  d.moveDown(0.4);
-  d.font('Helvetica').fontSize(8.5).fillColor('#444')
-    .text(`Assinatura eletrônica: ${ctx.parceiro || ''} — ${ctx.papel || ''}\nFormalizado em ${ctx.dataHora || new Date().toLocaleString('pt-BR')}`, MARGIN, d.y, { width: 300 });
-  d.fillColor('#000');
-  footer(d);
-  return render(d);
+}
+
+// Monta a tabela da Seção 2 conforme o processo (dados reais; OPP Line Item nunca vira valor R$).
+function tabelaSecao2PorProcesso(ctx) {
+  const id = ctx.processoId || null;
+  const C2 = [{ t: 'Campo', w: 250 }, { t: 'Valor', w: 265 }];
+  const linhasComuns = [];
+  if (ctx.opportunityId) linhasComuns.push(['Opportunity ID', ctx.opportunityId]);
+  if (ctx.oppLineItem) linhasComuns.push(['OPP Line Item', ctx.oppLineItem]);
+  if (ctx.valorProposta != null) linhasComuns.push(['Valor da Proposta (OPP)', money(ctx.valorProposta)]);
+
+  // Write Off (08): quadro completo de baixa.
+  if (id === '08' || ctx.tipoBaixa) {
+    return { cols: C2, rows: [
+      ['Tipo de Baixa', ctx.tipoBaixa], ['Período de Referência', ctx.periodoRef],
+      ['Quantidade de Horas', ctx.horasWo], ['Centro de Custo Impactado', ctx.centroCusto],
+      ['Valor Total do Write Off', ctx.valorWo != null ? money(ctx.valorWo) : null]
+    ], foot: ['TOTAL', ctx.valorWo != null ? money(ctx.valorWo) : '—'] };
+  }
+  // Ajuste de Pricing / Abertura: grade de horas x rate por categoria + total fechando na OPP.
+  if (Array.isArray(ctx.gradeHoras) && ctx.gradeHoras.length) {
+    return {
+      cols: [{ t: 'Categoria', w: 185 }, { t: 'Horas', w: 70, num: true }, { t: 'Rate (venda)', w: 130, num: true }, { t: 'Honorário', w: 130, num: true }],
+      rows: ctx.gradeHoras,
+      foot: ['TOTAL', '', '', money(ctx.honorarioBruto != null ? ctx.honorarioBruto : ctx.valorProposta)]
+    };
+  }
+  // Emissão de NF (06): parcela, retenções, PO, vencimento.
+  if (id === '06') {
+    return { cols: C2, rows: [
+      ['CNPJ do Tomador', ctx.cnpj], ['Empresa/Filial Emissora', [ctx.empresa, ctx.escritorio].filter(Boolean).join(' - ')],
+      ['Código de Serviço (LC 116)', ctx.codigoServico || '17.01'], ['Número da Parcela', ctx.numeroParcela || '1/1'],
+      ['Valor Bruto da Parcela', ctx.valorProposta != null ? money(ctx.valorProposta) : null],
+      ['Número do PO', ctx.numeroPO], ['Data de Vencimento', ctx.dataVencimentoNF]
+    ], foot: ['VALOR BRUTO', ctx.valorProposta != null ? money(ctx.valorProposta) : '—'] };
+  }
+  // Contato / OPP / demais: tabela comum (campo x valor).
+  const rows = [...linhasComuns];
+  if (ctx.contatoNome || ctx.contatoEmail) rows.push(['Contato do Cliente', [ctx.contatoNome, ctx.contatoEmail].filter(Boolean).join(' — ')]);
+  if (ctx.contatoTelefone) rows.push(['Telefone do Contato', ctx.contatoTelefone]);
+  if (ctx.financeiroEmail) rows.push(['Financeiro / Contas a Pagar', ctx.financeiroEmail]);
+  if (ctx.socioEmail || ctx.gerenteEmail) rows.push(['E-mail do Responsável (PwC)', ctx.socioEmail || ctx.gerenteEmail]);
+  if (!rows.length) rows.push(['Solicitação', ctx.titulo || 'Formalização PMO']);
+  return { cols: C2, rows };
 }
 function textoFormalizacao(ctx) {
   const t = ctx.tipo;
@@ -481,54 +658,52 @@ function textoFormalizacao(ctx) {
   return `Formalizo a decisão alinhada referente à solicitação ${ref}, conforme conversado.`;
 }
 
-// PDF 1/2 do Write Off: quadro completo de aprovação do Sócio (1 página A4).
+// PDF 1/2 do Write Off: quadro completo de aprovação do Sócio (template executivo, 1 página A4).
 export async function docWriteOffAprovacao(ctx) {
-  const d = doc();
-  timbre(d, 'Aprovação de Write Off (Baixa de Horas/Despesas)', `Cliente: ${ctx.cliente || '-'} • PEP: ${ctx.pep || '-'}`);
-  quadroNumerado(d, 1, 'IDENTIFICAÇÃO DO PROJETO/PEP', [
-    ['Número do Projeto', ctx.projeto || (ctx.pep ? String(ctx.pep).split('-B.')[0] : '-')],
-    ['Código do PEP', ctx.pep || '-'],
-    ['Cliente', ctx.cliente || '-'], ['Número do Cliente (BP)', ctx.bp || '-'],
-    ['Empresa Contratada', ctx.empresa || '-'], ['Escritório / Filial', ctx.escritorio || '-'],
-    ['Sócio Responsável', ctx.parceiroSocio || ctx.socio || '-'], ['Gerente', ctx.gerente || '-']
-  ]);
-  quadroNumerado(d, 2, 'DADOS DO WRITE OFF', [
-    ['Tipo de Baixa', ctx.tipoBaixa || '-'],
-    ['Período de Referência', ctx.periodoRef || '-'],
-    ['Quantidade de Horas', ctx.horasWo || '-'],
-    ['Valor Total do Write Off', ctx.valorWo != null ? 'R$ ' + brl(ctx.valorWo) : '-'],
-    ['Centro de Custo Impactado', ctx.centroCusto || '-']
-  ]);
-  quadroNumerado(d, 3, 'JUSTIFICATIVA OPERACIONAL', [
-    ['Justificativa', ctx.justificativaWo || 'Absorção de horas/despesas não previstas no escopo fechado, autorizada pelo Sócio antes do encerramento do PEP.']
-  ]);
-  d.moveDown(0.3);
-  badgeRow(d, [['APROVADO PELO SÓCIO', '#1E8E3E'], ['STATUS: FORMALIZADO POR E-MAIL', '#334155']]);
-  footer(d);
-  return render(d);
+  ctx = { ...ctx, processoId: '08', dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
+  const just = ctx.justificativaWo || 'Absorção de horas/despesas não previstas no escopo fechado, autorizada pelo Sócio antes do encerramento do PEP.';
+  return docExecutivo(ctx, {
+    titulo: 'Aprovação de Write Off (Baixa de Horas/Despesas)',
+    badge: 'Aprovado pelo Sócio',
+    processoLabel: '08 — Baixa de Despesas (Write Off)',
+    tabela: { cols: [{ t: 'Campo', w: 250 }, { t: 'Valor', w: 265 }], rows: [
+      ['Tipo de Baixa', ctx.tipoBaixa], ['Período de Referência', ctx.periodoRef],
+      ['Quantidade de Horas', ctx.horasWo], ['Centro de Custo Impactado', ctx.centroCusto],
+      ['Valor Total do Write Off', ctx.valorWo != null ? money(ctx.valorWo) : null]
+    ], foot: ['TOTAL', ctx.valorWo != null ? money(ctx.valorWo) : '—'] },
+    parecer: `Autorizo, como Sócio responsável, o Write Off dos lançamentos do PEP ${val(ctx.pep)}. ${just}`
+  });
 }
 
-// PDF 2/2 do Write Off: extrato de WIP discriminando os lançamentos a baixar (1 página A4).
+// PDF 2/2 do Write Off: extrato de WIP discriminando os lançamentos a baixar (template executivo).
 export async function docExtratoWip(ctx) {
-  const d = doc();
-  timbre(d, 'Extrato de WIP — Lançamentos a Baixar (Write Off)', `PEP: ${ctx.pep || '-'} • ${ctx.cliente || '-'}`);
+  ctx = { ...ctx, processoId: '08', dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
   const linhas = (ctx.lancamentosWo && ctx.lancamentosWo.length) ? ctx.lancamentosWo : [
-    ['Horas Senior Associate', ctx.periodoRef || '-', ctx.horasWo || '-', ctx.valorWo != null ? 'R$ ' + brl(ctx.valorWo) : '-']
+    ['Horas Senior Associate', ctx.periodoRef || '—', ctx.horasWo || '—', ctx.valorWo != null ? money(ctx.valorWo) : '—']
   ];
-  tabela(d, ['Lançamento', 'Período', 'Qtde', 'Valor'], [200, 130, 90, 110], linhas);
-  const total = ctx.valorWo != null ? ctx.valorWo : 0;
-  d.font('Helvetica-Bold').fontSize(9).text('Total a baixar: R$ ' + brl(total), { align: 'right', width: W(d) });
-  d.moveDown(0.4);
-  d.font('Helvetica').fontSize(8.5).fillColor('#444').text('Centro de Custo impactado: ' + (ctx.centroCusto || '-') + '  •  Tipo: ' + (ctx.tipoBaixa || '-'), MARGIN, d.y, { width: W(d) });
-  d.fillColor('#000');
-  footer(d);
-  return render(d);
+  return docExecutivo(ctx, {
+    titulo: 'Extrato de WIP — Lançamentos a Baixar',
+    badge: 'Write Off',
+    processoLabel: '08 — Extrato de WIP (Write Off)',
+    tabela: {
+      cols: [{ t: 'Lançamento', w: 180 }, { t: 'Período', w: 150 }, { t: 'Qtde', w: 80, num: true }, { t: 'Valor', w: 105, num: true }],
+      rows: linhas,
+      foot: ['TOTAL A BAIXAR', '', '', ctx.valorWo != null ? money(ctx.valorWo) : '—']
+    },
+    parecer: `Segue o extrato de WIP com os lançamentos a baixar no PEP ${val(ctx.pep)} (Centro de Custo ${val(ctx.centroCusto)}, tipo: ${val(ctx.tipoBaixa)}), para abertura do chamado de Write Off.`
+  });
 }
 
+// Documento genérico (Espelho SAP, PO, Tax Controller, etc.) no template executivo PwC.
+// linhas = [[rotulo, valor], ...] vira a tabela da Seção 2.
 export async function docGenerico(ctx, { titulo, subtitulo, linhas }) {
-  const d = doc();
-  timbre(d, titulo, subtitulo);
-  quadroNumerado(d, 1, 'DADOS', linhas);
-  footer(d);
-  return render(d);
+  const c = { ...ctx, dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
+  const rows = (linhas || []).map(([k, v]) => [k, v]);
+  return docExecutivo(c, {
+    titulo: titulo || 'Documento PMO',
+    subtitulo: subtitulo || undefined,
+    badge: 'Documento Oficial',
+    tabela: { cols: [{ t: 'Campo', w: 250 }, { t: 'Valor', w: 265 }], rows: rows.length ? rows : [['Documento', titulo || '—']] },
+    parecer: ctx.parecer || `Documento ${titulo || ''} emitido para instrução e anexo ao chamado correspondente, conforme os dados acima.`
+  });
 }
