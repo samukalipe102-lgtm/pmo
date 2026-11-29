@@ -226,6 +226,18 @@ function createSchema() {
       email      TEXT,
       escritorio TEXT
     );
+
+    -- FONTE ÚNICA de Sócios e Gerentes (planilha oficial): nome, cargo, LoS, Sub-LoS, escritório, CC, e-mail.
+    CREATE TABLE IF NOT EXISTS colaboradores_lideranca (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome        TEXT UNIQUE NOT NULL,
+      cargo       TEXT NOT NULL,          -- Sócio | Gerente
+      los         TEXT,
+      sub_los     TEXT,
+      escritorio  TEXT,
+      centro_custo TEXT,
+      email       TEXT
+    );
   `);
 }
 

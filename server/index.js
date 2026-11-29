@@ -13,7 +13,7 @@ import { gerarDemanda } from './demands.js';
 import { seedKb } from './kb.js';
 import { seedBase } from './seed.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
-import { SOCIOS as SOCIOS_SEED, GERENTES as GERENTES_SEED, CENTROS_CUSTO as CENTROS_SEED } from './seed-data.js';
+import { emailDe as emailLideranca } from './lideranca-data.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -165,7 +165,7 @@ export async function startServer({ userDataPath } = {}) {
     let bp = null;
     if (row.cliente) {
       let h = 0; for (let i = 0; i < row.cliente.length; i++) { h = (h << 5) - h + row.cliente.charCodeAt(i); h |= 0; }
-      bp = 'BP-' + (Math.abs(h) % 900000 + 100000);
+      bp = String(Math.abs(h) % 90000 + 10000);   // BP de 5 dígitos
     }
     // E-mail do gerente (da tabela gerentes, se existir).
     let emailGerente = null;
@@ -405,16 +405,18 @@ export async function startServer({ userDataPath } = {}) {
         to: getConfig().operador.email,
         subject: demanda.subject,
         bodyText: demanda.body,
+        bodyHtml: demanda.bodyHtml,     // visual corporativo HTML (fallback text/plain automático)
         attachments: demanda.attachments
       });
-      // registra como e-mail recebido (demanda) sem vínculo a protocolo ainda
+      // Remetente = responsável REAL da demanda (gerente/sócio da própria demanda), nunca um nome aleatório.
+      const remetenteDemanda = (demanda.ctx && (demanda.ctx.gerente || demanda.ctx.socio)) || demanda.actors.gerente;
       db.prepare('INSERT INTO emails (direcao,de,para,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?)')
-        .run('recebido', demanda.actors.gerente, getConfig().operador.email, demanda.subject, demanda.body,
+        .run('recebido', remetenteDemanda, getConfig().operador.email, demanda.subject, demanda.body,
           sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(demanda.attachments.map(a => a.filename)), nowBR());
 
       // PERSISTE a demanda completa (fonte da verdade por sócio/gerente) para consultas internas.
       const c = demanda.ctx || {};
-      const emailDe = (nome) => nome ? String(nome).toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br' : null;
+      const emailDe = (nome) => emailLideranca(nome);   // e-mail EXATO da base única de liderança
       // Vínculo numérico ao Projeto/PEP real (quando a demanda é de um serviço pós-abertura).
       let projetoPepId = null;
       if (c.pep) {

@@ -31,6 +31,25 @@
     ['Intern/Aprendiz', 31.94, 85.77]
   ];
 
+  // Listas oficiais PwC Brasil (Escritórios, Empresas Contratadas e Cidades/UF de prestação de serviço).
+  const ESCRITORIOS_PWC = [
+    'PWCSC São Paulo', 'Rio de Janeiro', 'Campinas', 'Curitiba', 'Belo Horizonte',
+    'Porto Alegre', 'Brasília', 'Recife', 'Salvador', 'Ribeirão Preto',
+    'Sorocaba', 'São José dos Campos', 'Maringá', 'Goiânia', 'Florianópolis'
+  ];
+  const EMPRESAS_PWC = [
+    '0001 - PwC Auditores Independentes Ltda.',
+    '0008 - PricewaterhouseCoopers Serviços Profissionais Ltda.',
+    '0002 - PricewaterhouseCoopers Contadores Públicos Ltda.',
+    '0005 - PricewaterhouseCoopers Assessoria e Consultoria Ltda.',
+    '0010 - PricewaterhouseCoopers Corporate Finance & Recovery Ltda.'
+  ];
+  const CIDADES_PWC = [
+    'São Paulo - SP', 'Rio de Janeiro - RJ', 'Campinas - SP', 'Curitiba - PR', 'Belo Horizonte - MG',
+    'Porto Alegre - RS', 'Brasília - DF', 'Recife - PE', 'Salvador - BA', 'Ribeirão Preto - SP',
+    'Sorocaba - SP', 'São José dos Campos - SP', 'Maringá - PR', 'Goiânia - GO', 'Florianópolis - SC'
+  ];
+
   // Entrada pública: sub-nav clássica (Nova Pricing Tool / Minhas Pricing Tools) + conteúdo.
   function render(root, params) {
     params = params || {};
@@ -272,8 +291,8 @@
       field({ key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'], onChange: (c) => cascataLos(c.value) }),
       field({ key: 'subLos', label: 'SubLoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT', 'ADV DEALS'] }),
       field({ key: 'businessUnit', label: 'Business Unit', type: 'select', required: true, options: ['Tax Consulting', 'Transfer Pricing', 'Assurance Services', 'Advisory Deals', 'Internal Firm Services'] }),
-      field({ key: 'empresaContratada', label: 'Empresa Contratada', type: 'select', required: true, options: ['0008 - PricewaterhouseCoopers Serv...', '0001 - PwC Auditores'] }),
-      field({ key: 'escritorioContratado', label: 'Escritório Contratado', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] })
+      field({ key: 'empresaContratada', label: 'Empresa Contratada', type: 'select', required: true, options: EMPRESAS_PWC }),
+      field({ key: 'escritorioContratado', label: 'Escritório Contratado', type: 'select', required: true, options: ESCRITORIOS_PWC })
     ]);
 
     // =========================================================
@@ -295,7 +314,17 @@
       const elm = state.inputs[key];
       if (!elm) return;
       const atual = String(elm.value || '').trim();
-      if (force || !atual || atual === 'Selecione' || atual === 'Automático') { elm.value = val; elm.classList && elm.classList.remove('vazio'); }
+      if (force || !atual || atual === 'Selecione' || atual === 'Automático') { if (elm.tagName === 'SELECT') setSelectTolerante(elm, val); else elm.value = val; elm.classList && elm.classList.remove('vazio'); }
+    }
+    // Seleciona a opção do <select> de forma TOLERANTE: reconhece "Curitiba - PR" ↔ "Curitiba",
+    // ou qualquer opção que comece pela cidade informada — nunca deixa em branco quando há correspondência.
+    function setSelectTolerante(sel, valor) {
+      const v = String(valor == null ? '' : valor).trim();
+      if (!v) return;
+      const opts = Array.from(sel.options).map(o => o.value);
+      let achou = opts.find(o => o === v);
+      if (!achou) { const base = v.split(' - ')[0].trim().toLowerCase(); achou = opts.find(o => o.toLowerCase() === base || o.toLowerCase().split(' - ')[0] === base || o.toLowerCase().startsWith(base)); }
+      sel.value = achou || v;
     }
     function municipioDoCliente(item) {
       // Deriva o município/UF a partir do escritório cadastrado do cliente (que é uma cidade).
@@ -441,7 +470,7 @@
       field({ key: 'overrun', label: 'Overrun', type: 'select', required: true, options: ['N/A', 'Sim', 'Não'], help: 'Indica se o projeto está em overrun (estouro de orçamento).' }),
       field({ key: 'atualizacaoBsaOverrun', label: 'Atualização BSA/Overrun?', type: 'select', required: true, options: SN, help: 'Atualização do Budget Spending Authorization / Overrun.' }),
       field({ key: 'perfilProjeto', label: 'Perfil do projeto - PC ou PI', type: 'select', required: true, options: ['PC', 'PI'], help: 'PC = Projeto Cobrável; PI = Projeto Interno.' }),
-      field({ key: 'localPrestacao', label: 'Local prestação de serviço', type: 'select', required: true, options: ['São Paulo - SP', 'Rio de Janeiro - RJ', 'Campinas - SP'] })
+      field({ key: 'localPrestacao', label: 'Local prestação de serviço', type: 'select', required: true, options: CIDADES_PWC })
     ]);
     const duracaoField = field({ key: 'duracaoTotal', label: 'Duração total do projeto', type: 'text', locked: true, cap: 'meses (automático)' });
     const inicioField = field({ key: 'expectativaInicio', label: 'Expectativa início do projeto', type: 'date', required: true, onChange: calcDuracao });
@@ -484,8 +513,8 @@
         pepField({ key: 'los', label: 'LoS', type: 'select', options: ['TAX', 'ASSURANCE', 'ADVISORY'] }),
         pepField({ key: 'subLos', label: 'SubLoS', type: 'select', options: ['TAX TAXES', 'TAX TLS'] }),
         pepField({ key: 'bu', label: 'BU', type: 'select', options: ['Tax Consulting', 'Audit'] }),
-        pepField({ key: 'empresa', label: 'Empresa', type: 'select', options: ['0008 - PwC Serv...', '0001 - PwC Auditores'] }),
-        pepField({ key: 'escritorio', label: 'Escritório', type: 'select', options: ['PWCSC São Paulo', 'Rio de Janeiro'] })
+        pepField({ key: 'empresa', label: 'Empresa', type: 'select', options: EMPRESAS_PWC }),
+        pepField({ key: 'escritorio', label: 'Escritório', type: 'select', options: ESCRITORIOS_PWC })
       ]));
       block.appendChild(el('div', { class: 'pt-grid5' }, [
         pepField({ key: 'despesasIncluidas', label: 'Despesas Incluídas', type: 'select', options: SN }),
@@ -936,8 +965,9 @@
       for (const [k, v] of Object.entries(d)) {
         const elm = state.inputs[k];
         if (!elm) continue;
-        if (elm.type === 'checkbox') elm.checked = !!v;
-        else elm.value = (typeof v === 'number' && /valor|honorario/i.test(k)) ? fmtBRL(v) : v;
+        if (elm.type === 'checkbox') { elm.checked = !!v; continue; }
+        const vv = (typeof v === 'number' && /valor|honorario/i.test(k)) ? fmtBRL(v) : v;
+        if (elm.tagName === 'SELECT') setSelectTolerante(elm, vv); else elm.value = vv;
       }
       if (d.valorProposta != null && state.inputs.valorProposta) state.inputs.valorProposta.value = fmtBRL(d.valorProposta);
       // Re-hidrata a grade de horas por categoria (cada linha volta exatamente como foi digitada).

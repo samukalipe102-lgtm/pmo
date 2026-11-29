@@ -128,7 +128,7 @@ function completarDadosAbertura(f) {
   const cliRow = db.prepare('SELECT * FROM clientes WHERE nome=?').get(f.cliente);
   if (cliRow) { f.cnpj = f.cnpj || cliRow.cnpj || null; f.grupoEconomico = f.grupoEconomico || cliRow.grupo_economico || null; }
   // 4) Preenchimentos determinísticos finais (nunca deixa "-" quando dá para derivar).
-  if (!f.bp && f.cliente) { let h = 0; for (let i = 0; i < f.cliente.length; i++) { h = (h << 5) - h + f.cliente.charCodeAt(i); h |= 0; } f.bp = 'BP-' + (Math.abs(h) % 900000 + 100000); }
+  if (!f.bp && f.cliente) { let h = 0; for (let i = 0; i < f.cliente.length; i++) { h = (h << 5) - h + f.cliente.charCodeAt(i); h |= 0; } f.bp = String(Math.abs(h) % 90000 + 10000); }
   if (!f.centroCusto) { const CCs = ['CC2357', 'CC6861', 'CC4102', 'CC1090', 'CC2876', 'CC5543']; let h = 0; for (let i = 0; i < String(f.cliente).length; i++) h += f.cliente.charCodeAt(i); f.centroCusto = CCs[h % CCs.length]; }
 }
 

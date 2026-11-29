@@ -125,8 +125,10 @@ function primaryForLookup(tipo, r) {
   return r.__display || r.nome || r.valor;
 }
 function labelForLookup(tipo, r) {
+  // BP sempre no formato (XXXXX, Nome): 5 dígitos + razão social.
+  const fmtBP = (bp, nome) => { const n = String(bp == null ? '' : bp).replace(/\D/g, ''); const c = n ? (n.length >= 5 ? n.slice(-5) : n.padStart(5, '0')) : ''; return (c && nome) ? `(${c}, ${nome})` : (c || nome || ''); };
   if (tipo === 'chamados') return `#${r.protocolo} — ${r.cliente || ''} (${r.servico_nome || ''})`;
-  if (tipo === 'projetos' || tipo === 'peps') return `${r.codigo} — ${r.cliente || ''} [${r.empresa || ''}${r.escritorio ? '/' + r.escritorio : ''}]`;
+  if (tipo === 'projetos' || tipo === 'peps') return `${r.codigo} — ${r.bp ? fmtBP(r.bp, r.cliente) : (r.cliente || '')} [${r.empresa || ''}${r.escritorio ? '/' + r.escritorio : ''}]`;
   if (tipo === 'clientes') return `${r.nome}${r.cnpj ? ' — ' + r.cnpj : ''}${r.grupo_economico ? ' — ' + r.grupo_economico : ''}`;
   if (tipo === 'socios' || tipo === 'gerentes') return `${r.nome}${r.email ? ' — ' + r.email : ''}${r.escritorio ? ' — ' + r.escritorio : ''}`;
   if (tipo === 'centrosCusto') return `${r.nome}${r.descricao ? ' — ' + r.descricao : ''}`;

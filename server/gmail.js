@@ -142,8 +142,16 @@ h1{color:#D04A02;font-size:18px;margin:0 0 8px}p{color:#333;font-size:13px}</sty
 <body><div class="card"><h1>${title}</h1><p>${msg}</p></div></body></html>`;
 }
 
-// Monta o payload MIME multipart/mixed com anexos PDF em Base64.
-function buildMime({ from, to, cc, subject, bodyText, attachments, inReplyTo, references }) {
+// Converte HTML em texto puro simples (fallback do corpo text/plain).
+function htmlParaTexto(html) {
+  return String(html || '')
+    .replace(/<\s*br\s*\/?>/gi, '\n').replace(/<\/(p|div|tr|h[1-6]|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+
+// Monta o payload MIME multipart/mixed com anexos PDF em Base64. Suporta bodyHtml (visual corporativo).
+function buildMime({ from, to, cc, subject, bodyText, bodyHtml, attachments, inReplyTo, references }) {
   const boundary = 'pmo_' + Date.now().toString(36) + Math.random().toString(36).slice(2);
   const lines = [];
   lines.push(`From: ${from}`);
@@ -155,12 +163,34 @@ function buildMime({ from, to, cc, subject, bodyText, attachments, inReplyTo, re
   lines.push('MIME-Version: 1.0');
   lines.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
   lines.push('');
-  lines.push(`--${boundary}`);
-  lines.push('Content-Type: text/plain; charset="UTF-8"');
-  lines.push('Content-Transfer-Encoding: 8bit');
-  lines.push('');
-  lines.push(bodyText);
-  lines.push('');
+  if (bodyHtml) {
+    // Parte alternativa: texto puro (fallback) + HTML (visual corporativo) dentro de multipart/alternative.
+    const altB = 'alt_' + boundary;
+    lines.push(`--${boundary}`);
+    lines.push(`Content-Type: multipart/alternative; boundary="${altB}"`);
+    lines.push('');
+    lines.push(`--${altB}`);
+    lines.push('Content-Type: text/plain; charset="UTF-8"');
+    lines.push('Content-Transfer-Encoding: 8bit');
+    lines.push('');
+    lines.push(bodyText || htmlParaTexto(bodyHtml));
+    lines.push('');
+    lines.push(`--${altB}`);
+    lines.push('Content-Type: text/html; charset="UTF-8"');
+    lines.push('Content-Transfer-Encoding: 8bit');
+    lines.push('');
+    lines.push(bodyHtml);
+    lines.push('');
+    lines.push(`--${altB}--`);
+    lines.push('');
+  } else {
+    lines.push(`--${boundary}`);
+    lines.push('Content-Type: text/plain; charset="UTF-8"');
+    lines.push('Content-Transfer-Encoding: 8bit');
+    lines.push('');
+    lines.push(bodyText);
+    lines.push('');
+  }
   for (const att of attachments || []) {
     const b64 = Buffer.isBuffer(att.content) ? att.content.toString('base64') : att.content;
     lines.push(`--${boundary}`);

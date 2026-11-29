@@ -8,9 +8,10 @@ import { prestadorPara } from './empresas.js';
 import { getDb, nextSequence } from './db.js';
 import { garantirCliente } from './seed.js';
 import {
-  CLIENTES, INDUSTRIAS, SOCIOS, GERENTES, EMPRESAS_SEED, FILIAIS, CENTROS_CUSTO,
+  CLIENTES, INDUSTRIAS, EMPRESAS_SEED, FILIAIS, CENTROS_CUSTO,
   BUSINESS_UNITS, LOS, SUBLOS, pick, pickSemRepetir
 } from './seed-data.js';
+import { SOCIOS_LID, GERENTES_LID } from './lideranca-data.js';
 
 function opp18() {
   const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -28,7 +29,7 @@ function cnpjNovo() {
   const n = () => Math.floor(Math.random() * 10);
   return `${n()}${n()}.${n()}${n()}${n()}.${n()}${n()}${n()}/0001-${n()}${n()}`;
 }
-function bpNovo() { return 'BP-' + (100000 + Math.floor(Math.random() * 899999)); }
+function bpNovo() { return String(10000 + Math.floor(Math.random() * 90000)); }   // BP novo: 5 dígitos
 // Cria um cliente genuinamente novo que NÃO existe na tabela clientes nem no catálogo fixo.
 function gerarClienteNovo() {
   const db = getDb();
@@ -76,8 +77,8 @@ function dbNomes(tabela) {
   const db = getDb();
   try { return db.prepare(`SELECT nome FROM ${tabela} ORDER BY nome`).all().map(r => r.nome); } catch { return []; }
 }
-function pickSocioDb() { const l = dbNomes('socios'); return l.length ? pickSemRepetir('socio', l) : pickSemRepetir('socio', SOCIOS); }
-function pickGerenteDb() { const l = dbNomes('gerentes'); return l.length ? pickSemRepetir('gerente', l) : pickSemRepetir('gerente', GERENTES); }
+function pickSocioDb() { const l = dbNomes('socios'); return l.length ? pickSemRepetir('socio', l) : pickSemRepetir('socio', SOCIOS_LID.map(s => s.nome)); }
+function pickGerenteDb() { const l = dbNomes('gerentes'); return l.length ? pickSemRepetir('gerente', l) : pickSemRepetir('gerente', GERENTES_LID.map(g => g.nome)); }
 
 // Serviços que operam sobre um Projeto/PEP JÁ EXISTENTE (fonte única = tabela projetos_peps).
 // Para esses, TODOS os dados (cliente/BP/CNPJ/OPP/valor/sócio/gerente/entity/filial) vêm do MESMO registro.
@@ -97,10 +98,11 @@ function pickProjetoCompleto(situacao = 'Ativo') {
   return { pep: row, cliente: cliRow };
 }
 
-// BP estável derivado do nome do cliente (mesma fórmula do /api/projeto-origem).
+// BP estável de 5 dígitos derivado do nome do cliente (mesma fórmula do /api/projeto-origem).
+// Armazenado como string de 5 dígitos (ex. "52528"); a exibição vira "(52528, Razão Social)".
 function bpDe(nome) {
   let h = 0; for (let i = 0; i < String(nome || '').length; i++) { h = (h << 5) - h + String(nome).charCodeAt(i); h |= 0; }
-  return 'BP-' + (Math.abs(h) % 900000 + 100000);
+  return String(Math.abs(h) % 90000 + 10000);   // 10000..99999 (5 dígitos)
 }
 function rotuloEmpresa(cod) {
   const m = { '0008': '0008 - Serviços', '0001': '0001 - Auditores', '0012': '0012 - Consultoria Empresarial' };
@@ -252,7 +254,8 @@ export async function gerarDemanda(servicoId) {
   return {
     servico, actors: a, ctx,
     subject: `${servico.caminhoNome} - ${cli.nome}`,
-    body: corpo,
+    body: corpo.bodyText,       // texto puro (registro/fallback)
+    bodyHtml: corpo.bodyHtml,   // visual corporativo HTML (e-mail do Gmail)
     attachments
   };
 }

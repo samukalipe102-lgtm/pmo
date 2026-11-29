@@ -336,8 +336,15 @@ async function docExecutivo(ctx, opts = {}) {
 }
 function emailCorpPdf(nome) { return String(nome || 'responsavel').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br'; }
 // Formata o Código BP sempre como "(BP-XXXXXX, Nome do Cliente)".
+// Normaliza o BP para 5 dígitos (remove prefixo legado "BP-", pad/trunca p/ 5) e formata "(XXXXX, Nome)".
+function bpDigitos(bp) {
+  if (bp == null || String(bp).trim() === '') return null;
+  const num = String(bp).replace(/\D/g, '');
+  if (!num) return null;
+  return num.length >= 5 ? num.slice(-5) : num.padStart(5, '0');
+}
 function bpNome(bp, cliente) {
-  const b = (bp == null || String(bp).trim() === '') ? null : String(bp).trim();
+  const b = bpDigitos(bp);
   if (!b && !cliente) return '—';
   if (b && cliente) return `(${b}, ${cliente})`;
   return b || cliente;

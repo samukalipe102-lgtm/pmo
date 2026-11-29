@@ -2,25 +2,51 @@
 // Gera o corpo do e-mail de demanda com um template local humanizado por blocos
 // (sem dependência de IA/Gemini — o app roda 100%% offline via Gmail/Receber Demanda).
 import { getConfig } from './config.js';
-
-const NOMES_GERENTES = ['Ana Beatriz Moraes', 'Carlos Henrique Dias', 'Fernanda Rocha', 'Rafael Antunes', 'Juliana Prado'];
-const NOMES_SOCIOS = ['Roberto Nogueira', 'Patrícia Villela', 'Marcelo Tavares', 'Letícia Camargo'];
+import { SOCIOS_LID, GERENTES_LID, LIDERANCA, emailDe as emailLideranca } from './lideranca-data.js';
 
 export function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
+// Atores extraídos da FONTE ÚNICA (colaboradores_lideranca) — nunca listas paralelas.
 export function randomActors() {
-  const ehSocio = Math.random() > 0.5;
+  const soc = pick(SOCIOS_LID), ger = pick(GERENTES_LID);
   return {
-    gerente: pick(NOMES_GERENTES),
-    socio: pick(NOMES_SOCIOS),
-    assinatura: ehSocio ? 'Sócio Responsável • Área Técnica' : 'Gerente de Projetos • Consultoria & Operações'
+    gerente: ger.nome, gerenteEmail: ger.email,
+    socio: soc.nome, socioEmail: soc.email,
+    assinatura: 'Gerente de Projetos'
   };
 }
 
 function brl(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR'); }
 
+// BP padronizado: 5 dígitos + razão social -> "(52528, Solaris Geração Renovável S.A.)".
+export function formatBP(bp, cliente) {
+  const num = String(bp == null ? '' : bp).replace(/\D/g, '');
+  const cinco = num ? (num.length >= 5 ? num.slice(-5) : num.padStart(5, '0')) : '';
+  if (cinco && cliente) return `(${cinco}, ${cliente})`;
+  return cinco || cliente || '—';
+}
+
+// Perfil do e-mail por serviço: A = abertura/complexo (blocos completos); B = operacional/pontual (enxuto).
+const PERFIL_A = new Set([1, 2, 3, 4, 13]);
+
 export async function gerarCorpoDemanda({ servico, ctx, actors, anexos = [] }) {
-  return corpoHumanizado(servico, ctx, actors, anexos);
+  const bodyHtml = PERFIL_A.has(servico.id)
+    ? emailHtmlPerfilA(servico, ctx, actors, anexos)
+    : emailHtmlPerfilB(servico, ctx, actors, anexos);
+  const bodyText = htmlToText(bodyHtml);
+  return { bodyText, bodyHtml };
+}
+
+// Remetente/assinatura: SEMPRE o responsável REAL da demanda (ctx.gerente ou ctx.socio), nunca um nome
+// aleatório — evita divergência entre quem assina e quem envia.
+function remetente(ctx, actors) {
+  const nome = ctx.gerente || ctx.socio || (actors && actors.gerente) || 'Responsável PMO';
+  const reg = LIDERANCA.find(x => x.nome === nome);   // dados EXATOS da base única
+  const cargo = reg ? reg.cargo : (!ctx.gerente && ctx.socio ? 'Sócio' : 'Gerente');
+  const los = (reg && reg.los) || ctx.los || 'TAX';
+  const esc = (reg && reg.escritorio) || ctx.escritorioEmissor || ctx.escritorio || 'São Paulo - SP';
+  const email = emailLideranca(nome);
+  return { nome, cargo, los, esc, email };
 }
 
 // Valor realista para cada campo do modal (para o bloco "Dados da Solicitação").
@@ -167,51 +193,112 @@ function aberturaServico(id, ctx) {
   return m[id] || `Preciso do seu apoio com o processo "${ctx.servicoNome || ''}" para a ${c}.`;
 }
 
-function bloco(titulo, pares) {
+// ========================= TEMPLATE HTML CORPORATIVO =========================
+const ESC_HTML = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const C = { laranja: '#D04A02', texto: '#2D2D2D', cinza: '#5A626A', borda: '#E1E4E8', fundo: '#F8F9FA' };
+
+// Seção = título discreto + tabela de pares rótulo/valor (ignora vazios).
+function secaoHtml(titulo, pares) {
   const linhas = Object.entries(pares)
-    .filter(([, v]) => v !== undefined && v !== null && v !== '')
-    .map(([k, v]) => `${k}: ${v}`);
+    .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '—')
+    .map(([k, v]) => `<tr><td style="padding:5px 10px;border:1px solid ${C.borda};background:${C.fundo};font-weight:600;color:${C.cinza};width:42%;vertical-align:top">${ESC_HTML(k)}</td><td style="padding:5px 10px;border:1px solid ${C.borda};color:${C.texto}">${ESC_HTML(v)}</td></tr>`);
   if (!linhas.length) return '';
-  return `${titulo}\n` + linhas.join('\n');
+  return `<div style="margin:14px 0 4px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:${C.laranja};border-bottom:1.5px solid ${C.laranja};padding-bottom:3px">${ESC_HTML(titulo)}</div>`
+    + `<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;font-size:13px;margin-top:6px">${linhas.join('')}</table>`;
 }
 
-function corpoHumanizado(servico, ctx, a, anexos) {
+function assinaturaHtml(r) {
+  return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:22px;border-top:2px solid ${C.laranja};width:100%"><tr><td style="padding-top:10px">`
+    + `<div style="font-size:14px;font-weight:700;color:${C.texto}">${ESC_HTML(r.nome)}</div>`
+    + `<div style="font-size:12px;font-weight:600;color:${C.laranja};margin-top:2px">${ESC_HTML(r.cargo)} • ${ESC_HTML(r.los)} — ${ESC_HTML(r.esc)}</div>`
+    + `<div style="font-size:11.5px;color:${C.cinza};margin-top:3px"><strong>PwC Brasil</strong> • Central de Governança PMO &amp; Faturamento</div>`
+    + `<div style="font-size:11.5px;color:${C.cinza}">&lt;${ESC_HTML(r.email)}&gt;</div>`
+    + `<div style="font-size:10px;color:#9AA1A9;margin-top:8px;line-height:1.4">Mensagem corporativa interna de uso restrito. Pode conter informação confidencial; se recebeu por engano, apague-a e avise o remetente.</div>`
+    + `</td></tr></table>`;
+}
+
+// Envelope HTML comum (tipografia + largura) + corpo (saudação, pedido, seções, anexos, assinatura).
+function envelopeHtml({ aberturaTexto, secoes, anexos, r }) {
+  const anexosHtml = (anexos && anexos.length)
+    ? `<p style="margin:14px 0 0">Seguem anexos os documentos de apoio: <strong>${anexos.map(ESC_HTML).join(', ')}</strong>.</p>` : '';
+  return `<div style="font-family:'Segoe UI',Arial,sans-serif;font-size:13.5px;line-height:1.55;color:${C.texto};max-width:680px;margin:0 auto;padding:4px 2px">`
+    + `<p style="margin:0 0 10px">Olá Samuel, tudo bem?</p>`
+    + `<p style="margin:0 0 6px">${ESC_HTML(aberturaTexto)}</p>`
+    + secoes.filter(Boolean).join('')
+    + anexosHtml
+    + `<p style="margin:16px 0 0">Qualquer dúvida, é só me chamar. Obrigado desde já!</p>`
+    + assinaturaHtml(r)
+    + `</div>`;
+}
+
+// Seção obrigatória em TODO e-mail: e-mail corporativo do Sócio + do Gerente (base única) +
+// contato e financeiro/Contas a Pagar do cliente — para nunca faltar contato ao preencher.
+function secaoResponsaveis(ctx) {
+  return secaoHtml('Responsáveis e Contatos', {
+    'Sócio Responsável': ctx.socio ? `${ctx.socio} <${emailLideranca(ctx.socio)}>` : '',
+    'Gerente Responsável': ctx.gerente ? `${ctx.gerente} <${emailLideranca(ctx.gerente)}>` : '',
+    'Contato do Cliente': (ctx.contatoNome || ctx.contatoEmail) ? `${ctx.contatoNome || ''}${ctx.contatoEmail ? ' <' + ctx.contatoEmail + '>' : ''}`.trim() : '',
+    'Financeiro / Contas a Pagar': ctx.apEmail ? `${ctx.apNome || 'Contas a Pagar'} <${ctx.apEmail}>${ctx.apTelefone ? ' • ' + ctx.apTelefone : ''}` : ''
+  });
+}
+
+// ---- Perfil A: abertura/complexo (01,02,03,04,13) — blocos estruturados completos ----
+function emailHtmlPerfilA(servico, ctx, actors, anexos) {
+  const r = remetente(ctx, actors);
   const d = dadosCompletos(servico, ctx);
-  const partes = [];
-  partes.push('Olá Samuel, tudo bem?');
-  partes.push(aberturaServico(servico.id, ctx));
-
-  // Bloco 1 obrigatório: Dados da área e Cliente (empresa/escritório/LoS/Sub-LoS + razão social/CNPJ/BP/sócio/gerente).
-  const areaCliente = {
-    'Empresa Contratada': ctx.empresaContratada, 'Escritório': ctx.escritorio,
-    'LoS': ctx.los, 'Sub-LoS': ctx.subLos,
-    'Razão Social': ctx.cliente, 'CNPJ': ctx.cnpj, 'BP do Cliente': ctx.bpCliente,
+  const secoes = [];
+  secoes.push(secaoHtml('Dados da Área e Cliente', {
+    'Empresa Contratada': ctx.empresaContratada, 'Escritório Contratado': ctx.escritorio,
+    'LoS / Sub-LoS': [ctx.los, ctx.subLos].filter(Boolean).join(' / '),
+    'Razão Social': ctx.cliente, 'CNPJ': ctx.cnpj, 'Código do Cliente (BP)': formatBP(ctx.bpCliente, ctx.cliente),
     'Sócio Responsável': ctx.socio, 'Gerente Responsável': ctx.gerente
-  };
-  partes.push(bloco('— Dados da área e Cliente —', areaCliente));
-  // Bloco 2 obrigatório: Dados da Solicitação (100% dos campos do modal do serviço).
-  if (d.solicitacao) partes.push(bloco(`— Dados da Solicitação (${servico.nome}) —`, d.solicitacao));
-  if (d.projeto) partes.push(bloco('— Projeto / Salesforce / Risk —', d.projeto));
-  // Serviço 06: todos os blocos do modal de faturamento.
-  if (d.faturamentoEmpresa) partes.push(bloco('— Entity / Empresa e Escritório Emissor —', d.faturamentoEmpresa));
-  if (d.faturamentoPwc) partes.push(bloco('— Informações PwC —', d.faturamentoPwc));
-  if (d.faturamentoProjeto) partes.push(bloco('— Informações do Projeto —', d.faturamentoProjeto));
-  if (d.faturamentoProgramacao) partes.push(bloco('— Programação do Faturamento —', d.faturamentoProgramacao));
-  if (d.faturamentoContatos) partes.push(bloco('— Contatos (NF e Contas a Pagar) —', d.faturamentoContatos));
-  if (d.faturamentoComplementar) partes.push(bloco('— Informações Complementares —', d.faturamentoComplementar));
-  if (d.faturamentoNF) partes.push(bloco('— Faturamento —', d.faturamentoNF));
-  if (d.nota) partes.push(bloco('— Nota Fiscal —', d.nota));
+  }));
+  if (d.solicitacao) secoes.push(secaoHtml('Dados da Solicitação (' + servico.nome + ')', d.solicitacao));
+  if (d.projeto) {
+    // Garante consistência: o Link Salesforce referencia o MESMO Opportunity ID informado.
+    const proj = { ...d.projeto };
+    if (ctx.opportunityId) proj['Link Salesforce'] = `https://crm.corp/opp/${ctx.opportunityId}`;
+    secoes.push(secaoHtml('Projeto / Salesforce / Risk', proj));
+  }
   if (d.horas) {
-    const h = Object.entries(d.horas).map(([cat, hrs]) => `${cat}: ${hrs}h`).join(', ');
-    partes.push('— Equipe e horas estimadas (para a Pricing Tool) —\n' + h);
+    const h = {}; Object.entries(d.horas).forEach(([cat, hrs]) => { h[cat] = hrs + 'h'; });
+    secoes.push(secaoHtml('Equipe e Horas Estimadas (para a Pricing Tool)', h));
   }
-  if (d.faturamento) partes.push(bloco('— Condições de faturamento (para a Pricing Tool) —', d.faturamento));
-
-  if (anexos.length) {
-    partes.push('Deixei anexados os documentos de apoio: ' + anexos.join(', ') + '.');
+  if (d.faturamento) {
+    // Sem divergência: o valor da proposta é o mesmo valor base do faturamento.
+    secoes.push(secaoHtml('Condições de Faturamento (para a Pricing Tool)', d.faturamento));
   }
-  partes.push('Qualquer dúvida me chama. Obrigado desde já!');
-  partes.push(`Abraço,\n${a.gerente}\n${a.assinatura}`);
+  secoes.push(secaoResponsaveis(ctx));   // e-mails do Sócio + Gerente + contato/financeiro do cliente
+  return envelopeHtml({ aberturaTexto: aberturaServico(servico.id, ctx), secoes, anexos, r });
+}
 
-  return partes.filter(Boolean).join('\n\n');
+// ---- Perfil B: operacional/pontual (05,06,07,08,09,10,11,12,14) — ENXUTO (4 a 7 campos) ----
+// PROIBIDO: Equipe/Horas, Condições de faturamento, Link Salesforce, Link Risk, Overrun.
+function emailHtmlPerfilB(servico, ctx, actors, anexos) {
+  const r = remetente(ctx, actors);
+  const bp = formatBP(ctx.bpCliente, ctx.cliente);
+  const projPep = ctx.pep || ctx.projeto || '—';
+  const camposPorServico = {
+    '5': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Tipo de Alteração': 'Cadastral (conforme aprovação)', 'Centro de Custo': ctx.centroCusto, 'Justificativa': 'Conforme alinhamento entre as áreas.' },
+    '6': { 'Cliente': bp, 'Projeto / PEP': projPep, 'CNPJ do Tomador': ctx.cnpj, 'Empresa/Filial Emissora': [ctx.empresaEmissora, ctx.escritorioEmissor].filter(Boolean).join(' - '), 'Código de Serviço (LC 116)': ctx.codigoServico, 'Valor Bruto da NF': brl(ctx.valorBrutoNf), 'Data de Vencimento': ctx.dataVencimentoNF },
+    '7': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Período das Despesas': `${ctx.dataInicio || '-'} a ${ctx.dataFim || '-'}`, 'Valor Total do Reembolso': brl(ctx.valorBrutoNf), 'Histórico': 'Reembolso de despesas conforme relatório anexo.' },
+    '8': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Tipo de Baixa': 'Horas não faturáveis', 'Valor do Write Off': brl(ctx.valorBrutoNf), 'Centro de Custo': ctx.centroCusto, 'Justificativa': 'Absorção autorizada pelo Sócio antes do encerramento.' },
+    '9': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Número da NF-e': ctx.numeroNf, 'Valor da Nota': brl(ctx.valorBrutoNf), 'Motivo do Cancelamento': 'Erro nos dados do tomador', 'Haverá refaturamento?': 'Sim' },
+    '10': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Número da NF-e': ctx.numeroNf, 'Campo a Corrigir': 'Histórico / Centro de Custo', 'De → Para': 'Ajuste de texto descritivo (sem alterar valor/CNPJ/imposto)' },
+    '11': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Saldo WIP': 'R$ 0,00 (zerado)', 'Data de Conclusão Técnica': ctx.dataFim || ctx.dataHora, 'Motivo do Encerramento': 'Trabalho concluído e entregue ao cliente.' },
+    '12': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Status Atual': 'Encerrado', 'Motivo da Reabertura': 'Faturamento de parcela residual', 'Nova Data Limite de Vigência': ctx.dataFim || '-' },
+    '14': { 'Cliente': bp, 'CNPJ': ctx.cnpj, 'Finalidade': 'Homologação / Cadastro de Fornecedor', 'Prazo Limite': ctx.dataFim || '-' }
+  };
+  const campos = camposPorServico[String(servico.id)] || { 'Cliente': bp, 'Projeto / PEP': projPep };
+  const secoes = [secaoHtml('Dados da Solicitação (' + servico.nome + ')', campos), secaoResponsaveis(ctx)];
+  return envelopeHtml({ aberturaTexto: aberturaServico(servico.id, ctx), secoes, anexos, r });
+}
+
+// HTML -> texto puro (fallback do corpo text/plain do e-mail).
+function htmlToText(html) {
+  return String(html || '')
+    .replace(/<\s*br\s*\/?>/gi, '\n').replace(/<\/(p|div|tr|h[1-6]|li)>/gi, '\n')
+    .replace(/<td[^>]*>/gi, ' ').replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
