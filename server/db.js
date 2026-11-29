@@ -156,7 +156,8 @@ function seedSequences() {
   // NFS-e comeca em 0000142; primeira emissao gera 0000143.
   up.run('nfse', 142);
   // Sequenciais de projeto (parte numerica apos PC.008.)
-  up.run('projeto', 4124);
+  // Começa acima dos códigos do seed (0004125, 0005320, 0008910) para não colidir.
+  up.run('projeto', 9000);
 }
 
 export function nextSequence(name) {

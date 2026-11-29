@@ -166,7 +166,7 @@ export async function docPropostaComercial(ctx) {
   grid2(d, [
     ['CONTRATADA', 'Serviços Profissionais Ltda'],
     ['CONTRATANTE', ctx.cliente],
-    ['CNPJ (Contratada)', '12.345.678/0001-99'],
+    ['CNPJ (Contratada)', '12.345.678/0001-90'],
     ['CNPJ (Contratante)', ctx.cnpj || '12.345.678/0001-90'],
     ['Escritório Contratado', ctx.escritorio || 'São Paulo'],
     ['Grupo Econômico', ctx.grupoEconomico || '-'],

@@ -1,20 +1,21 @@
-// Gerador do PDF oficial da NFS-e no modelo visual da Prefeitura Municipal de Jacareí - SP.
-// Número gerado sequencialmente (ex. 0000143 - Série E). Sem digitação manual.
+// Gerador do PDF da NFS-e. Prestador e Prefeitura são DINÂMICOS (empresa + filial do Projeto/PEP).
+// Sem dados fixos "Studio Criativo" / "Jacareí". Layout limpo, 1 página A4, sem linhas atravessando texto.
 import PDFDocument from 'pdfkit';
-
-const EMITENTE = {
-  nome: 'Studio Criativo & Soluções Digitais LTDA',
-  cnpj: '12.345.678/0001-99',
-  im: '987654-3',
-  cidade: 'Jacareí - SP'
-};
 
 function brl(v) {
   return (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-// dados: { numero, serie, dataHora, competencia, verificacao, tomador:{nome,cnpj,endereco,municipio},
-//          itens:[{qtd,descricao,unitario,subtotal}], referencia, vencimento, valorServicos,
+// Fallback APENAS se nenhum prestador for informado (não deveria ocorrer no fluxo normal).
+const PRESTADOR_FALLBACK = {
+  nome: '0008 - PricewaterhouseCoopers Serviços Profissionais Ltda.',
+  cnpj: '12.345.678/0001-90', im: '1.234.567-8',
+  endereco: 'Av. Brigadeiro Faria Lima, 3732', municipio: 'São Paulo - SP'
+};
+
+// dados: { numero, serie, dataHora, competencia, verificacao, prestador:{nome,cnpj,im,endereco,municipio},
+//          tomador:{nome,cnpj,endereco,municipio}, itens:[{qtd,descricao,unitario,subtotal}],
+//          referencia, vencimento, valorServicos, projeto, pep, protocolo,
 //          cancelada:{protocolo, dataHora, aprovador} | null }
 export function gerarNfsePdf(dados) {
   return new Promise((resolve, reject) => {
@@ -26,6 +27,9 @@ export function gerarNfsePdf(dados) {
 
     const W = doc.page.width - 72;
     const left = 36;
+    const prest = dados.prestador || PRESTADOR_FALLBACK;
+    // Município da Prefeitura = município da filial emissora (em caixa alta).
+    const municipioPrefeitura = String(prest.municipio || 'São Paulo - SP').toUpperCase();
 
     // Impostos
     const base = Number(dados.valorServicos) || 0;
@@ -38,10 +42,10 @@ export function gerarNfsePdf(dados) {
     doc.moveTo(left + 90, 36).lineTo(left + 90, 106).stroke();
     doc.moveTo(left + W - 150, 36).lineTo(left + W - 150, 106).stroke();
 
-    doc.font('Helvetica-Bold').fontSize(18).text('NFS-e', left, 58, { width: 90, align: 'center' });
+    doc.font('Helvetica-Bold').fontSize(18).fillColor('#000').text('NFS-e', left, 58, { width: 90, align: 'center' });
 
     doc.font('Helvetica-Bold').fontSize(9)
-      .text('PREFEITURA MUNICIPAL DE JACAREÍ - SP', left + 96, 46, { width: W - 150 - 96 });
+      .text('PREFEITURA MUNICIPAL DE ' + municipioPrefeitura, left + 96, 46, { width: W - 150 - 96 });
     doc.font('Helvetica').fontSize(8)
       .text('Secretaria Municipal de Finanças', left + 96, 60, { width: W - 150 - 96 })
       .text('Nota Fiscal de Serviços Eletrônica', left + 96, 72, { width: W - 150 - 96 });
@@ -54,97 +58,124 @@ export function gerarNfsePdf(dados) {
     doc.font('Helvetica-Bold').fontSize(7).text('COMPETÊNCIA / VERIFICAÇÃO', qx, 90, { width: 142 });
     doc.font('Helvetica').fontSize(7).text(`${dados.competencia} / ${dados.verificacao}`, qx, 99, { width: 142 });
 
-    let y = 116;
+    let y = 112;
+    const LH = 13; // altura de linha consistente
+
+    // Barra de título de seção.
     const section = (titulo) => {
-      doc.rect(left, y, W, 14).fillAndStroke('#333333', '#333333');
-      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8).text(titulo, left + 4, y + 3);
+      doc.rect(left, y, W, 14).fill('#333333');
+      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8).text(titulo, left + 5, y + 4, { lineBreak: false });
       doc.fillColor('#000000');
       y += 14;
     };
-    const line = (label, value, opts = {}) => {
-      doc.font('Helvetica-Bold').fontSize(8).text(label, left + 4, y + 3, { continued: false });
-      doc.font('Helvetica').fontSize(8).text(value || '-', left + 150, y + 3, { width: W - 160 });
-      y += opts.h || 14;
+    // Bloco de pares rótulo/valor com moldura que acompanha EXATAMENTE o nº de linhas
+    // (evita a borda cortar o texto). Rótulo e valor na mesma linha, sem sublinhado.
+    const bloco = (pares) => {
+      const n = pares.length;
+      const h = n * LH + 6;
+      doc.rect(left, y, W, h).stroke('#CBD5E1');
+      let ly = y + 5;
+      pares.forEach(([k, v]) => {
+        doc.font('Helvetica-Bold').fontSize(8).fillColor('#000').text(k, left + 6, ly, { width: 150, lineBreak: false });
+        doc.font('Helvetica').fontSize(8).fillColor('#111').text(v == null || v === '' ? '-' : String(v), left + 158, ly, { width: W - 168, lineBreak: false });
+        ly += LH;
+      });
+      doc.fillColor('#000');
+      y += h;
     };
 
-    // ===== 1. Prestador (dinâmico: empresa + filial de origem do Projeto/PEP) =====
-    const prest = dados.prestador || {
-      nome: EMITENTE.nome, cnpj: EMITENTE.cnpj, im: EMITENTE.im,
-      endereco: '-', municipio: EMITENTE.cidade
-    };
+    // ===== 1. Prestador (dinâmico) =====
     section('1. PRESTADOR DE SERVIÇOS (EMITENTE)');
-    doc.rect(left, y, W, 62).stroke();
-    line('Razão Social:', prest.nome);
-    line('CNPJ:', prest.cnpj);
-    line('Inscrição Municipal:', prest.im);
-    line('Endereço:', prest.endereco);
-    line('Município:', prest.municipio);
+    bloco([
+      ['Razão Social', prest.nome],
+      ['CNPJ', prest.cnpj],
+      ['Inscrição Municipal', prest.im],
+      ['Endereço', prest.endereco],
+      ['Município / UF', prest.municipio]
+    ]);
 
     // ===== 2. Tomador =====
     section('2. TOMADOR DE SERVIÇOS (CLIENTE)');
-    doc.rect(left, y, W, 48).stroke();
-    line('Nome/Razão Social:', dados.tomador?.nome);
-    line('CNPJ/CPF:', dados.tomador?.cnpj);
-    line('Endereço:', dados.tomador?.endereco);
-    line('Município:', dados.tomador?.municipio);
+    bloco([
+      ['Nome / Razão Social', dados.tomador?.nome],
+      ['CNPJ / CPF', dados.tomador?.cnpj],
+      ['Endereço', dados.tomador?.endereco],
+      ['Município / UF', dados.tomador?.municipio]
+    ]);
 
     // ===== 3. Discriminação =====
     section('3. DISCRIMINAÇÃO DOS SERVIÇOS');
-    doc.font('Helvetica').fontSize(7).text('Código LC 116/2003: 17.01 - Assessoria e consultoria.', left + 4, y + 2);
-    y += 12;
-    // tabela
-    const cols = [left + 4, left + 60, left + W - 200, left + W - 100];
+    const codServico = dados.codigoServico || 'Código LC 116/2003: 17.01 - Assessoria e consultoria.';
+    const discLines = [
+      `${codServico}`,
+      `Projeto: ${dados.projeto || '-'}  |  Elemento PEP: ${dados.pep || '-'}  |  Chamado PMO: #${dados.protocolo || '-'}`,
+      `Referência contratual: ${dados.referencia || '-'}  |  Vencimento: ${dados.vencimento || '-'}`
+    ];
+    const discItens = dados.itens || [];
+    const hDisc = 6 + discLines.length * 11 + 13 + discItens.length * 12 + 4;
+    doc.rect(left, y, W, hDisc).stroke('#CBD5E1');
+    let dy = y + 5;
+    doc.font('Helvetica').fontSize(7).fillColor('#111');
+    discLines.forEach(t => { doc.text(t, left + 6, dy, { width: W - 12, lineBreak: false }); dy += 11; });
+    // mini-tabela de itens
+    const cols = [left + 6, left + 44, left + W - 170, left + W - 90];
     doc.font('Helvetica-Bold').fontSize(7)
-      .text('Qtd.', cols[0], y).text('Item', cols[1], y).text('Unitário', cols[2], y).text('Subtotal', cols[3], y);
-    y += 11;
-    doc.moveTo(left, y).lineTo(left + W, y).stroke();
-    for (const it of dados.itens || []) {
-      doc.font('Helvetica').fontSize(7)
-        .text(String(it.qtd), cols[0], y + 2)
-        .text(it.descricao, cols[1], y + 2, { width: cols[2] - cols[1] - 6 })
-        .text('R$ ' + brl(it.unitario), cols[2], y + 2)
-        .text('R$ ' + brl(it.subtotal), cols[3], y + 2);
-      y += 14;
-    }
-    doc.font('Helvetica').fontSize(7).text(`Referência contratual: ${dados.referencia || '-'}`, left + 4, y + 2);
-    y += 11;
-    doc.text(`Vencimento: ${dados.vencimento || '-'}`, left + 4, y + 2);
-    y += 16;
+      .text('Qtd.', cols[0], dy, { lineBreak: false }).text('Descrição', cols[1], dy, { lineBreak: false })
+      .text('Unitário', cols[2], dy, { lineBreak: false }).text('Subtotal', cols[3], dy, { lineBreak: false });
+    dy += 12;
+    discItens.forEach(it => {
+      doc.font('Helvetica').fontSize(7).fillColor('#111')
+        .text(String(it.qtd), cols[0], dy, { lineBreak: false })
+        .text(String(it.descricao), cols[1], dy, { width: cols[2] - cols[1] - 6, lineBreak: false })
+        .text('R$ ' + brl(it.unitario), cols[2], dy, { lineBreak: false })
+        .text('R$ ' + brl(it.subtotal), cols[3], dy, { lineBreak: false });
+      dy += 12;
+    });
+    doc.fillColor('#000');
+    y += hDisc;
 
     // ===== 4. Valores e tributos =====
     section('4. VALORES E DEMONSTRATIVO DE TRIBUTOS');
-    const half = W / 2;
     const trib = [
-      ['PIS', pis], ['COFINS', cofins], ['INSS', inss], ['IRRF', irrf], ['CSLL', csll],
-      ['Valor dos Serviços', base], ['Base de Cálculo', base], ['Alíquota ISS', '2,00%'],
-      ['Valor do ISS', iss], ['Valor Líquido', liquido]
+      ['PIS', 'R$ ' + brl(pis)], ['COFINS', 'R$ ' + brl(cofins)],
+      ['INSS', 'R$ ' + brl(inss)], ['IRRF', 'R$ ' + brl(irrf)],
+      ['CSLL', 'R$ ' + brl(csll)], ['Valor dos Serviços', 'R$ ' + brl(base)],
+      ['Base de Cálculo', 'R$ ' + brl(base)], ['Alíquota ISS', '2,00%'],
+      ['Valor do ISS', 'R$ ' + brl(iss)], ['Valor Líquido', 'R$ ' + brl(liquido)]
     ];
-    const startY = y;
+    const rows = Math.ceil(trib.length / 2);
+    const hTrib = rows * LH + 6;
+    const half = W / 2;
+    doc.rect(left, y, W, hTrib).stroke('#CBD5E1');
+    doc.moveTo(left + half, y).lineTo(left + half, y + hTrib).stroke('#CBD5E1');
     trib.forEach((t, i) => {
-      const colX = left + (i % 2 === 0 ? 4 : half + 4);
-      const rowY = startY + Math.floor(i / 2) * 13;
-      doc.font('Helvetica-Bold').fontSize(7).text(t[0] + ':', colX, rowY, { continued: true, width: 120 })
-        .font('Helvetica').text(' ' + (typeof t[1] === 'number' ? 'R$ ' + brl(t[1]) : t[1]));
+      const colX = left + (i % 2 === 0 ? 6 : half + 6);
+      const rowY = y + 5 + Math.floor(i / 2) * LH;
+      doc.font('Helvetica-Bold').fontSize(7).fillColor('#000').text(t[0], colX, rowY, { width: 120, lineBreak: false });
+      doc.font('Helvetica').fontSize(7).fillColor('#111').text(t[1], colX + 110, rowY, { width: half - 120, lineBreak: false });
     });
-    y = startY + Math.ceil(trib.length / 2) * 13 + 4;
+    doc.fillColor('#000');
+    y += hTrib;
 
     // ===== 5. Outras informações =====
     section('5. OUTRAS INFORMAÇÕES E AUTENTICIDADE');
-    doc.rect(left, y, W, 40).stroke();
-    doc.font('Helvetica').fontSize(7)
-      .text(`Observações Fiscais: ${dados.observacoes || 'Documento emitido eletronicamente.'}`, left + 4, y + 4, { width: W - 8 })
-      .text(`Chave de Acesso Nacional: ${dados.chaveAcesso || gerarChave(dados)}`, left + 4, y + 22, { width: W - 8 });
-    y += 44;
+    const hOut = 40;
+    doc.rect(left, y, W, hOut).stroke('#CBD5E1');
+    doc.font('Helvetica').fontSize(7).fillColor('#111')
+      .text(`Observações Fiscais: ${dados.observacoes || 'Documento emitido eletronicamente. Local da prestação: ' + (prest.municipio || '-') + '.'}`, left + 6, y + 5, { width: W - 12 })
+      .text(`Chave de Acesso Nacional: ${dados.chaveAcesso || gerarChave(dados)}`, left + 6, y + 24, { width: W - 12, lineBreak: false });
+    doc.fillColor('#000');
+    y += hOut;
 
     // ===== Carimbo de cancelamento (sobreposto) =====
     if (dados.cancelada) {
       doc.save();
       doc.rotate(-28, { origin: [doc.page.width / 2, 400] });
-      doc.font('Helvetica-Bold').fontSize(30).fillColor('#D00000').opacity(0.55)
+      doc.font('Helvetica-Bold').fontSize(28).fillColor('#D00000').opacity(0.5)
         .text('NOTA FISCAL CANCELADA', 60, 380, { width: 480, align: 'center' });
       doc.fontSize(10)
         .text(`Protocolo #${dados.cancelada.protocolo} - ${dados.cancelada.dataHora} - Aprovado por ${dados.cancelada.aprovador}`,
-          60, 420, { width: 480, align: 'center' });
+          60, 416, { width: 480, align: 'center' });
       doc.restore();
       doc.opacity(1).fillColor('#000000');
     }

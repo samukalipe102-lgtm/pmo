@@ -85,11 +85,12 @@ const ARTIGOS = [
   },
   {
     slug: 'nfse-jacarei',
-    titulo: 'NFS-e de Jacareí: emissão automática e cancelamento',
-    palavras_chave: 'nfse jacarei nota fiscal emissão cancelamento carimbo série e iss',
+    titulo: 'NFS-e: emissão automática e cancelamento',
+    palavras_chave: 'nfse nota fiscal emissão cancelamento carimbo série e iss prefeitura filial',
     ordem: 3,
     conteudo: `
-<h2>NFS-e (Prefeitura de Jacareí - SP)</h2>
+<h2>NFS-e (Prefeitura do município da filial emissora)</h2>
+<p>O <b>Prestador</b> e a <b>Prefeitura</b> no cabeçalho são preenchidos dinamicamente com a <b>empresa e a filial onde o Projeto/PEP foi aberto</b> (ex.: se o projeto foi aberto em Curitiba, a nota sai pela Prefeitura de Curitiba - PR).</p>
 <p>Nos serviços <b>06 (Emissão de NF)</b> e <b>07 (ND)</b>, ao clicar em <b>Confirmar Conclusão</b> o sistema gera o número sequencial (ex.: <code>0000143 - Série E</code>) e monta o PDF oficial — <b>sem digitação manual</b>.</p>
 <p>No serviço <b>09 (Cancelamento)</b>, o sistema sobrepõe o carimbo diagonal vermelho <b>NOTA FISCAL CANCELADA</b> com protocolo, data/hora e aprovador.</p>
 <p><b>Alerta de ISS:</b> se a data de emissão for de mês anterior ao atual, o cancelamento exige processo administrativo para restituição de ISS.</p>

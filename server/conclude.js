@@ -1,6 +1,6 @@
 // Lógica de CONCLUSÃO oficial dos chamados:
 // - Serviços 02/03/04: gera códigos de Projeto/PEP e persiste na base (alimenta tamborzinhos).
-// - Serviços 06/07: gera NFS-e sequencial (modelo Jacareí) sem digitação manual.
+// - Serviços 06/07: gera NFS-e sequencial (prestador/prefeitura da filial de abertura) sem digitação manual.
 // - Serviço 09: carimba a NFS-e como CANCELADA.
 // Retorna o resultado + anexos gerados (NÃO envia e-mail: o operador envia manualmente depois).
 import { getDb, nextSequence } from './db.js';
@@ -16,8 +16,11 @@ function origemProjetoPep(codigo) {
   if (!codigo) return null;
   const db = getDb();
   const base = String(codigo).split('-B.')[0];
-  const row = db.prepare("SELECT escritorio, los, cliente, socio, gerente FROM projetos_peps WHERE codigo = ? OR codigo = ? OR codigo LIKE ? ORDER BY tipo='projeto' DESC LIMIT 1")
-    .get(codigo, base, base + '-B.%');
+  // Prioriza o match EXATO do código informado; só então cai para o projeto base.
+  const exato = db.prepare("SELECT escritorio, empresa, los, cliente, socio, gerente FROM projetos_peps WHERE codigo = ?").get(codigo);
+  if (exato) return exato;
+  const row = db.prepare("SELECT escritorio, empresa, los, cliente, socio, gerente FROM projetos_peps WHERE codigo = ? OR codigo LIKE ? ORDER BY (tipo='projeto') DESC LIMIT 1")
+    .get(base, base + '-B.%');
   return row || null;
 }
 
@@ -142,7 +145,9 @@ export async function concluirChamado(protocolo) {
       tomador: { nome: f.cliente, cnpj: f.cnpj || f.numeroCliente || '—', endereco: f.enderecoCliente || 'Conforme cadastro', municipio: f.municipioCliente || prestador.municipio },
       itens: [{ qtd: 1, descricao: f.historico || (ch.servico_id === 7 ? 'Reembolso de despesas' : 'Serviços prestados'), unitario: valor, subtotal: valor }],
       referencia: f.numeroProjeto || f.numeroPep || '-', vencimento: f.vencimento || f.dataVencimento || '-',
-      valorServicos: valor, cancelada: null
+      valorServicos: valor, cancelada: null,
+      projeto: f.numeroProjeto || (f.numeroPep ? String(f.numeroPep).split('-B.')[0] : '-'), pep: f.numeroPep || f.codigoPep || '-', protocolo,
+      codigoServico: f.codigoServicos ? ('Código LC 116/2003: ' + f.codigoServicos) : undefined
     });
     anexos.push({ filename: `NFSe_${num}_SerieE.pdf`, mime: 'application/pdf', content: pdf });
   }
@@ -161,6 +166,7 @@ export async function concluirChamado(protocolo) {
       tomador: { nome: f.cliente, cnpj: f.cnpj || '—', endereco: f.enderecoCliente || 'Conforme cadastro', municipio: f.municipioCliente || prestador.municipio },
       itens: [{ qtd: 1, descricao: 'Serviços prestados', unitario: valor, subtotal: valor }],
       referencia: f.numeroProjeto || '-', vencimento: '-', valorServicos: valor,
+      projeto: f.numeroProjeto || (f.codigoPep ? String(f.codigoPep).split('-B.')[0] : '-'), pep: f.codigoPep || '-', protocolo,
       cancelada: { protocolo, dataHora: nowBR(), aprovador: f.nomeAprovador || f.aprovador || 'Aprovador' }
     });
     resultado.canceladaNf = f.numeroNf;

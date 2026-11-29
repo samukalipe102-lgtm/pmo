@@ -4,6 +4,7 @@ import { getService } from './catalog.js';
 import { gerarCorpoDemanda, randomActors } from './ai.js';
 import * as docs from './pdf/docs.js';
 import { gerarNfsePdf } from './pdf/nfse.js';
+import { prestadorPara } from './empresas.js';
 import { getDb, nextSequence } from './db.js';
 import { garantirCliente } from './seed.js';
 import {
@@ -262,7 +263,7 @@ async function anexosPorServico(id, ctx) {
       ];
     case 9:
       return [
-        A('NFSe_Original_Jacarei_Emitida.pdf', await nfseOriginal(ctx)),
+        A('NFSe_Original_Emitida.pdf', await nfseOriginal(ctx)),
         A('Aprovacao_Formal_Cancelamento_Socio_TaxController.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Cancelamento', aprovador: ctx.socio, cargo: 'Tax Controller' }))
       ];
     case 10:
@@ -298,12 +299,16 @@ async function anexosPorServico(id, ctx) {
 }
 
 async function nfseOriginal(ctx) {
+  // Prestador dinâmico: empresa/filial reais do projeto da demanda (nunca Jacareí fixo).
+  const prestador = prestadorPara(ctx.empresaEmissora || '0008', ctx.escritorioEmissor || ctx.escritorio || 'São Paulo');
   return gerarNfsePdf({
     numero: ctx.numeroNf, serie: 'E',
     dataHora: '10/11/2026 14:32', competencia: '11/2026', verificacao: 'OK',
-    tomador: { nome: ctx.cliente, cnpj: ctx.cnpj, endereco: 'Av. Brigadeiro Faria Lima, 3732', municipio: 'São Paulo - SP' },
+    prestador,
+    tomador: { nome: ctx.cliente, cnpj: ctx.cnpj, endereco: 'Conforme cadastro', municipio: prestador.municipio },
     itens: [{ qtd: 1, descricao: 'Serviços de consultoria tributária', unitario: ctx.valorBrutoNf, subtotal: ctx.valorBrutoNf }],
     referencia: ctx.referencia, vencimento: '10/12/2026', valorServicos: ctx.valorBrutoNf,
+    projeto: ctx.projeto, pep: ctx.pep, protocolo: '(pré-chamado)',
     cancelada: null
   });
 }

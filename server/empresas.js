@@ -3,8 +3,9 @@
 // o Projeto/PEP foi aberto. Cada filial tem endereço, município/UF, CNPJ e IM próprios.
 
 export const EMPRESAS = {
-  '0008': { codigo: '0008', nome: 'PricewaterhouseCoopers Serviços Profissionais Ltda', cnpjBase: '12.345.678' },
-  '0001': { codigo: '0001', nome: 'PricewaterhouseCoopers Auditores Independentes Ltda', cnpjBase: '61.562.112' }
+  '0008': { codigo: '0008', nome: 'PricewaterhouseCoopers Serviços Profissionais Ltda.', cnpjBase: '12.345.678' },
+  '0001': { codigo: '0001', nome: 'PricewaterhouseCoopers Auditores Independentes Ltda.', cnpjBase: '61.562.112' },
+  '0012': { codigo: '0012', nome: 'PricewaterhouseCoopers Consultoria Empresarial Ltda.', cnpjBase: '33.308.777' }
 };
 
 // Escritórios/filiais com dados fiscais reais do PRESTADOR por cidade.
