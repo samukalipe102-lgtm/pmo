@@ -107,8 +107,6 @@
 
   window.App = { navigate, openTab, closeTab, activate, openChamadoTab, render: renderFor };
 
-  document.addEventListener('DOMContentLoaded', init);
-  if (document.readyState !== 'loading') init();
   let started = false;
   function init() {
     if (started) return;
@@ -119,5 +117,10 @@
     active = 'portal';
     renderTabbar();
     mount(tabs.get('portal').render);
+    // Notificações estilo Teams (toast + badge + som + polling de mensagens proativas).
+    try { if (window.Notificacoes) Notificacoes.iniciar(); } catch (_) {}
   }
+
+  document.addEventListener('DOMContentLoaded', init);
+  if (document.readyState !== 'loading') init();
 })();

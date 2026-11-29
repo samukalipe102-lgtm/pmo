@@ -23,10 +23,21 @@ export function getDb() {
 
 // Migrações idempotentes para bancos já existentes (adiciona colunas novas sem perder dados).
 function migrate() {
-  const cols = db.prepare("PRAGMA table_info(projetos_peps)").all().map(c => c.name);
-  if (!cols.includes('empresa')) {
-    db.exec("ALTER TABLE projetos_peps ADD COLUMN empresa TEXT");
-  }
+  const addCols = (tabela, defs) => {
+    const cols = db.prepare(`PRAGMA table_info(${tabela})`).all().map(c => c.name);
+    for (const [name, type] of defs) if (!cols.includes(name)) db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${name} ${type}`);
+  };
+  // projetos_peps: identidade financeira/fiscal completa (fonte única reutilizada em TODOS os processos).
+  addCols('projetos_peps', [
+    ['empresa', 'TEXT'], ['cnpj', 'TEXT'], ['bp', 'TEXT'], ['grupo_economico', 'TEXT'],
+    ['opportunity_id', 'TEXT'], ['opp_line_item', 'TEXT'], ['valor_bruto', 'REAL'], ['sub_los', 'TEXT'],
+    ['contato_nome', 'TEXT'], ['contato_email', 'TEXT'], ['contato_telefone', 'TEXT'], ['financeiro_email', 'TEXT'],
+    ['encerrado_em', 'TEXT'], ['reaberto_em', 'TEXT']
+  ]);
+  // demandas_recebidas: guarda o OPP Line Item e o vínculo numérico ao Projeto/PEP real.
+  addCols('demandas_recebidas', [['opp_line_item', 'TEXT'], ['projeto_pep_id', 'INTEGER']]);
+  // chat_mensagens: flag de leitura (para badge de não lidas).
+  addCols('chat_mensagens', [['lida', 'INTEGER DEFAULT 1']]);
 }
 
 function createSchema() {
@@ -180,7 +191,19 @@ function createSchema() {
       papel     TEXT,                   -- Gerente | Sócio
       de        TEXT NOT NULL,          -- 'operador' | 'parceiro'
       texto     TEXT NOT NULL,
+      lida      INTEGER DEFAULT 1,      -- 0 = não lida (mensagem proativa do parceiro)
       ts        TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS notificacoes (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      parceiro    TEXT NOT NULL,
+      papel       TEXT,
+      texto       TEXT NOT NULL,        -- prévia/corpo da mensagem proativa
+      tipo        TEXT,                 -- 'duvida' | 'processo'
+      formalizado TEXT,                 -- JSON do e-mail formal disparado (ou null)
+      lida        INTEGER DEFAULT 0,
+      ts          TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS socios (

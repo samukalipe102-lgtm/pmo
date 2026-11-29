@@ -18,6 +18,31 @@ function opp18() {
   for (let i = 0; i < 15; i++) s += chars[Math.floor(Math.random() * chars.length)];
   return s.slice(0, 18);
 }
+function oppLineItem() { return String(100000 + Math.floor(Math.random() * 899999)); }
+
+// ---- Geração de CLIENTE NOVO ÚNICO (nunca reutiliza os 25 do catálogo nem os já cadastrados) ----
+const PREFIXOS_NOVOS = ['Nova', 'Inova', 'Prime', 'Vértex', 'Atlas', 'Zênite', 'Aurora', 'Pioneira', 'Horizon', 'Delta', 'Nexo', 'Vector', 'Quantum', 'Lumina', 'Terra', 'Órion', 'Sigma', 'Pangea', 'Boreal', 'Meridian'];
+const NUCLEOS_NOVOS = ['Energia', 'Logística', 'Agro', 'Farma', 'Mineração', 'Telecom', 'Tecnologia', 'Siderurgia', 'Alimentos', 'Infraestrutura', 'Petroquímica', 'Varejo', 'Saúde', 'Papel e Celulose', 'Automotiva', 'Construções', 'Marítima', 'Têxtil', 'Bioenergia', 'Componentes'];
+const SUFIXOS_NOVOS = ['S.A.', 'Ltda.', 'Participações S.A.', 'do Brasil S.A.', 'Holding S.A.', 'Indústria S.A.'];
+function cnpjNovo() {
+  const n = () => Math.floor(Math.random() * 10);
+  return `${n()}${n()}.${n()}${n()}${n()}.${n()}${n()}${n()}/0001-${n()}${n()}`;
+}
+function bpNovo() { return 'BP-' + (100000 + Math.floor(Math.random() * 899999)); }
+// Cria um cliente genuinamente novo que NÃO existe na tabela clientes nem no catálogo fixo.
+function gerarClienteNovo() {
+  const db = getDb();
+  const existentes = new Set(db.prepare('SELECT nome FROM clientes').all().map(r => r.nome));
+  CLIENTES.forEach(c => existentes.add(c.nome));
+  let nome = null;
+  for (let tent = 0; tent < 200; tent++) {
+    const cand = `${pick(PREFIXOS_NOVOS)} ${pick(NUCLEOS_NOVOS)} ${pick(SUFIXOS_NOVOS)}`;
+    if (!existentes.has(cand)) { nome = cand; break; }
+  }
+  if (!nome) nome = `${pick(PREFIXOS_NOVOS)} ${pick(NUCLEOS_NOVOS)} ${Date.now().toString().slice(-4)} S.A.`;
+  const indIdx = Math.floor(Math.random() * INDUSTRIAS.length);
+  return { nome, cnpj: cnpjNovo(), grupo: 'Grupo ' + nome.split(' ')[0], ind: indIdx, bp: bpNovo() };
+}
 function moneyVal() { return 50000 + Math.floor(Math.random() * 400000); }
 function tel() { const n = () => Math.floor(Math.random() * 10); return `(11) 9${n()}${n()}${n()}${n()}-${n()}${n()}${n()}${n()}`; }
 function emailDe(nome, dominio) { return nome.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@' + dominio; }
@@ -54,17 +79,19 @@ function dbNomes(tabela) {
 function pickSocioDb() { const l = dbNomes('socios'); return l.length ? pickSemRepetir('socio', l) : pickSemRepetir('socio', SOCIOS); }
 function pickGerenteDb() { const l = dbNomes('gerentes'); return l.length ? pickSemRepetir('gerente', l) : pickSemRepetir('gerente', GERENTES); }
 
-// Serviços que operam sobre um Projeto/PEP JÁ EXISTENTE (fonte única = Projetos_PEPs_Ativos).
-// Para esses, TODOS os dados (cliente/BP/sócio/gerente/entity/filial) vêm do MESMO registro.
+// Serviços que operam sobre um Projeto/PEP JÁ EXISTENTE (fonte única = tabela projetos_peps).
+// Para esses, TODOS os dados (cliente/BP/CNPJ/OPP/valor/sócio/gerente/entity/filial) vêm do MESMO registro.
+// 11 = Encerramento (exige PEP Ativo); 12 = Reabertura (exige PEP Encerrado).
 const SERVICOS_SOBRE_EXISTENTE = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 
-// Pega um Projeto/PEP ativo da base priorizando PEP principal/apoio (que o operador abriu).
-function pickProjetoCompleto() {
+// Pega um Projeto/PEP da base com a SITUAÇÃO exigida, priorizando PEP (-B.) que o operador abriu.
+// situacao: 'Ativo' (padrão) ou 'Encerrado' (apenas reabertura/14-no-mapa = serviço 12 real).
+function pickProjetoCompleto(situacao = 'Ativo') {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' AND codigo LIKE '%-B.%' ORDER BY RANDOM() LIMIT 1").get()
-    || db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' ORDER BY RANDOM() LIMIT 1").get();
+  // Prioriza os PEPs reais abertos pelo OPERADOR (com protocolo != null) e mais recentes.
+  const q = (where) => db.prepare(`SELECT * FROM projetos_peps WHERE situacao=? AND ${where} ORDER BY (protocolo IS NOT NULL) DESC, id DESC LIMIT 1`);
+  const row = q("codigo LIKE '%-B.%'").get(situacao) || q("1=1").get(situacao);
   if (!row) return null;
-  // junta dados do cliente (CNPJ, grupo) pelo nome
   const cliRow = row.cliente ? db.prepare('SELECT * FROM clientes WHERE nome = ?').get(row.cliente) : null;
   return { pep: row, cliente: cliRow };
 }
@@ -85,26 +112,50 @@ export async function gerarDemanda(servicoId) {
   const a = randomActors();
 
   // ------- Fonte única da verdade para serviços sobre Projeto/PEP existente -------
+  // Encerramento (11) consome PEP Ativo; Reabertura (12) consome PEP Encerrado; demais, Ativo.
+  const situacaoExigida = servicoId === 12 ? 'Encerrado' : 'Ativo';
   let fonte = null; // { pep: row, cliente: row }
-  if (SERVICOS_SOBRE_EXISTENTE.has(servicoId)) fonte = pickProjetoCompleto();
+  if (SERVICOS_SOBRE_EXISTENTE.has(servicoId)) fonte = pickProjetoCompleto(situacaoExigida);
 
+  // ABERTURAS (01/02): sempre CLIENTE NOVO único; nunca herda projeto/PEP antigo.
+  const ehAbertura = servicoId === 1 || servicoId === 2;
   let cli, socio, gerente, ind, empresa, filial, existente, projetoBase, pepCompleto, bpCliente;
+  let oppIdFixo = null, oppLineFixo = null, valorBrutoFixo = null; // vínculo exato da OPP (pós-abertura)
+  let contatosFonte = null; // contatos reais da fonte (pós-abertura)
+
   if (fonte && fonte.pep) {
-    // TODOS os dados vêm do MESMO registro (sem misturar listas aleatórias).
+    // TODOS os dados vêm do MESMO registro persistido (vínculo 1-para-1, sem sortear nada).
     const p = fonte.pep;
     projetoBase = String(p.codigo).split('-B.')[0];
     pepCompleto = String(p.codigo).includes('-B.') ? p.codigo : `${projetoBase}-B.001`;
-    cli = { nome: p.cliente, cnpj: (fonte.cliente && fonte.cliente.cnpj) || '', grupo: (fonte.cliente && fonte.cliente.grupo_economico) || ('Grupo ' + String(p.cliente || '').split(' ')[0]), ind: 0 };
-    const cm = CLIENTES.find(c => c.nome === p.cliente); if (cm) { cli.ind = cm.ind; cli.cnpj = cli.cnpj || cm.cnpj; cli.grupo = cm.grupo; }
+    cli = { nome: p.cliente, cnpj: p.cnpj || (fonte.cliente && fonte.cliente.cnpj) || '', grupo: p.grupo_economico || (fonte.cliente && fonte.cliente.grupo_economico) || ('Grupo ' + String(p.cliente || '').split(' ')[0]), ind: 0 };
+    const cm = CLIENTES.find(c => c.nome === p.cliente); if (cm) { cli.ind = cm.ind; cli.cnpj = cli.cnpj || cm.cnpj; cli.grupo = cli.grupo || cm.grupo; }
     socio = p.socio || pickSocioDb();
     gerente = p.gerente || pickGerenteDb();
     ind = INDUSTRIAS[cli.ind] || INDUSTRIAS[0];
     empresa = { codigo: p.empresa || '0008', rotulo: rotuloEmpresa(p.empresa || '0008') }; // código REAL do banco (nunca do prefixo PC.0XX)
     filial = p.escritorio || 'São Paulo';
-    bpCliente = bpDe(p.cliente);
+    bpCliente = p.bp || bpDe(p.cliente);
+    // Vínculo EXATO da OPP e do valor (Honorário Bruto == Valor da OPP), nunca valores diferentes.
+    oppIdFixo = p.opportunity_id || null;
+    oppLineFixo = p.opp_line_item || null;
+    valorBrutoFixo = (p.valor_bruto != null) ? Number(p.valor_bruto) : null;
+    contatosFonte = { contatoNome: p.contato_nome, contatoEmail: p.contato_email, contatoTelefone: p.contato_telefone, financeiroEmail: p.financeiro_email, subLos: p.sub_los };
     existente = p; // mantém compat
+  } else if (ehAbertura) {
+    // CLIENTE NOVO ÚNICO (não existe na base nem no catálogo); projeto/PEP NÃO herdado.
+    cli = gerarClienteNovo();
+    socio = pickSocioDb();
+    gerente = pickGerenteDb();
+    ind = INDUSTRIAS[cli.ind] || INDUSTRIAS[0];
+    empresa = pick(EMPRESAS_SEED);
+    filial = pick(FILIAIS);
+    existente = null;
+    projetoBase = null;      // o número só nasce na CONCLUSÃO da abertura (sequencial único)
+    pepCompleto = null;
+    bpCliente = cli.bp || bpNovo();
   } else {
-    // Serviços que criam algo novo (01/02/13/14): catálogo variado, sem repetir.
+    // Fallback (ex.: pós-abertura sem registro na situação exigida): catálogo variado, sem repetir.
     cli = pickSemRepetir('cliente', CLIENTES);
     socio = pickSocioDb();
     gerente = pickGerenteDb();
@@ -129,19 +180,25 @@ export async function gerarDemanda(servicoId) {
     grupoEconomico: cli.grupo,
     industriaCod: ind.cod, industriaDesc: ind.desc,
     socio, gerente,
-    los: pick(LOS), subLos: pick(SUBLOS), businessUnit: pick(BUSINESS_UNITS),
+    los: (fonte && fonte.pep && fonte.pep.los) || pick(LOS),
+    subLos: (contatosFonte && contatosFonte.subLos) || pick(SUBLOS),
+    businessUnit: pick(BUSINESS_UNITS),
     empresaContratada: empresa.rotulo, escritorio: filial,
     municipioPagador: filial, interTerritory: Math.random() > 0.7 ? 'Sim' : 'Não',
     clienteNetworkMesmo: Math.random() > 0.5 ? 'Sim' : 'Não',
     bpNetwork: 'BP-' + (100000 + Math.floor(Math.random() * 899999)),
-    contatoNome: a.gerente, contatoEmail: emailDe(a.gerente, dominio),
-    apNome: 'Financeiro ' + cli.nome.split(' ')[0], apEmail: 'financeiro@' + dominio, apTelefone: tel(),
-    opportunityId: opp18(),
-    oppLineItem: String(100000 + Math.floor(Math.random() * 899999)),
-    valorProposta: moneyVal(),
+    contatoNome: (contatosFonte && contatosFonte.contatoNome) || a.gerente,
+    contatoEmail: (contatosFonte && contatosFonte.contatoEmail) || emailDe(a.gerente, dominio),
+    apNome: 'Financeiro ' + cli.nome.split(' ')[0],
+    apEmail: (contatosFonte && contatosFonte.financeiroEmail) || ('financeiro@' + dominio),
+    apTelefone: (contatosFonte && contatosFonte.contatoTelefone) || tel(),
+    // Vínculo EXATO da OPP: pós-abertura reaproveita o mesmo opportunity/line item/valor do registro real.
+    opportunityId: oppIdFixo || opp18(),
+    oppLineItem: oppLineFixo || oppLineItem(),
+    valorProposta: (valorBrutoFixo != null) ? valorBrutoFixo : moneyVal(),
     projeto: projetoBase, pep: pepCompleto,
     numeroNf: String(140 + Math.floor(Math.random() * 3)).padStart(7, '0'),
-    valorBrutoNf: moneyVal(),
+    valorBrutoNf: (valorBrutoFixo != null) ? valorBrutoFixo : moneyVal(),
     centroCusto: pick(CENTROS_CUSTO),
     perfil: 'PC', overrun: Math.random() > 0.5 ? 'Sim' : 'Não',
     despesasIncluidas: Math.random() > 0.5 ? 'Sim' : 'Não',

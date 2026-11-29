@@ -42,16 +42,32 @@ function salvarProjetoPep(codigo, tipo, f, protocolo, pai) {
   // Escritório de origem: usa o escritório do gerente (02) ou o escritório informado;
   // herda do projeto pai quando for PEP apoio/espelho e o campo vier vazio.
   let escritorio = f.escritorioGerente || f.escritorio || f.novoEscritorio || null;
-  let empresa = empresaDeCodigo(codigo);
-  if (!escritorio && pai) {
-    const orig = db.prepare('SELECT escritorio, empresa FROM projetos_peps WHERE codigo = ? OR codigo LIKE ? LIMIT 1').get(pai, pai + '-B.%');
-    if (orig) { escritorio = orig.escritorio; empresa = orig.empresa || empresa; }
+  let empresa = f.empresaEmissora || empresaDeCodigo(codigo);
+  let cnpj = f.cnpj || f.numeroCliente || null;
+  let bp = f.bp || f.bpCliente || f.numeroCliente || null;
+  let opp = f.opportunityId || null, oppLine = f.oppLineItem || null;
+  let valor = Number(f.valorBruto || f.valorProposta || f.honorarios || f.valorTransferido || 0) || null;
+  let contatoNome = f.contatoNome || null, contatoEmail = f.contatoEmail || null, contatoTel = f.contatoTelefone || f.apTelefone || null, finEmail = f.apEmail || f.financeiroEmail || null;
+  if (pai) {
+    // PEP apoio/espelho herda do pai os campos que não vieram no form (vínculo 1-para-1).
+    const orig = db.prepare('SELECT * FROM projetos_peps WHERE codigo = ? OR codigo LIKE ? ORDER BY (tipo=\'projeto\') DESC LIMIT 1').get(pai, pai + '-B.%');
+    if (orig) {
+      escritorio = escritorio || orig.escritorio; empresa = empresa || orig.empresa;
+      cnpj = cnpj || orig.cnpj; bp = bp || orig.bp; opp = opp || orig.opportunity_id; oppLine = oppLine || orig.opp_line_item;
+      valor = valor || (orig.valor_bruto != null ? Number(orig.valor_bruto) : null);
+      contatoNome = contatoNome || orig.contato_nome; contatoEmail = contatoEmail || orig.contato_email;
+      contatoTel = contatoTel || orig.contato_telefone; finEmail = finEmail || orig.financeiro_email;
+    }
   }
-  db.prepare(`INSERT INTO projetos_peps (codigo,tipo,projeto_pai,cliente,socio,gerente,centro_custo,escritorio,empresa,los,situacao,protocolo,criado_em)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+  db.prepare(`INSERT INTO projetos_peps
+    (codigo,tipo,projeto_pai,cliente,socio,gerente,centro_custo,escritorio,empresa,los,sub_los,situacao,protocolo,
+     cnpj,bp,grupo_economico,opportunity_id,opp_line_item,valor_bruto,contato_nome,contato_email,contato_telefone,financeiro_email,criado_em)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     codigo, tipo, pai || null, f.cliente || null, f.socio || f.socioPrincipal || null,
-    f.gerente || f.gerentePrincipal || null, f.centroCusto || null, escritorio,
-    empresa, f.los || null, 'Ativo', protocolo, nowBR());
+    f.gerente || f.gerentePrincipal || null, f.centroCusto || f.novoCentroCusto || null, escritorio,
+    empresa, f.los || null, f.subLos || null, 'Ativo', protocolo,
+    cnpj, bp, f.grupoEconomico || null, opp, oppLine, valor,
+    contatoNome, contatoEmail, contatoTel, finEmail, nowBR());
 }
 
 // A parte "0XX" do código PC.0XX.xxxxxxx é o código da empresa contratada.
@@ -61,9 +77,75 @@ function empresaDeCodigo(codigo) {
   return '0' + m[1]; // PC.008 -> 0008
 }
 
-function novoNumeroProjeto() {
-  const seq = nextSequence('projeto'); // ex 4125
-  return `PC.008.${String(seq).padStart(7, '0')}`;
+function novoNumeroProjeto(empresaCod) {
+  const seq = nextSequence('projeto'); // sequencial único (começa em 9000)
+  const pref = String(empresaCod || '0008').replace(/^0/, ''); // '0008' -> '008'
+  return `PC.${pref.padStart(3, '0')}.${String(seq).padStart(7, '0')}`;
+}
+
+// Mapeia o escritório/filial escolhido no form para o código de empresa contratada.
+function empresaDoEscritorio(escritorio) {
+  const e = String(escritorio || '').toLowerCase();
+  if (e.includes('curitiba')) return '0001';
+  if (e.includes('belo horizonte')) return '0012';
+  return '0008';
+}
+
+// Completa, EM MEMÓRIA, os dados da abertura (02) com a Pricing Tool e a demanda_recebida do
+// MESMO cliente, para que CNPJ/BP/OPP/OPP Line Item/Valor Bruto/Centro de Custo saiam preenchidos.
+function completarDadosAbertura(f) {
+  const db = getDb();
+  if (!f.cliente) return;
+  // 1) Pricing Tool mais recente do cliente (fonte da OPP/valor).
+  const prRows = db.prepare('SELECT data FROM pricing ORDER BY id DESC LIMIT 60').all();
+  for (const r of prRows) {
+    let d = {}; try { d = JSON.parse(r.data || '{}'); } catch (_) {}
+    if (d.clientePwcBrasil && String(d.clientePwcBrasil).trim() === String(f.cliente).trim()) {
+      f.opportunityId = f.opportunityId || d.opportunityId || null;
+      f.oppLineItem = f.oppLineItem || d.oppLineItem || null;
+      const v = Number(d.honorarioBruto || d.valorProposta || 0);
+      if (!f.valorBruto && v) f.valorBruto = v;
+      f.cnpj = f.cnpj || d.cnpj || null;
+      f.grupoEconomico = f.grupoEconomico || d.grupoEconomico || null;
+      break;
+    }
+  }
+  // 2) Demanda recebida do mesmo cliente (contatos/BP/CNPJ/OPP, se a Pricing não cobriu).
+  const dem = db.prepare('SELECT * FROM demandas_recebidas WHERE cliente_nome=? ORDER BY id DESC LIMIT 1').get(f.cliente);
+  if (dem) {
+    f.cnpj = f.cnpj || dem.cliente_cnpj || null;
+    f.bp = f.bp || dem.cliente_bp || null;
+    f.opportunityId = f.opportunityId || dem.opportunity_id || null;
+    f.oppLineItem = f.oppLineItem || dem.opp_line_item || null;
+    if (!f.valorBruto && dem.valor_bruto) f.valorBruto = Number(dem.valor_bruto);
+    f.contatoNome = f.contatoNome || dem.contato_nome || null;
+    f.contatoEmail = f.contatoEmail || dem.contato_email || null;
+    f.contatoTelefone = f.contatoTelefone || dem.contato_telefone || null;
+    f.apEmail = f.apEmail || dem.financeiro_email || null;
+    f.subLos = f.subLos || dem.sub_los || null;
+  }
+  // 3) Cliente cadastrado (CNPJ/grupo definitivo).
+  const cliRow = db.prepare('SELECT * FROM clientes WHERE nome=?').get(f.cliente);
+  if (cliRow) { f.cnpj = f.cnpj || cliRow.cnpj || null; f.grupoEconomico = f.grupoEconomico || cliRow.grupo_economico || null; }
+  // 4) Preenchimentos determinísticos finais (nunca deixa "-" quando dá para derivar).
+  if (!f.bp && f.cliente) { let h = 0; for (let i = 0; i < f.cliente.length; i++) { h = (h << 5) - h + f.cliente.charCodeAt(i); h |= 0; } f.bp = 'BP-' + (Math.abs(h) % 900000 + 100000); }
+  if (!f.centroCusto) { const CCs = ['CC2357', 'CC6861', 'CC4102', 'CC1090', 'CC2876', 'CC5543']; let h = 0; for (let i = 0; i < String(f.cliente).length; i++) h += f.cliente.charCodeAt(i); f.centroCusto = CCs[h % CCs.length]; }
+}
+
+// Resolve o Projeto/PEP ALVO (para 11/12) com a situação exigida: respeita o código informado,
+// senão pega o mais recente do operador (protocolo != null) naquela situação.
+function resolverPepAlvo(codigo, situacao) {
+  const db = getDb();
+  if (codigo) {
+    const exato = db.prepare('SELECT * FROM projetos_peps WHERE codigo=? AND situacao=?').get(String(codigo).trim(), situacao);
+    if (exato) return exato;
+    const base = String(codigo).split('-B.')[0];
+    const porBase = db.prepare("SELECT * FROM projetos_peps WHERE (codigo=? OR codigo LIKE ?) AND situacao=? ORDER BY (codigo LIKE '%-B.%') DESC LIMIT 1").get(base, base + '-B.%', situacao);
+    if (porBase) return porBase;
+  }
+  // Prioriza PEP do próprio operador (protocolo != null) e mais recente, na situação exigida.
+  return db.prepare("SELECT * FROM projetos_peps WHERE situacao=? AND codigo LIKE '%-B.%' ORDER BY (protocolo IS NOT NULL) DESC, id DESC LIMIT 1").get(situacao)
+    || db.prepare('SELECT * FROM projetos_peps WHERE situacao=? ORDER BY (protocolo IS NOT NULL) DESC, id DESC LIMIT 1').get(situacao);
 }
 function proximoPepApoio(projetoPrincipal) {
   const db = getDb();
@@ -91,14 +173,71 @@ export async function concluirChamado(protocolo) {
 
   // ---- Abertura de Projeto Cobrável (02) ----
   if (ch.servico_id === 2) {
-    const proj = novoNumeroProjeto();
+    // Completa 100% dos dados (CNPJ/BP/OPP/OPP Line Item/Valor Bruto/Centro de Custo) a partir da
+    // Pricing Tool e da demanda_recebida do MESMO cliente — para nada sair com "-".
+    completarDadosAbertura(f);
+    const empresaCod = empresaDoEscritorio(f.escritorioGerente || f.escritorio) || '0008';
+    const proj = novoNumeroProjeto(empresaCod);
     const pep = `${proj}-B.001`;
     resultado.numeroProjeto = proj;
     resultado.codigoPep = pep;
+    f.empresaEmissora = f.empresaEmissora || empresaCod;
     salvarProjetoPep(proj, 'projeto', f, protocolo, null);
     salvarProjetoPep(pep, 'pep_principal', f, protocolo, proj);
     anexos.push({ filename: `Confirmacao_Cadastro_PEP_${pep}.pdf`, mime: 'application/pdf',
-      content: await docs.docConfirmacaoPep({ ...f, protocolo, dataHora: resultado.dataHora, numeroProjeto: proj, codigoPep: pep, empresa: empresaDeCodigo(proj), escritorio: f.escritorioGerente || f.escritorio, valorProposta: f.valorBruto }) });
+      content: await docs.docConfirmacaoPep({
+        ...f, protocolo, dataHora: resultado.dataHora, numeroProjeto: proj, codigoPep: pep,
+        empresa: f.empresaEmissora || empresaDeCodigo(proj),
+        escritorio: f.escritorioGerente || f.escritorio,
+        centroCusto: f.centroCusto, cnpj: f.cnpj, bpCliente: f.bp,
+        opportunityId: f.opportunityId, oppLineItem: f.oppLineItem,
+        socio: f.socio, gerente: f.gerente, valorProposta: f.valorBruto
+      }) });
+  }
+
+  // ---- Encerramento de Projeto/PEP (11): Ativo -> Encerrado ----
+  if (ch.servico_id === 11) {
+    const codigo = f.elementoCustoPep || f.codigoPep || f.numeroPep;
+    const alvo = resolverPepAlvo(codigo, 'Ativo');
+    if (alvo) {
+      db.prepare("UPDATE projetos_peps SET situacao='Encerrado', encerrado_em=? WHERE id=?").run(nowBR(), alvo.id);
+      resultado.codigoPep = alvo.codigo;
+      resultado.numeroProjeto = String(alvo.codigo).split('-B.')[0];
+      resultado.situacao = 'Encerrado';
+      anexos.push({ filename: `Espelho_Status_Encerrado_SAP.pdf`, mime: 'application/pdf',
+        content: await docs.docGenerico({ ...f, protocolo }, { titulo: 'Espelho de Status — PROJETO/PEP ENCERRADO (SAP)', subtitulo: alvo.cliente, linhas: [
+          ['Número do Projeto', String(alvo.codigo).split('-B.')[0]], ['Código do PEP', alvo.codigo],
+          ['Cliente', alvo.cliente || '-'], ['Número do Cliente (BP)', alvo.bp || '-'], ['CNPJ', alvo.cnpj || '-'],
+          ['Empresa', alvo.empresa || '-'], ['Escritório / Filial', alvo.escritorio || '-'],
+          ['Sócio', alvo.socio || '-'], ['Gerente', alvo.gerente || '-'],
+          ['Status', 'ENCERRADO'], ['Encerrado em', nowBR()]
+        ] }) });
+    } else {
+      resultado.aviso = 'Nenhum Projeto/PEP Ativo encontrado para encerramento.';
+    }
+  }
+
+  // ---- Reabertura de Projeto/PEP (12): Encerrado -> Ativo ----
+  if (ch.servico_id === 12) {
+    const codigo = f.codigoElementoPep || f.codigoPep || f.numeroPep;
+    const alvo = resolverPepAlvo(codigo, 'Encerrado');
+    if (alvo) {
+      db.prepare("UPDATE projetos_peps SET situacao='Ativo', reaberto_em=? WHERE id=?").run(nowBR(), alvo.id);
+      resultado.codigoPep = alvo.codigo;
+      resultado.numeroProjeto = String(alvo.codigo).split('-B.')[0];
+      resultado.situacao = 'Ativo';
+      anexos.push({ filename: `Autorizacao_Excepcional_Socio_Reabertura.pdf`, mime: 'application/pdf',
+        content: await docs.docGenerico({ ...f, protocolo }, { titulo: 'Autorização Excepcional de Reabertura (Sócio)', subtitulo: alvo.cliente, linhas: [
+          ['Número do Projeto', String(alvo.codigo).split('-B.')[0]], ['Código do PEP', alvo.codigo],
+          ['Cliente', alvo.cliente || '-'], ['Número do Cliente (BP)', alvo.bp || '-'], ['CNPJ', alvo.cnpj || '-'],
+          ['Empresa', alvo.empresa || '-'], ['Escritório / Filial', alvo.escritorio || '-'],
+          ['Sócio', alvo.socio || '-'], ['Gerente', alvo.gerente || '-'],
+          ['Motivo da Reabertura', f.motivoReabertura || 'Reabertura excepcional autorizada'],
+          ['Status', 'ATIVO (reaberto)'], ['Reaberto em', nowBR()]
+        ] }) });
+    } else {
+      resultado.aviso = 'Nenhum Projeto/PEP Encerrado encontrado para reabertura.';
+    }
   }
 
   // ---- PEP Apoio (03) ----
@@ -129,6 +268,12 @@ export async function concluirChamado(protocolo) {
 
   // ---- Emissão de NF (06) e ND (07): gera NFS-e sequencial ----
   if (ch.servico_id === 6 || ch.servico_id === 7) {
+    // Bloqueio: não fatura PEP Encerrado (reabra antes via serviço 12).
+    const codPep = f.numeroPep || f.codigoPep || f.numeroProjeto;
+    if (codPep) {
+      const st = db.prepare('SELECT situacao FROM projetos_peps WHERE codigo=? OR codigo LIKE ? ORDER BY (codigo=?) DESC LIMIT 1').get(codPep, String(codPep).split('-B.')[0] + '-B.%', codPep);
+      if (st && st.situacao === 'Encerrado') throw new Error(`O PEP ${codPep} está ENCERRADO e não pode ser faturado. Solicite a Reabertura (serviço 12) antes de emitir a NF.`);
+    }
     const num = String(nextSequence('nfse')).padStart(7, '0'); // 0000143...
     const valor = Number(f.valorBruto || f.valorDespesa || 0);
     resultado.numeroNfse = `${num} - Série E`;

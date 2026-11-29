@@ -17,7 +17,9 @@
 
     // ----- Área central (mensagens) -----
     const center = el('div', { class: 'tm-center' });
-    const header = el('div', { class: 'tm-header', text: 'Selecione uma conversa' });
+    const headerTxt = el('span', { class: 'tm-header-txt', text: 'Selecione uma conversa' });
+    const simularBtn = el('button', { class: 'tm-simular', title: 'Simular uma mensagem de um Sócio/Gerente', text: '🔔 Simular Msg Teams', onclick: () => { try { Notificacoes.simular(); } catch (_) {} } });
+    const header = el('div', { class: 'tm-header' }, [headerTxt, simularBtn]);
     const msgs = el('div', { class: 'tm-msgs' });
     const inputBox = el('textarea', { class: 'tm-input', placeholder: 'Digite uma mensagem...', disabled: 'true' });
     const fileBtn = el('button', { class: 'tm-attach', title: 'Anexar arquivo', text: '📎', disabled: 'true' });
@@ -41,18 +43,44 @@
       msgs.scrollTop = msgs.scrollHeight;
     }
 
+    const itensPorParceiro = {}; // nome -> elemento da lista (para marcar/desmarcar não lidas)
+
     async function abrir(parceiro, papel, elItem) {
       state.parceiro = parceiro; state.papel = papel;
       [...lista.querySelectorAll('.tm-conversa')].forEach(x => x.classList.remove('sel'));
-      if (elItem) elItem.classList.add('sel');
-      header.textContent = parceiro + '  •  ' + papel;
+      const item = elItem || itensPorParceiro[parceiro];
+      if (item) item.classList.add('sel');
+      headerTxt.textContent = parceiro + '  •  ' + papel;
       msgs.innerHTML = '';
       inputBox.disabled = false; sendBtn.disabled = false; fileBtn.disabled = false;
       try {
-        const hist = await API.chatHistorico(parceiro);
+        const hist = await API.chatHistorico(parceiro); // o servidor já marca as mensagens como lidas
         if (!hist.length) addMsg('them', 'Oi Samuel! Tô por aqui, qualquer coisa nos chamados é só chamar. 😉', '');
         else hist.forEach(m => addMsg(m.de, m.texto, m.ts));
+        try { Notificacoes.marcarLidas(parceiro); } catch (_) {}
+        marcarItemLido(parceiro);
       } catch (e) { toast('Erro: ' + e.message, 'err'); }
+    }
+
+    function marcarItemLido(parceiro) {
+      const item = itensPorParceiro[parceiro];
+      if (!item) return;
+      item.classList.remove('naolida');
+      const c = item.querySelector('.tm-conta'); if (c) c.remove();
+    }
+    function aplicarNaoLidas(mapa) {
+      Object.entries(itensPorParceiro).forEach(([nome, item]) => {
+        const n = (mapa && mapa[nome]) || 0;
+        let c = item.querySelector('.tm-conta');
+        if (n > 0 && nome !== state.parceiro) {
+          item.classList.add('naolida');
+          if (!c) { c = el('span', { class: 'tm-conta' }); item.appendChild(c); }
+          c.textContent = n > 9 ? '9+' : String(n);
+        } else {
+          item.classList.remove('naolida');
+          if (c) c.remove();
+        }
+      });
     }
 
     async function enviar() {
@@ -78,6 +106,7 @@
     inputBox.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } });
     fileBtn.addEventListener('click', () => toast('Anexo é só para troca rápida; documentos formais vão pelo Gmail.', ''));
 
+    const papelPorParceiro = {};
     // carrega parceiros
     (async () => {
       try {
@@ -92,14 +121,25 @@
               el('span', { class: 'tm-nome', text: p.nome })
             ]);
             item.addEventListener('click', () => abrir(p.nome, papel, item));
+            itensPorParceiro[p.nome] = item;
+            papelPorParceiro[p.nome] = papel;
             lista.appendChild(item);
           });
         };
         grupo('Gerentes', gerentes, 'Gerente');
         grupo('Sócios', socios, 'Sócio');
+        // Reflete as não lidas atuais e reage a futuras atualizações do badge.
+        try {
+          Notificacoes.onBadge((mapa) => aplicarNaoLidas(mapa));
+          Notificacoes.atualizar();
+        } catch (_) {}
+        // Permite abrir uma conversa a partir do toast de notificação.
+        api.abrir = (nome, papel) => abrir(nome, papel || papelPorParceiro[nome] || 'Gerente', itensPorParceiro[nome]);
       } catch (e) { toast('Erro ao carregar contatos: ' + e.message, 'err'); }
     })();
   }
 
-  window.Teams = { render };
+  // 'abrirConversa' é religado a cada render (aponta para a instância ativa da tela Teams).
+  const api = { render, abrir: null };
+  window.Teams = { render: (root) => { api.abrir = null; return render(root); }, abrirConversa: (nome, papel) => { if (api.abrir) api.abrir(nome, papel); } };
 })();

@@ -372,19 +372,57 @@ function montarPrompt(parceiro, papel, ctxOp, formalizar) {
   ].filter(Boolean).join('\n');
 }
 
+// Escolhe um Projeto/PEP ATIVO real para contextualizar a mensagem proativa.
+function pepAtivoAleatorio() {
+  const db = getDb();
+  return db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' AND codigo LIKE '%-B.%' ORDER BY (protocolo IS NOT NULL) DESC, RANDOM() LIMIT 1").get()
+    || db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' ORDER BY RANDOM() LIMIT 1").get();
+}
+
+// Mensagem PROATIVA de Sócio/Gerente, contextualizada num Projeto/PEP real do operador.
+// Retorna { texto, tipo: 'duvida'|'processo', formal } — 'formal' aciona e-mail real quando é processo.
 export function mensagemEspontanea({ parceiro, papel }) {
+  const db = getDb();
+  const pep = pepAtivoAleatorio();
   const { chamados } = contextoBanco();
   const abertos = chamados.filter(c => c.status === 'Aberto');
-  if (!abertos.length) return null;
-  const ch = abertos[Math.floor(Math.random() * abertos.length)];
-  const extra = ch.cliente ? ` da ${ch.cliente}` : '';
-  const motivos = ['o cliente precisa da NF ainda hoje', 'é fechamento de mês', 'a janela de cancelamento da Prefeitura expira hoje', 'o cliente tá segurando o pagamento até sair isso'];
-  const motivo = motivos[Math.floor(Math.random() * motivos.length)];
-  const opcoes = [
-    `Oi Samuel, tudo bem? Consegue priorizar o ${ch.protocolo}${extra}? ${motivo.charAt(0).toUpperCase() + motivo.slice(1)}. 🙏`,
-    `Opa Samuel! Acabei de subir o documento que faltava no ${ch.protocolo}${extra}, pode seguir. Valeu!`,
-    `Samuel, corre com o ${ch.protocolo}${extra} se puder — ${motivo}.`,
-    `Fala Samuel! Muito obrigado pela agilidade no ${ch.protocolo}${extra}! 🙌`
+
+  // ~45% das vezes: DÚVIDA/pedido de ajuda rápido (sem processo, sem e-mail).
+  if (!pep || Math.random() < 0.45) {
+    const cli = pep ? pep.cliente : (abertos[0] && abertos[0].cliente) || 'um cliente novo';
+    const cod = pep ? pep.codigo : '';
+    const filial = pep ? (pep.escritorio || 'Curitiba') : 'Curitiba';
+    const duvidas = [
+      `Oi Samuel, tudo bem? Tô preenchendo uma oportunidade no Salesforce pro cliente ${cli} e fiquei na dúvida se uso a empresa 0008 ou 0001 pra Consultoria em ${filial}. Consegue me dar um help rápido? 🙏`,
+      cod ? `Samuel, consegue confirmar se o PEP ${cod} já tá liberado pro time apontar horas?` : `Samuel, consegue confirmar se já posso abrir a oportunidade desse cliente no Salesforce?`,
+      `Fala Samuel! Rapidinho: pra ${cli}, o escritório de faturamento segue o do PEP mesmo, né? Só confirmando antes de montar a Pricing.`,
+      `Oi Samuel! Dúvida boba: o CNPJ que vai na NF é o da matriz ou o da filial que tá no contrato? É pra ${cli}.`
+    ];
+    return { texto: duvidas[Math.floor(Math.random() * duvidas.length)], tipo: 'duvida', formal: null };
+  }
+
+  // ~55%: PEDIDO DE PROCESSO (emissão/alteração/ND/WO/cancelamento/encerramento/reabertura) — FORMALIZA por e-mail.
+  const tipos = [
+    { k: 'pricing', titulo: 'Formalização de Ajuste da Pricing Tool', arquivo: 'Formalizacao_Ajuste_Pricing_Tool.pdf', frase: (c, cod) => `Oi Samuel, tudo certo? Preciso ajustar a distribuição de horas da Pricing do PEP ${cod} da ${c} mantendo o valor da OPP. Já tô te mandando o e-mail formal com os dados e o PDF agora mesmo!` },
+    { k: 'contato', titulo: 'Dados de Contato do Cliente', arquivo: 'Dados_Contato_Cliente.pdf', frase: (c, cod) => `Samuel, te passo o contato certo da ${c} (PEP ${cod}) por e-mail agora pra você usar na Pricing/NF. Já tô formalizando!` },
+    { k: 'cnpj', titulo: 'Retificação de CNPJ do Tomador', arquivo: 'Retificacao_CNPJ_Tomador.pdf', frase: (c, cod) => `Oi Samuel! A NF da ${c} (PEP ${cod}) sai contra o CNPJ da filial do contrato. Já te mando o e-mail formal retificando pra você anexar no chamado.` },
+    { k: 'wo', titulo: 'Autorização de Write Off / Transferência', arquivo: 'Autorizacao_WriteOff_Transferencia.pdf', frase: (c, cod) => `Samuel, antes de encerrar o PEP ${cod} da ${c} tem um saldo WIP — já tô te mandando por e-mail a autorização de Write Off com os dados certinhos.` }
   ];
-  return opcoes[Math.floor(Math.random() * opcoes.length)];
+  const t = tipos[Math.floor(Math.random() * tipos.length)];
+  const cliente = pep.cliente || 'o cliente';
+  const texto = t.frase(cliente, pep.codigo);
+  // Pacote de formalização com os dados EXATOS do PEP real (sem protocolo de chamado — o operador abre o novo).
+  const formal = {
+    tipo: t.k, titulo: t.titulo, arquivo: t.arquivo,
+    protocolo: null, parceiro, papel,
+    cliente, pep: pep.codigo,
+    bp: pep.bp, cnpj: pep.cnpj, opportunityId: pep.opportunity_id,
+    contatoNome: pep.contato_nome, contatoEmail: pep.contato_email, contatoTelefone: pep.contato_telefone,
+    financeiroEmail: pep.financeiro_email,
+    socioEmail: emailCorp(pep.socio), gerenteEmail: emailCorp(pep.gerente),
+    valorProposta: pep.valor_bruto != null ? Number(pep.valor_bruto) : undefined,
+    resumoConversa: texto
+  };
+  return { texto, tipo: 'processo', formal };
 }
+function emailCorp(nome) { return nome ? String(nome).toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br' : null; }

@@ -394,16 +394,22 @@ export async function startServer({ userDataPath } = {}) {
       // PERSISTE a demanda completa para o Teams ler (fonte da verdade por sócio/gerente).
       const c = demanda.ctx || {};
       const emailDe = (nome) => nome ? String(nome).toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br' : null;
+      // Vínculo numérico ao Projeto/PEP real (quando a demanda é de um serviço pós-abertura).
+      let projetoPepId = null;
+      if (c.pep) {
+        const row = db.prepare('SELECT id FROM projetos_peps WHERE codigo=?').get(c.pep);
+        projetoPepId = row ? row.id : null;
+      }
       db.prepare(`INSERT INTO demandas_recebidas
         (servico_id,titulo,cliente_nome,cliente_bp,cliente_cnpj,contato_nome,contato_email,contato_telefone,financeiro_email,
-         socio_nome,socio_email,gerente_nome,gerente_email,empresa,escritorio,los,sub_los,projeto_numero,pep_codigo,valor_bruto,opportunity_id,gmail_thread_id,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+         socio_nome,socio_email,gerente_nome,gerente_email,empresa,escritorio,los,sub_los,projeto_numero,pep_codigo,valor_bruto,opportunity_id,opp_line_item,projeto_pep_id,gmail_thread_id,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
         servicoId, demanda.subject, c.cliente || null, c.bpCliente || null, c.cnpj || null,
         c.contatoNome || null, c.contatoEmail || null, c.contatoTelefoneNF || c.apTelefone || null, c.apEmail || null,
         c.socio || null, emailDe(c.socio), c.gerente || null, emailDe(c.gerente),
         c.empresaEmissora || null, c.escritorio || null, c.los || null, c.subLos || null,
         c.projeto || null, c.pep || null, Number(c.valorProposta || c.valorBrutoNf) || null, c.opportunityId || null,
-        sent.gmail_thread_id || null, nowBR());
+        c.oppLineItem || null, projetoPepId, sent.gmail_thread_id || null, nowBR());
 
       res.json({ mode: sent.mode, subject: demanda.subject, anexos: demanda.attachments.map(a => a.filename), servico: demanda.servico.nome, threadId: sent.gmail_thread_id, file: sent.file });
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -446,56 +452,125 @@ export async function startServer({ userDataPath } = {}) {
   app.get('/api/chat/historico', (req, res) => {
     const parceiro = String(req.query.parceiro || '');
     const rows = db.prepare('SELECT de,texto,ts FROM chat_mensagens WHERE parceiro=? ORDER BY id').all(parceiro);
+    // Ao abrir a conversa, marca as mensagens do parceiro como lidas (zera o badge daquele contato).
+    db.prepare("UPDATE chat_mensagens SET lida=1 WHERE parceiro=? AND de='parceiro' AND lida=0").run(parceiro);
+    db.prepare('UPDATE notificacoes SET lida=1 WHERE parceiro=? AND lida=0').run(parceiro);
     res.json(rows);
   });
+
+  // Dispara a formalização (e-mail real + PDF 1 página) e registra. Reutilizado pelo chat e pelas espontâneas.
+  async function dispararFormalizacao(formal, parceiro, papel) {
+    const docsMod = await import('./pdf/docs.js');
+    const ctxF = { ...formal, dataHora: nowBR() };
+    const pdf = await docsMod.docFormalizacao(ctxF);
+    // Assunto/thread: só usa "Chamado XXXXXXX" se houver chamado REAL vinculado.
+    let threadId = null;
+    let assuntoBase = ctxF.titulo + (ctxF.cliente ? ' — ' + ctxF.cliente : '');
+    if (ctxF.protocolo) {
+      const ch = db.prepare('SELECT gmail_thread_id, gmail_subject FROM chamados WHERE protocolo=?').get(ctxF.protocolo);
+      if (ch) { threadId = ch.gmail_thread_id || null; if (ch.gmail_subject) assuntoBase = 'Re: ' + ch.gmail_subject; }
+    }
+    const sent = await sendEmail({
+      to: getConfig().operador.email,
+      subject: `${assuntoBase}${ctxF.protocolo ? ' — Chamado ' + ctxF.protocolo : ''}`,
+      bodyText: `Olá Samuel,\n\nConforme alinhamos no Teams, segue a formalização em anexo para você anexar ${ctxF.protocolo ? 'ao chamado ' + ctxF.protocolo : 'no chamado'}.\n\nAbraço,\n${parceiro} • ${papel || ''}`,
+      threadId: threadId || undefined,
+      attachments: [{ filename: ctxF.arquivo, content: pdf, mime: 'application/pdf' }]
+    });
+    if (ctxF.protocolo) {
+      db.prepare('INSERT INTO emails (protocolo,direcao,de,para,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .run(ctxF.protocolo, 'recebido', parceiro, getConfig().operador.email, assuntoBase, 'Formalização via Teams->Gmail', sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify([ctxF.arquivo]), nowBR());
+    }
+    return { arquivo: ctxF.arquivo, mode: sent.mode, protocolo: ctxF.protocolo || null };
+  }
+
   app.post('/api/chat/enviar', async (req, res) => {
     try {
       const { parceiro, papel, texto } = req.body || {};
       if (!parceiro || !texto) return res.status(400).json({ error: 'parceiro e texto obrigatórios' });
-      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,ts) VALUES (?,?,?,?,?)').run(parceiro, papel || '', 'operador', texto, nowBR());
+      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,1,?)').run(parceiro, papel || '', 'operador', texto, nowBR());
       const out = await responderChat({ mensagem: texto, parceiro, papel: papel || 'Gerente' });
-      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,ts) VALUES (?,?,?,?,?)').run(parceiro, papel || '', 'parceiro', out.resposta, nowBR());
+      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,1,?)').run(parceiro, papel || '', 'parceiro', out.resposta, nowBR());
 
-      // FORMALIZAÇÃO: se o alinhamento pediu formalização, dispara e-mail real (Gmail) com PDF em 1 página.
       let formalizado = null;
       if (out.formalizar) {
-        try {
-          const docsMod = await import('./pdf/docs.js');
-          const ctxF = { ...out.formalizar, dataHora: nowBR() };
-          const pdf = await docsMod.docFormalizacao(ctxF);
-          // Assunto/thread: só usa "Chamado XXXXXXX" se houver chamado REAL vinculado.
-          // Caso contrário, assunto por Cliente e corpo genérico ("anexar no chamado").
-          let threadId = null;
-          let assuntoBase = ctxF.titulo + (ctxF.cliente ? ' — ' + ctxF.cliente : '');
-          if (ctxF.protocolo) {
-            const ch = db.prepare('SELECT gmail_thread_id, gmail_subject FROM chamados WHERE protocolo=?').get(ctxF.protocolo);
-            if (ch) { threadId = ch.gmail_thread_id || null; if (ch.gmail_subject) assuntoBase = 'Re: ' + ch.gmail_subject; }
-          }
-          const sent = await sendEmail({
-            to: getConfig().operador.email,
-            subject: `${assuntoBase}${ctxF.protocolo ? ' — Chamado ' + ctxF.protocolo : ''}`,
-            bodyText: `Olá Samuel,\n\nConforme alinhamos no Teams, segue a formalização em anexo para você anexar ${ctxF.protocolo ? 'ao chamado ' + ctxF.protocolo : 'no chamado'}.\n\nAbraço,\n${parceiro} • ${papel || ''}`,
-            threadId: threadId || undefined,
-            attachments: [{ filename: ctxF.arquivo, content: pdf, mime: 'application/pdf' }]
-          });
-          if (ctxF.protocolo) {
-            db.prepare('INSERT INTO emails (protocolo,direcao,de,para,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?,?)')
-              .run(ctxF.protocolo, 'recebido', parceiro, getConfig().operador.email, assuntoBase, 'Formalização via Teams->Gmail', sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify([ctxF.arquivo]), nowBR());
-          }
-          formalizado = { arquivo: ctxF.arquivo, mode: sent.mode, protocolo: ctxF.protocolo || null };
-        } catch (e) { formalizado = { erro: e.message }; }
+        try { formalizado = await dispararFormalizacao(out.formalizar, parceiro, papel); }
+        catch (e) { formalizado = { erro: e.message }; }
       }
       res.json({ resposta: out.resposta, ts: nowBR(), formalizado });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
-  // Mensagem espontânea de um parceiro (polling leve do frontend).
-  app.get('/api/chat/espontanea', (req, res) => {
-    const parceiro = String(req.query.parceiro || '');
-    const papel = String(req.query.papel || 'Gerente');
-    const texto = mensagemEspontanea({ parceiro, papel });
-    if (!texto) return res.json({ texto: null });
-    db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,ts) VALUES (?,?,?,?,?)').run(parceiro, papel, 'parceiro', texto, nowBR());
-    res.json({ texto, ts: nowBR() });
+
+  // Mensagem PROATIVA de um parceiro (polling leve do front OU botão "Simular").
+  // Se for pedido de processo, dispara AUTOMATICAMENTE o e-mail formal (nenhum processo anda só pelo chat).
+  async function gerarEspontanea(parceiro, papel) {
+    const out = mensagemEspontanea({ parceiro, papel });
+    if (!out || !out.texto) return null;
+    const ts = nowBR();
+    db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,0,?)').run(parceiro, papel, 'parceiro', out.texto, ts);
+    let formalizado = null;
+    if (out.tipo === 'processo' && out.formal) {
+      try { formalizado = await dispararFormalizacao(out.formal, parceiro, papel); } catch (e) { formalizado = { erro: e.message }; }
+    }
+    db.prepare('INSERT INTO notificacoes (parceiro,papel,texto,tipo,formalizado,lida,ts) VALUES (?,?,?,?,?,0,?)')
+      .run(parceiro, papel, out.texto, out.tipo, formalizado ? JSON.stringify(formalizado) : null, ts);
+    return { parceiro, papel, texto: out.texto, tipo: out.tipo, formalizado, ts };
+  }
+
+  // Polling: sorteia um parceiro real e, às vezes, gera uma mensagem proativa (nem sempre, para não floodar).
+  app.get('/api/chat/espontanea', async (req, res) => {
+    try {
+      let parceiro = String(req.query.parceiro || '');
+      let papel = String(req.query.papel || '');
+      if (!parceiro) {
+        // Sorteia um Sócio ou Gerente real do banco.
+        const ehSocio = Math.random() < 0.5;
+        const row = db.prepare(`SELECT nome FROM ${ehSocio ? 'socios' : 'gerentes'} ORDER BY RANDOM() LIMIT 1`).get();
+        parceiro = row ? row.nome : '';
+        papel = ehSocio ? 'Sócio' : 'Gerente';
+      }
+      if (!parceiro) return res.json({ texto: null });
+      if (!req.query.force && Math.random() > 0.5) return res.json({ texto: null }); // frequência moderada
+      const out = await gerarEspontanea(parceiro, papel || 'Gerente');
+      res.json(out || { texto: null });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // Botão "Simular Msg Teams": força uma mensagem proativa na hora.
+  app.post('/api/chat/simular', async (req, res) => {
+    try {
+      const b = req.body || {};
+      let parceiro = b.parceiro, papel = b.papel;
+      if (!parceiro) {
+        const ehSocio = Math.random() < 0.5;
+        const row = db.prepare(`SELECT nome FROM ${ehSocio ? 'socios' : 'gerentes'} ORDER BY RANDOM() LIMIT 1`).get();
+        parceiro = row ? row.nome : 'Camila Ribeiro';
+        papel = ehSocio ? 'Sócio' : 'Gerente';
+      }
+      const out = await gerarEspontanea(parceiro, papel || 'Gerente');
+      res.json(out || { texto: null });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // Lista notificações não lidas (para badge/toast) e contagem por parceiro.
+  app.get('/api/notificacoes', (req, res) => {
+    const naoLidas = db.prepare('SELECT id,parceiro,papel,texto,tipo,formalizado,ts FROM notificacoes WHERE lida=0 ORDER BY id DESC LIMIT 20').all()
+      .map(n => ({ ...n, formalizado: n.formalizado ? JSON.parse(n.formalizado) : null }));
+    const porParceiro = db.prepare("SELECT parceiro, COUNT(*) n FROM chat_mensagens WHERE de='parceiro' AND lida=0 GROUP BY parceiro").all();
+    const total = porParceiro.reduce((s, r) => s + r.n, 0);
+    res.json({ naoLidas, porParceiro, total });
+  });
+  // Marca as notificações/mensagens de um parceiro (ou todas) como lidas.
+  app.post('/api/notificacoes/ler', (req, res) => {
+    const p = (req.body || {}).parceiro;
+    if (p) {
+      db.prepare("UPDATE chat_mensagens SET lida=1 WHERE parceiro=? AND de='parceiro' AND lida=0").run(p);
+      db.prepare('UPDATE notificacoes SET lida=1 WHERE parceiro=? AND lida=0').run(p);
+    } else {
+      db.prepare("UPDATE chat_mensagens SET lida=1 WHERE de='parceiro' AND lida=0").run();
+      db.prepare('UPDATE notificacoes SET lida=1 WHERE lida=0').run();
+    }
+    res.json({ ok: true });
   });
 
   // ---------- Base de Conhecimento ----------
