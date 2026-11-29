@@ -45,7 +45,10 @@ function contextoOperacional(parceiro, papel) {
     .map(r => { let c = {}, f = {}; try { c = JSON.parse(r.conclusao || '{}'); } catch (_) {} try { f = JSON.parse(r.form_data || '{}'); } catch (_) {} return { protocolo: r.protocolo, numeroNfse: c.numeroNfse || null, canceladaNf: c.canceladaNf || null, cliente: f.cliente || '' }; })
     .filter(n => (n.numeroNfse || n.canceladaNf) && (protos.has(n.protocolo) || clientes.has(n.cliente)));
 
-  return { perfil, chamados, pricing, peps, nfs };
+  // DEMANDA RECEBIDA mais recente do interlocutor (FONTE DA VERDADE: cliente, BP, PEP, contatos reais).
+  const demanda = demandaRecenteDoInterlocutor(parceiro);
+
+  return { perfil, demanda, chamados, pricing, peps, nfs };
 }
 
 function acharProtocolo(texto, chamados) {
@@ -352,11 +355,17 @@ function montarPrompt(parceiro, papel, ctxOp, formalizar) {
     '',
     '=== contexto_operacional (dados REAIS — cite protocolos, PEPs, valores exatos) ===',
     'Perfil do interlocutor: ' + JSON.stringify(ctxOp.perfil),
+    ctxOp.demanda ? 'DEMANDA RECEBIDA (fonte da verdade — é o SEU caso atual com o Samuel; use estes dados exatos de cliente, BP, CNPJ, PEP, contatos e e-mails): ' + JSON.stringify(ctxOp.demanda) : 'DEMANDA RECEBIDA: nenhuma registrada para você.',
     'Chamados vinculados: ' + JSON.stringify(ctxOp.chamados),
     'Pricing Tools (compare honorarioBruto x valorOPP; diferenca já calculada): ' + JSON.stringify(ctxOp.pricing),
     'Projetos/PEPs: ' + JSON.stringify(ctxOp.peps),
     'Notas Fiscais: ' + JSON.stringify(ctxOp.nfs),
     '===',
+    '',
+    'REGRAS DE PRECISÃO (obrigatórias):',
+    '- Quando o Samuel NÃO citar um protocolo/cliente específico, assuma que ele fala da DEMANDA RECEBIDA acima; use o cliente, BP, CNPJ, PEP e contatos EXATOS dela.',
+    '- Se ele pedir o SEU e-mail, informe o seu e-mail corporativo (socioEmail/gerenteEmail da demanda) e, se útil, o contato e o financeiro do cliente da demanda.',
+    '- NUNCA invente cliente, e-mail, CNPJ, BP ou protocolo. Se um dado não existir no contexto, diga que vai confirmar e mandar por e-mail. Jamais use um cliente genérico/padrão.',
     '',
     'Mensagem do Samuel: "' + mensagem + '"',
     'Responda em português do Brasil, 1-4 frases, citando os números reais quando fizer sentido.'
