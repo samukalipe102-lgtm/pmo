@@ -165,7 +165,7 @@ export const SERVICES = [
       { key: 'escritorioGerente', label: 'Escritório do Gerente Responsável', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'], group: 'Informações PwC' },
       { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true, group: 'Informações do Projeto' },
       { key: 'numeroPep', label: 'Número do Pep', type: 'lookup', required: true, group: 'Informações do Projeto' },
-      { key: 'escritorioFaturamento', label: 'Escritório de Faturamento / Empresa', type: 'select', required: true, options: ['Jacareí - SP', 'São Paulo - SP', 'Rio de Janeiro - RJ'], group: 'Informações do Projeto' },
+      { key: 'escritorioFaturamento', label: 'Escritório de Faturamento / Empresa', type: 'select', required: true, options: ['0008 - São Paulo - SP', '0008 - Belo Horizonte - MG', '0008 - Rio de Janeiro - RJ', '0008 - Campinas - SP', '0001 - São Paulo - SP', '0001 - Rio de Janeiro - RJ', '0001 - Curitiba - PR', '0012 - Belo Horizonte - MG', '0012 - São Paulo - SP'], group: 'Informações do Projeto' },
       { key: 'numeroCliente', label: 'Número do Cliente', type: 'lookup', required: true, group: 'Informações do Projeto' },
       { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true, group: 'Informações do Projeto' },
       { key: 'socio', label: 'Nome do Socio', type: 'lookup', required: true, group: 'Informações do Projeto', nota: 'Anexar documento ISA com dados fiscais.' },

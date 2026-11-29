@@ -39,10 +39,35 @@ function escopoHoras() {
   };
 }
 
-// Reaproveita projetos/PEPs já cadastrados quando o serviço depende de um existente.
+// Reaproveita projetos/PEPs já cadastrados (fallback genérico).
 function pickExistingProjeto() {
   const db = getDb();
   return db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' ORDER BY RANDOM() LIMIT 1").get();
+}
+
+// Serviços que operam sobre um Projeto/PEP JÁ EXISTENTE (fonte única = Projetos_PEPs_Ativos).
+// Para esses, TODOS os dados (cliente/BP/sócio/gerente/entity/filial) vêm do MESMO registro.
+const SERVICOS_SOBRE_EXISTENTE = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+
+// Pega um Projeto/PEP ativo da base priorizando PEP principal/apoio (que o operador abriu).
+function pickProjetoCompleto() {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' AND codigo LIKE '%-B.%' ORDER BY RANDOM() LIMIT 1").get()
+    || db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' ORDER BY RANDOM() LIMIT 1").get();
+  if (!row) return null;
+  // junta dados do cliente (CNPJ, grupo) pelo nome
+  const cliRow = row.cliente ? db.prepare('SELECT * FROM clientes WHERE nome = ?').get(row.cliente) : null;
+  return { pep: row, cliente: cliRow };
+}
+
+// BP estável derivado do nome do cliente (mesma fórmula do /api/projeto-origem).
+function bpDe(nome) {
+  let h = 0; for (let i = 0; i < String(nome || '').length; i++) { h = (h << 5) - h + String(nome).charCodeAt(i); h |= 0; }
+  return 'BP-' + (Math.abs(h) % 900000 + 100000);
+}
+function rotuloEmpresa(cod) {
+  const m = { '0008': '0008 - Serviços', '0001': '0001 - Auditores', '0012': '0012 - Consultoria Empresarial' };
+  return m[cod] || (cod ? cod + ' - Serviços' : '0008 - Serviços');
 }
 
 export async function gerarDemanda(servicoId) {
@@ -50,14 +75,38 @@ export async function gerarDemanda(servicoId) {
   if (!servico) throw new Error('Serviço inválido');
   const a = randomActors();
 
-  // Sorteio sem repetir os últimos 5 (cliente/sócio/gerente).
-  const cli = pickSemRepetir('cliente', CLIENTES);
-  const socio = pickSemRepetir('socio', SOCIOS);
-  const gerente = pickSemRepetir('gerente', GERENTES);
-  const ind = INDUSTRIAS[cli.ind] || INDUSTRIAS[0];
-  const empresa = pick(EMPRESAS_SEED);
-  const filial = pick(FILIAIS);
-  const existente = pickExistingProjeto();
+  // ------- Fonte única da verdade para serviços sobre Projeto/PEP existente -------
+  let fonte = null; // { pep: row, cliente: row }
+  if (SERVICOS_SOBRE_EXISTENTE.has(servicoId)) fonte = pickProjetoCompleto();
+
+  let cli, socio, gerente, ind, empresa, filial, existente, projetoBase, pepCompleto, bpCliente;
+  if (fonte && fonte.pep) {
+    // TODOS os dados vêm do MESMO registro (sem misturar listas aleatórias).
+    const p = fonte.pep;
+    projetoBase = String(p.codigo).split('-B.')[0];
+    pepCompleto = String(p.codigo).includes('-B.') ? p.codigo : `${projetoBase}-B.001`;
+    cli = { nome: p.cliente, cnpj: (fonte.cliente && fonte.cliente.cnpj) || '', grupo: (fonte.cliente && fonte.cliente.grupo_economico) || ('Grupo ' + String(p.cliente || '').split(' ')[0]), ind: 0 };
+    const cm = CLIENTES.find(c => c.nome === p.cliente); if (cm) { cli.ind = cm.ind; cli.cnpj = cli.cnpj || cm.cnpj; cli.grupo = cm.grupo; }
+    socio = p.socio || pickSemRepetir('socio', SOCIOS);
+    gerente = p.gerente || pickSemRepetir('gerente', GERENTES);
+    ind = INDUSTRIAS[cli.ind] || INDUSTRIAS[0];
+    empresa = { codigo: p.empresa || '0008', rotulo: rotuloEmpresa(p.empresa || '0008') }; // código REAL do banco (nunca do prefixo PC.0XX)
+    filial = p.escritorio || 'São Paulo';
+    bpCliente = bpDe(p.cliente);
+    existente = p; // mantém compat
+  } else {
+    // Serviços que criam algo novo (01/02/13/14): catálogo variado, sem repetir.
+    cli = pickSemRepetir('cliente', CLIENTES);
+    socio = pickSemRepetir('socio', SOCIOS);
+    gerente = pickSemRepetir('gerente', GERENTES);
+    ind = INDUSTRIAS[cli.ind] || INDUSTRIAS[0];
+    empresa = pick(EMPRESAS_SEED);
+    filial = pick(FILIAIS);
+    existente = pickExistingProjeto();
+    projetoBase = existente?.codigo ? String(existente.codigo).split('-B.')[0] : null;
+    pepCompleto = existente?.codigo || null;
+    bpCliente = bpDe(cli.nome);
+  }
   const dominio = dominioDe(cli.nome);
   const moeda = Math.random() > 0.8 ? 'USD' : 'BRL';
   const parcelas = pick([1, 2, 3, 6, 12]);
@@ -81,7 +130,7 @@ export async function gerarDemanda(servicoId) {
     opportunityId: opp18(),
     oppLineItem: String(100000 + Math.floor(Math.random() * 899999)),
     valorProposta: moneyVal(),
-    projeto: existente?.codigo, pep: existente?.codigo,
+    projeto: projetoBase, pep: pepCompleto,
     numeroNf: String(140 + Math.floor(Math.random() * 3)).padStart(7, '0'),
     valorBrutoNf: moneyVal(),
     centroCusto: pick(CENTROS_CUSTO),
@@ -98,23 +147,20 @@ export async function gerarDemanda(servicoId) {
     linkRisk: `https://risk.corp/proc/${cli.nome.replace(/\s/g, '')}`
   };
 
-  // ---- Dados de FATURAMENTO (Serviço 06/07): projeto e PEP distintos + campos do modal ----
-  // Usa um projeto existente coerente (com empresa/filial) quando houver; senão gera um par válido.
-  const existenteProj = (existente && existente.codigo && existente.codigo.includes('-B.'))
-    ? existente
-    : (existente && existente.codigo ? { ...existente, codigo: existente.codigo } : null);
-  const baseProjeto = (existenteProj && existenteProj.codigo) ? existenteProj.codigo.split('-B.')[0] : `PC.${String(8).padStart(3, '0')}.${String(600000 + Math.floor(Math.random() * 99999)).padStart(7, '0')}`;
-  const pepCompleto = (existenteProj && existenteProj.codigo && existenteProj.codigo.includes('-B.')) ? existenteProj.codigo : `${baseProjeto}-B.${String(1 + Math.floor(Math.random() * 3)).padStart(3, '0')}`;
-  const empFaturamento = empresaDoCodigo(baseProjeto) || empresa.codigo;
-  const filialFaturamento = (existenteProj && existenteProj.escritorio) || filial;
+  // ---- Dados de FATURAMENTO/modal: usa a MESMA fonte (projeto/PEP/empresa/filial já resolvidos) ----
+  // empresa.codigo é o código REAL do banco (ex. 0008), nunca extraído do prefixo PC.0XX.
+  const empFaturamento = empresa.codigo || '0008';
+  const filialFaturamento = filial;
   Object.assign(ctx, {
-    projeto: baseProjeto,
+    // projeto/pep já definidos no ctx acima (mesma fonte) — reforça aqui por clareza
+    projeto: projetoBase,
     pep: pepCompleto,
-    entity: `${empFaturamento} - ${empFaturamento === '0001' ? 'Auditores' : (empFaturamento === '0012' ? 'Consultoria Empresarial' : 'Serviços')}`,
+    entity: rotuloEmpresa(empFaturamento),
+    empresaContratada: rotuloEmpresa(empFaturamento),
     empresaEmissora: empFaturamento,
     escritorioEmissor: filialFaturamento,
     escritorioFaturamento: `${empFaturamento} - ${filialComUf(filialFaturamento)}`,
-    bpCliente: 'BP-' + (900000 + Math.floor(Math.random() * 99999)),
+    bpCliente: bpCliente,
     fundoInvestimento: 'Não',
     clientePagadorMesmo: 'Sim',
     tipoCobranca: 'Honorários',
