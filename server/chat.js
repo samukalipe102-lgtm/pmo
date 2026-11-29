@@ -79,41 +79,39 @@ function resolverRegistro({ mensagem, parceiro, ctx }) {
     const chReal = ctx.chamados.find(c => c.cliente === cliCitado);
     return { protocolo: chReal ? chReal.protocolo : null, cliente: cliCitado, pep: chReal ? chReal.pep : '', chamadoReal: !!chReal };
   }
-  // Nível 3: demanda/chamado mais recente do PRÓPRIO interlocutor (sócio/gerente da conversa).
+  // Nível 3: demanda mais recente do PRÓPRIO interlocutor na tabela demandas_recebidas
+  // (FONTE DA VERDADE — tem cliente, BP, PEP, contatos e e-mails reais da demanda daquele sócio/gerente).
+  const dem = demandaRecenteDoInterlocutor(parceiro);
+  if (dem && dem.cliente) {
+    // Se existir um chamado real já aberto para esse cliente, aproveita o protocolo.
+    const chReal = ctx.chamados.find(c => c.cliente === dem.cliente && (c.socio === parceiro || c.gerente === parceiro));
+    return {
+      protocolo: chReal ? chReal.protocolo : null,
+      cliente: dem.cliente, pep: dem.pep || (chReal && chReal.pep) || '',
+      chamadoReal: !!chReal, demanda: dem
+    };
+  }
+  // Fallback secundário: chamado mais recente vinculado ao interlocutor.
   const doInterlocutor = ctx.chamados.find(c => c.socio === parceiro || c.gerente === parceiro);
   if (doInterlocutor) return { protocolo: doInterlocutor.protocolo, cliente: doInterlocutor.cliente, pep: doInterlocutor.pep, chamadoReal: true };
-  // Último recurso: a demanda/e-mail mais recente daquele sócio/gerente (tabela emails).
-  const dem = demandaRecenteDoInterlocutor(parceiro);
-  if (dem) return { protocolo: null, cliente: dem.cliente, pep: '', chamadoReal: false };
   return { protocolo: null, cliente: '', pep: '', chamadoReal: false };
 }
 
-// Busca a demanda (e-mail recebido) mais recente associada ao interlocutor pelo nome no corpo.
+// Demanda mais recente do interlocutor na tabela demandas_recebidas (FONTE DA VERDADE).
 function demandaRecenteDoInterlocutor(parceiro) {
   const db = getDb();
-  const row = db.prepare("SELECT de, assunto, corpo FROM emails WHERE direcao='recebido' AND (de=? OR corpo LIKE ?) ORDER BY id DESC LIMIT 1").get(parceiro, '%' + parceiro + '%');
+  const row = db.prepare("SELECT * FROM demandas_recebidas WHERE socio_nome=? OR gerente_nome=? ORDER BY id DESC LIMIT 1").get(parceiro, parceiro);
   if (!row) return null;
-  // tenta extrair o cliente do assunto "... - <Cliente>"
-  const m = String(row.assunto || '').split(' - ');
-  return { cliente: m.length > 1 ? m[m.length - 1].trim() : '' };
+  return {
+    cliente: row.cliente_nome || '', bp: row.cliente_bp || '', cnpj: row.cliente_cnpj || '',
+    contatoNome: row.contato_nome || '', contatoEmail: row.contato_email || '', contatoTelefone: row.contato_telefone || '',
+    financeiroEmail: row.financeiro_email || '', socioEmail: row.socio_email || '', gerenteEmail: row.gerente_email || '',
+    empresa: row.empresa || '', escritorio: row.escritorio || '', los: row.los || '', subLos: row.sub_los || '',
+    projeto: row.projeto_numero || '', pep: row.pep_codigo || '', valor: row.valor_bruto || 0, opportunityId: row.opportunity_id || ''
+  };
 }
 function brl(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }); }
 function primeiroNome(nome) { return String(nome || '').split(' ')[0]; }
-
-// Busca dados de contato do cliente (do cadastro + deriva e-mails coerentes se faltarem).
-function buscarContatoCliente(nome) {
-  const db = getDb();
-  const c = db.prepare('SELECT * FROM clientes WHERE nome=?').get(nome);
-  if (!c) return null;
-  const dom = String(nome).toLowerCase().normalize('NFD').replace(/[^a-z]/g, '').slice(0, 12) + '.com.br';
-  return {
-    contatoNome: c.gerente || 'Contato Comercial',
-    contatoEmail: 'contato@' + dom,
-    apEmail: 'financeiro@' + dom,
-    cnpj: c.cnpj || '',
-    bp: null
-  };
-}
 
 // Detecta a INTENÇÃO de formalizar por e-mail e o TIPO de documento (para disparar o Gmail).
 function detectarFormalizacao(mensagem) {
@@ -125,8 +123,10 @@ function detectarFormalizacao(mensagem) {
   }
 
   // 2) Intenções que prometem um e-mail (explícito OU implícito pelas regras PMO).
-  const pediuFormalizar = /formaliz|por e-?mail|manda.*e-?mail|envia.*e-?mail|autoriza.*e-?mail|documenta|me manda|me envia|pode mandar|pode enviar/.test(m);
-  const contato = /(e-?mail|contato|telefone).*(falta|n[ãa]o (tem|veio|há|ha)|passa|informa)|preciso d[eo].*(e-?mail|contato)|(contato|e-?mail).*(pricing|nota|nf)/.test(m);
+  const pediuFormalizar = /formaliz|por e-?mail|manda.*e-?mail|envia.*e-?mail|autoriza.*e-?mail|documenta|me manda|me envia|me passa|pode mandar|pode enviar/.test(m);
+  // "contato": falta/pede contato do cliente OU pede o e-mail do próprio interlocutor (sócio/gerente).
+  const pediuMeuEmail = /\b(seu|teu)\b.*\be-?mail\b|\be-?mail\b.*\b(seu|teu|voc[êe]|contigo)\b|qual (o )?(seu|teu) e-?mail|me passa (o )?(seu|teu) e-?mail/.test(m);
+  const contato = pediuMeuEmail || /(e-?mail|contato|telefone).*(falta|n[ãa]o (tem|veio|há|ha)|passa|informa)|preciso d[eo].*(e-?mail|contato)|(contato|e-?mail).*(pricing|nota|nf)/.test(m);
   const cnpj = /cnpj/.test(m) && /(matriz|filial|divergen|qual (eu )?uso|contrato)/.test(m);
   const cce = /carta de corre|cc-?e/.test(m) || (/corrigir|corre[çc][ãa]o/.test(m) && /nf|nota/.test(m));
   const po = /\bpo\b|pedido de compra|purchase/.test(m);
@@ -153,10 +153,12 @@ function detectarFormalizacao(mensagem) {
 }
 
 // Resposta offline (sem Gemini) — humanizada e tecnicamente coerente com as regras PMO.
-function respostaOffline({ mensagem, ctx, formalizar }) {
+function respostaOffline({ mensagem, ctx, formalizar, parceiro }) {
   const msg = String(mensagem).toLowerCase();
   const ch = acharProtocolo(mensagem, ctx.chamados);
   const extra = ch && ch.cliente ? ` (${ch.cliente})` : '';
+  // Demanda mais recente do interlocutor (fonte da verdade de contatos/e-mails/cliente).
+  const dem = parceiro ? demandaRecenteDoInterlocutor(parceiro) : null;
 
   // Pediu explicitamente para formalizar por e-mail -> confirma a formalização.
   // Operador AVISA que abriu/concluiu o projeto/PEP -> Gerente/Sócio agradece e toma iniciativa.
@@ -171,12 +173,26 @@ function respostaOffline({ mensagem, ctx, formalizar }) {
     return `Show de bola, Samuel! Muito obrigado pela agilidade. 🙌 Já que ${refCod} está ativo, vou aproveitar e já te pedir a emissão da 1ª parcela de honorários dele — já estou te mandando por e-mail agora o pedido formal com os dados e os documentos desse projeto!`;
   }
 
+  // Operador pede o E-MAIL DO PRÓPRIO interlocutor (sócio/gerente) -> informa o corporativo dele
+  // + os contatos do cliente da demanda atual (para o operador anexar no chamado).
+  if (/\b(seu|teu)\b.*\be-?mail\b|\be-?mail\b.*\b(seu|teu|voc[êe]|contigo)\b|qual (o )?(seu|teu) e-?mail|me passa (o )?(seu|teu) e-?mail/.test(msg)) {
+    const meuEmail = dem && (dem.socioEmail || dem.gerenteEmail);
+    if (dem && (meuEmail || dem.contatoEmail || dem.financeiroEmail)) {
+      const partes = [];
+      if (meuEmail) partes.push(`Meu e-mail corporativo é ${meuEmail}`);
+      if (dem.cliente) partes.push(`e, da ${dem.cliente}, o contato é ${dem.contatoNome || 'o contato comercial'}${dem.contatoEmail ? ' (' + dem.contatoEmail + ')' : ''}${dem.financeiroEmail ? ' e o financeiro é ' + dem.financeiroEmail : ''}`);
+      return `Oi Samuel! ${partes.join(' ')}. Já estou te mandando por e-mail formalizando esses dados pra você anexar no chamado. 👍`;
+    }
+    return `Oi Samuel! Já te mando por e-mail meu contato corporativo e os dados do cliente pra você anexar no chamado. 👍`;
+  }
+
   // Falta e-mail/nome de contato (para Pricing Tool ou NF).
   if (/(e-?mail|contato|telefone).*(falta|n[ãa]o (tem|veio|há|ha)|passa|me (manda|passa|informa))|preciso d[eo].*(e-?mail|contato)/.test(msg) || (/contato|e-?mail/.test(msg) && /pricing|nota|nf/.test(msg))) {
-    const cliNome = (ch && ch.cliente) || (ctx.chamados[0] && ctx.chamados[0].cliente) || '';
-    const dadosCli = cliNome ? buscarContatoCliente(cliNome) : null;
-    if (dadosCli) {
-      return `Oi Samuel, tudo bem? Opa, falha minha naquele e-mail! O contato principal da ${cliNome} é o ${dadosCli.contatoNome} (${dadosCli.contatoEmail}) e o financeiro/contas a pagar é ${dadosCli.apEmail}. Já estou te mandando um e-mail formalizando esses dados agora!`;
+    // 1º: contatos REAIS da demanda recebida do interlocutor (nunca inventa domínio).
+    if (dem && dem.cliente && (dem.contatoEmail || dem.financeiroEmail)) {
+      const fin = dem.financeiroEmail ? ` e o financeiro/contas a pagar é ${dem.financeiroEmail}` : '';
+      const tel = dem.contatoTelefone ? ` (tel. ${dem.contatoTelefone})` : '';
+      return `Oi Samuel, tudo bem? Opa, falha minha naquele e-mail! O contato principal da ${dem.cliente} é ${dem.contatoNome || 'o comercial'}${dem.contatoEmail ? ' (' + dem.contatoEmail + ')' : ''}${tel}${fin}. Já estou te mandando um e-mail formalizando esses dados agora!`;
     }
     return `Oi Samuel! Opa, deixa eu puxar o contato certo do cliente aqui e já te mando por e-mail formalizando o nome, e-mail e telefone pra você colocar na Pricing/NF. 👍`;
   }
@@ -273,12 +289,13 @@ export async function responderChat({ mensagem, parceiro, papel }) {
       }
     } catch (_) { /* offline */ }
   }
-  if (!resposta) resposta = respostaOffline({ mensagem, ctx, formalizar });
+  if (!resposta) resposta = respostaOffline({ mensagem, ctx, formalizar, parceiro });
 
   // Monta o pacote de formalização (o route dispara o Gmail + PDF) — contexto EXATO da conversa.
   let formal = null;
   if (formalizar) {
     const reg = resolverRegistro({ mensagem, parceiro, ctx });
+    const dem = reg.demanda || demandaRecenteDoInterlocutor(parceiro);
     // SÓ inclui protocolo se existir um chamado REAL vinculado (nunca inventa número antigo).
     const protoReal = reg.chamadoReal ? reg.protocolo : null;
     const pr = protoReal ? ctx.pricing.find(p => p.protocolo === protoReal) : (reg.cliente ? ctx.pricing.find(p => p.cliente === reg.cliente) : null);
@@ -286,9 +303,15 @@ export async function responderChat({ mensagem, parceiro, papel }) {
       ...formalizar,
       protocolo: protoReal,                 // null => e-mail/PDF sem "Chamado XXXXXXX"
       parceiro, papel,
-      cliente: reg.cliente || '',
-      pep: reg.pep || '',
-      honorarioBruto: pr && pr.honorarioBruto, valorProposta: pr && pr.valorProposta,
+      cliente: reg.cliente || (dem && dem.cliente) || '',
+      pep: reg.pep || (dem && dem.pep) || '',
+      // dados reais da demanda recebida (contatos/e-mails/BP/valores) — nunca inventa.
+      bp: dem && dem.bp, cnpj: dem && dem.cnpj,
+      contatoNome: dem && dem.contatoNome, contatoEmail: dem && dem.contatoEmail, contatoTelefone: dem && dem.contatoTelefone,
+      financeiroEmail: dem && dem.financeiroEmail,
+      socioEmail: dem && dem.socioEmail, gerenteEmail: dem && dem.gerenteEmail,
+      opportunityId: dem && dem.opportunityId,
+      honorarioBruto: pr && pr.honorarioBruto, valorProposta: (pr && pr.valorProposta) || (dem && dem.valor),
       resumoConversa: mensagem
     };
   }

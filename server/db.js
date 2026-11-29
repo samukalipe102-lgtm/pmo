@@ -147,6 +147,33 @@ function createSchema() {
       valor TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS demandas_recebidas (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      servico_id       INTEGER,
+      titulo           TEXT,
+      cliente_nome     TEXT,
+      cliente_bp       TEXT,
+      cliente_cnpj     TEXT,
+      contato_nome     TEXT,
+      contato_email    TEXT,
+      contato_telefone TEXT,
+      financeiro_email TEXT,
+      socio_nome       TEXT,
+      socio_email      TEXT,
+      gerente_nome     TEXT,
+      gerente_email    TEXT,
+      empresa          TEXT,
+      escritorio       TEXT,
+      los              TEXT,
+      sub_los          TEXT,
+      projeto_numero   TEXT,
+      pep_codigo       TEXT,
+      valor_bruto      REAL,
+      opportunity_id   TEXT,
+      gmail_thread_id  TEXT,
+      created_at       TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS chat_mensagens (
       id        INTEGER PRIMARY KEY AUTOINCREMENT,
       parceiro  TEXT NOT NULL,          -- nome do Gerente/Sócio

@@ -390,6 +390,21 @@ export async function startServer({ userDataPath } = {}) {
       db.prepare('INSERT INTO emails (direcao,de,para,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?)')
         .run('recebido', demanda.actors.gerente, getConfig().operador.email, demanda.subject, demanda.body,
           sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(demanda.attachments.map(a => a.filename)), nowBR());
+
+      // PERSISTE a demanda completa para o Teams ler (fonte da verdade por sócio/gerente).
+      const c = demanda.ctx || {};
+      const emailDe = (nome) => nome ? String(nome).toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br' : null;
+      db.prepare(`INSERT INTO demandas_recebidas
+        (servico_id,titulo,cliente_nome,cliente_bp,cliente_cnpj,contato_nome,contato_email,contato_telefone,financeiro_email,
+         socio_nome,socio_email,gerente_nome,gerente_email,empresa,escritorio,los,sub_los,projeto_numero,pep_codigo,valor_bruto,opportunity_id,gmail_thread_id,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        servicoId, demanda.subject, c.cliente || null, c.bpCliente || null, c.cnpj || null,
+        c.contatoNome || null, c.contatoEmail || null, c.contatoTelefoneNF || c.apTelefone || null, c.apEmail || null,
+        c.socio || null, emailDe(c.socio), c.gerente || null, emailDe(c.gerente),
+        c.empresaEmissora || null, c.escritorio || null, c.los || null, c.subLos || null,
+        c.projeto || null, c.pep || null, Number(c.valorProposta || c.valorBrutoNf) || null, c.opportunityId || null,
+        sent.gmail_thread_id || null, nowBR());
+
       res.json({ mode: sent.mode, subject: demanda.subject, anexos: demanda.attachments.map(a => a.filename), servico: demanda.servico.nome, threadId: sent.gmail_thread_id, file: sent.file });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });

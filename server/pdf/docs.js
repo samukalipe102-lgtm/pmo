@@ -408,8 +408,16 @@ export async function docFormalizacao(ctx) {
     ['Cliente', ctx.cliente || '-'],
     ['Projeto / PEP', ctx.pep || '-']
   ];
+  if (ctx.bp) linhas.push(['Número do Cliente (BP)', ctx.bp]);
+  if (ctx.cnpj) linhas.push(['CNPJ do Tomador', ctx.cnpj]);
+  if (ctx.opportunityId) linhas.push(['Opportunity ID', ctx.opportunityId]);
   if (ctx.honorarioBruto != null) linhas.push(['Honorário Bruto (Pricing)', 'R$ ' + brl(ctx.honorarioBruto)]);
   if (ctx.valorProposta != null) linhas.push(['Valor da Proposta (OPP)', 'R$ ' + brl(ctx.valorProposta)]);
+  // Contatos REAIS da demanda recebida (nunca inventa domínio) — úteis para Pricing/NF.
+  if (ctx.contatoNome || ctx.contatoEmail) linhas.push(['Contato do Cliente', [ctx.contatoNome, ctx.contatoEmail].filter(Boolean).join(' — ')]);
+  if (ctx.contatoTelefone) linhas.push(['Telefone do Contato', ctx.contatoTelefone]);
+  if (ctx.financeiroEmail) linhas.push(['Financeiro / Contas a Pagar', ctx.financeiroEmail]);
+  if (ctx.socioEmail || ctx.gerenteEmail) linhas.push(['E-mail do Responsável (PwC)', ctx.socioEmail || ctx.gerenteEmail]);
   grid2(d, linhas);
   d.moveDown(0.2);
   d.font('Helvetica').fontSize(9.5).fillColor('#111').text(
@@ -430,8 +438,14 @@ function textoFormalizacao(ctx) {
   const ref = ctx.protocolo ? `do chamado ${ctx.protocolo}` : (ctx.cliente ? `da ${ctx.cliente}` : 'em questão');
   ctx.__ref = ref;
   if (t === 'proxima_etapa') return `Confirmo que o PEP ${pep} (${ctx.cliente || ''}) está ativo. Solicito a emissão da 1ª parcela de honorários deste projeto, conforme a programação de faturamento, com os dados e documentos anexos. Favor dar andamento no chamado correspondente.`;
-  if (t === 'contato') return `Segue a confirmação dos dados de contato do cliente ${ctx.cliente || ''} para preenchimento na Pricing Tool / Nota Fiscal: contato principal, e-mail e financeiro/contas a pagar conforme cadastro.`;
-  if (t === 'cnpj') return `Confirmo que a Nota Fiscal ${ref} deve ser emitida contra o CNPJ da unidade tomadora constante no Contrato/PO assinado (filial), e não o da matriz.`;
+  if (t === 'contato') {
+    const c = [];
+    if (ctx.contatoNome || ctx.contatoEmail) c.push(`contato principal ${[ctx.contatoNome, ctx.contatoEmail].filter(Boolean).join(' (') }${ctx.contatoEmail ? ')' : ''}`);
+    if (ctx.financeiroEmail) c.push(`financeiro/contas a pagar ${ctx.financeiroEmail}`);
+    const det = c.length ? ` São eles: ${c.join('; ')}.` : '';
+    return `Segue a confirmação dos dados de contato do cliente ${ctx.cliente || ''} para preenchimento na Pricing Tool / Nota Fiscal.${det}`;
+  }
+  if (t === 'cnpj') return `Confirmo que a Nota Fiscal ${ref} deve ser emitida contra o CNPJ da unidade tomadora constante no Contrato/PO assinado (filial)${ctx.cnpj ? ' — CNPJ ' + ctx.cnpj : ''}, e não o da matriz.`;
   if (t === 'cce') return `Formalizo a Carta de Correção (CC-e) da Nota Fiscal ${ref}: a correção abrange apenas texto descritivo (PO, centro de custo, contato), sem alterar valor, alíquota, CNPJ, data ou código de serviço.`;
   if (t === 'pricing') return `Confirmo a autorização do ajuste de distribuição de horas na Pricing Tool ${ref}, mantendo o Honorário Bruto alinhado ao valor da Opportunity (OPP). Podem seguir com a submissão/aprovação.`;
   if (t === 'po') return `Segue o Pedido de Compra (PO) do cliente referente à solicitação ${ref} para anexo e emissão da Nota Fiscal.`;
