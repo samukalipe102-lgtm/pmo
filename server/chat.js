@@ -111,6 +111,25 @@ function acharProtocolo(texto, chamados) {
   return null;
 }
 
+// E-mail corporativo derivado de um NOME (usado para o interlocutor da janela ativa).
+function emailCorp(nome) { return nome ? String(nome).toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br' : 'contato@corp.com.br'; }
+
+// Contato do CLIENTE seguro: nunca retorna o nome de um Sócio/Gerente cadastrado como "contato".
+// Se o contato da demanda coincidir com uma pessoa da PwC, usa um rótulo genérico do cliente.
+function contatoDoClienteSeguro(dem) {
+  if (!dem) return { nome: 'o contato comercial', email: '', telefone: '', financeiro: '' };
+  let nome = dem.contatoNome || '';
+  try {
+    const db = getDb();
+    if (nome) {
+      const ehPwc = db.prepare('SELECT 1 FROM socios WHERE nome=? UNION SELECT 1 FROM gerentes WHERE nome=?').get(nome, nome);
+      if (ehPwc) nome = ''; // era um sócio/gerente — descarta
+    }
+  } catch (_) {}
+  if (!nome) nome = 'o contato comercial do cliente';
+  return { nome, email: dem.contatoEmail || '', telefone: dem.contatoTelefone || '', financeiro: dem.financeiroEmail || '' };
+}
+
 // Última mensagem enviada pelo Sócio/Gerente (de='parceiro') naquela janela de conversa.
 function ultimaMensagemDoParceiro(historico) {
   if (!Array.isArray(historico)) return '';
@@ -310,17 +329,20 @@ function respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx, histo
     return `Show de bola, Samuel! Muito obrigado pela agilidade. 🙌 Já que ${refCod} está ativo, vou aproveitar e já te pedir a emissão da 1ª parcela de honorários dele — já estou te mandando por e-mail agora o pedido formal com os dados e os documentos desse projeto!`;
   }
 
-  // Operador pede o E-MAIL DO PRÓPRIO interlocutor (sócio/gerente) -> informa o corporativo dele
-  // + os contatos do cliente da demanda atual (para o operador anexar no chamado).
-  if (/\b(seu|teu)\b.*\be-?mail\b|\be-?mail\b.*\b(seu|teu|voc[êe]|contigo)\b|qual (o )?(seu|teu) e-?mail|me passa (o )?(seu|teu) e-?mail/.test(msg)) {
-    const meuEmail = dem && (dem.socioEmail || dem.gerenteEmail);
-    if (dem && (meuEmail || dem.contatoEmail || dem.financeiroEmail)) {
-      const partes = [];
-      if (meuEmail) partes.push(`Meu e-mail corporativo é ${meuEmail}`);
-      if (dem.cliente) partes.push(`e, da ${dem.cliente}, o contato é ${dem.contatoNome || 'o contato comercial'}${dem.contatoEmail ? ' (' + dem.contatoEmail + ')' : ''}${dem.financeiroEmail ? ' e o financeiro é ' + dem.financeiroEmail : ''}`);
-      return `Oi Samuel! ${partes.join(' ')}. Já estou te mandando por e-mail formalizando esses dados pra você anexar no chamado. 👍`;
+  // Operador pede o E-MAIL DO PRÓPRIO interlocutor -> o e-mail SEMPRE deriva do NOME DA JANELA ATIVA
+  // (parceiro), NUNCA do socio_nome/gerente_nome do registro do banco (bug do carlos.drummond).
+  if (/\b(seu|teu)\b.*\be-?mail\b|\be-?mail\b.*\b(seu|teu|voc[êe]|contigo)\b|qual (o )?(seu|teu) e-?mail|me passa (o )?(seu|teu) e-?mail|seu contato|teu contato/.test(msg)) {
+    const meuEmail = emailCorp(parceiro);   // felipe.barros@corp.com.br — do interlocutor da conversa
+    const partes = [`Meu e-mail corporativo é ${meuEmail}`];
+    // Contato do cliente: só o contato REAL do cliente (nunca nome de outro sócio/gerente da lista).
+    const contatoCliente = contatoDoClienteSeguro(dem);
+    if (dem && dem.cliente && (contatoCliente.email || contatoCliente.financeiro)) {
+      let t = `e, da ${dem.cliente}, o contato é ${contatoCliente.nome}`;
+      if (contatoCliente.email) t += ` (${contatoCliente.email})`;
+      if (contatoCliente.financeiro) t += ` e o financeiro é ${contatoCliente.financeiro}`;
+      partes.push(t);
     }
-    return `Oi Samuel! Já te mando por e-mail meu contato corporativo e os dados do cliente pra você anexar no chamado. 👍`;
+    return `Oi Samuel! ${partes.join(' ')}. Já te mando por e-mail esses dados de contato pra você anexar no chamado. 👍`;
   }
 
   // Operador pede a OPPORTUNITY ID / OPP LINE ITEM (dados confidenciais do Salesforce) -> informa
@@ -337,13 +359,13 @@ function respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx, histo
     return `Oi Samuel! Deixa eu puxar a Opportunity ID e o OPP Line Item certinhos da demanda e já te mando por e-mail pra você anexar no chamado. 👍`;
   }
 
-  // Falta e-mail/nome de contato (para Pricing Tool ou NF).
+  // Falta e-mail/nome de contato (para Pricing Tool ou NF) — contato do CLIENTE (nunca sócio/gerente).
   if (/(e-?mail|contato|telefone).*(falta|n[ãa]o (tem|veio|há|ha)|passa|me (manda|passa|informa))|preciso d[eo].*(e-?mail|contato)/.test(msg) || (/contato|e-?mail/.test(msg) && /pricing|nota|nf/.test(msg))) {
-    // 1º: contatos REAIS da demanda recebida do interlocutor (nunca inventa domínio).
-    if (dem && dem.cliente && (dem.contatoEmail || dem.financeiroEmail)) {
-      const fin = dem.financeiroEmail ? ` e o financeiro/contas a pagar é ${dem.financeiroEmail}` : '';
-      const tel = dem.contatoTelefone ? ` (tel. ${dem.contatoTelefone})` : '';
-      return `Oi Samuel, tudo bem? Opa, falha minha naquele e-mail! O contato principal da ${dem.cliente} é ${dem.contatoNome || 'o comercial'}${dem.contatoEmail ? ' (' + dem.contatoEmail + ')' : ''}${tel}${fin}. Já estou te mandando um e-mail formalizando esses dados agora!`;
+    const c = contatoDoClienteSeguro(dem);
+    if (dem && dem.cliente && (c.email || c.financeiro)) {
+      const fin = c.financeiro ? ` e o financeiro/contas a pagar é ${c.financeiro}` : '';
+      const tel = c.telefone ? ` (tel. ${c.telefone})` : '';
+      return `Oi Samuel, tudo bem? Opa, falha minha naquele e-mail! O contato principal da ${dem.cliente} é ${c.nome}${c.email ? ' (' + c.email + ')' : ''}${tel}${fin}. Já estou te mandando um e-mail formalizando esses dados agora!`;
     }
     return `Oi Samuel! Opa, deixa eu puxar o contato certo do cliente aqui e já te mando por e-mail formalizando o nome, e-mail e telefone pra você colocar na Pricing/NF. 👍`;
   }
@@ -480,7 +502,10 @@ function extrairTagFormalizacao(texto) {
 // Converte o 'tipo' do roteador offline no ID de processo (catálogo real do app).
 function tipoParaProcesso(tipo) {
   const mapa = {
-    proxima_etapa: '06', pricing: '02', contato: '06', opp: '02', cnpj: '06',
+    proxima_etapa: '06', pricing: '02',
+    // Pedidos de DADO CADASTRAL/CONTATO/OPP NUNCA viram Emissão de Honorários (06):
+    // formalizam um documento de Dados/Cadastro (13), sem disparar PDF de faturamento.
+    contato: '13', opp: '13', cnpj: '13',
     cce: '10', po: '06', cancelamento: '09', risk: '02', wo: '08', generico: null
   };
   return mapa[tipo] || null;
@@ -620,6 +645,9 @@ function montarPrompt(parceiro, papel, ctxOp, formalizar) {
     '- CONTINUIDADE: se há CONTEXTO ATIVO, toda resposta trata SÓ daquele Cliente/PEP, mesmo em mensagens curtas ("ok", "preciso dos dados", "fico no aguardo"). NUNCA troque de cliente sem o Samuel citar outro.',
     '- RESPOSTAS CURTAS: se o Samuel responder só "sim"/"não"/"pode"/"ok"/"isso", isso é a RESPOSTA à SUA última pergunta no histórico. Interprete pela sua última fala e responda diretamente (ex.: se você perguntou se o faturamento segue o escritório do PEP e ele disse "sim", agradeça e confirme que vai seguir o escritório do PEP daquele cliente). NUNCA peça "me diz o cliente/chamado".',
     '- Use SEMPRE os dados exatos (cliente, BP, CNPJ, PEP, contatos, valores, OPP) do contexto. NUNCA invente cliente, e-mail, CNPJ, BP, valor ou protocolo. Dado inexistente: diga que vai confirmar.',
+    '- SUA IDENTIDADE: você é EXATAMENTE ' + parceiro + '. Se o Samuel pedir o seu e-mail, responda com ' + emailCorp(parceiro) + ' (derivado do SEU nome) — NUNCA com o e-mail de outro sócio/gerente do registro.',
+    '- CONTATO DO CLIENTE: ao passar o contato do cliente, use um contato do próprio cliente — NUNCA o nome de outro sócio/gerente da PwC.',
+    '- Pedido de dado cadastral/contato (ex.: "seu email", "contato do cliente") é CADASTRO, não faturamento: se formalizar, use processo 13 (Dados/Cadastro). NUNCA dispare Emissão de Honorários (06) por um pedido de contato.',
     '- Opportunity ID / OPP Line Item são confidenciais (não aparecem nos tamborzinhos): se pedirem, informe os valores exatos da demanda e formalize por e-mail.',
     '- CRONOLOGIA: Pricing só antes de abrir o Projeto (02); Faturamento (06)/Alteração (05) só com PEP Ativo; Write Off (08)/Encerramento (11) só depois de haver faturamento; Reabertura (12) só se o PEP está Encerrado. Não sugira processo fora de ordem.',
     '',
@@ -701,4 +729,3 @@ export function mensagemEspontanea() {
   ];
   return { parceiro, papel, texto: duvidas[Math.floor(Math.random() * duvidas.length)], tipo: 'duvida', formal: null };
 }
-function emailCorp(nome) { return nome ? String(nome).toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br' : null; }

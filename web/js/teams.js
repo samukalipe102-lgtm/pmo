@@ -28,11 +28,13 @@
     });
     async function atualizarIA() {
       iaStatus.textContent = 'IA Teams: verificando…'; iaStatus.className = 'tm-ia-status';
+      // Timeout curto (5s): nunca deixa o selo preso em "verificando…".
+      const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000));
       try {
-        const r = await API.geminiStatus();
-        if (r.ativo) { iaStatus.textContent = 'IA Teams: Gemini Ativo'; iaStatus.classList.add('ok'); }
-        else { iaStatus.textContent = 'IA Teams: Sem Chave (Modo Offline) — clique p/ colar'; iaStatus.classList.add('off'); }
-      } catch (_) { iaStatus.textContent = 'IA Teams: indisponível'; iaStatus.classList.add('off'); }
+        const r = await Promise.race([API.geminiStatus(), timeout]);
+        if (r && r.ativo) { iaStatus.textContent = 'IA Teams: Gemini Online'; iaStatus.className = 'tm-ia-status ok'; }
+        else { iaStatus.textContent = 'IA Teams: Offline (clique p/ configurar chave Gemini)'; iaStatus.className = 'tm-ia-status off'; }
+      } catch (_) { iaStatus.textContent = 'IA Teams: Offline (clique p/ configurar chave Gemini)'; iaStatus.className = 'tm-ia-status off'; }
     }
     const header = el('div', { class: 'tm-header' }, [headerTxt, iaStatus]);
     atualizarIA();
