@@ -319,6 +319,7 @@ h2.page-title { font-size: 13px; color: #2a4059; margin: 4px 0 8px; }
 .tm-balloon { max-width: 70%; padding: 8px 12px; border-radius: 8px; font-size: 13px; line-height: 1.35; }
 .tm-balloon.them { background: #fff; border: 1px solid #e0e0e8; align-self: flex-start; }
 .tm-balloon.me { background: #e1dfff; align-self: flex-end; }
+.tm-sysmsg { align-self: center; background: #e8f0e8; border: 1px solid #b7d4b7; color: #2b6b35; font-size: 11px; padding: 5px 10px; border-radius: 12px; max-width: 80%; text-align: center; }
 .tm-balloon-ts { font-size: 9px; color: #999; margin-top: 3px; text-align: right; }
 .tm-footer { display: flex; align-items: flex-end; gap: 6px; padding: 8px; border-top: 1px solid #e5e5e5; }
 .tm-input { flex: 1; height: 38px; max-height: 90px; resize: vertical; border: 1px solid #d1d1d1; border-radius: 6px; padding: 8px; font-family: inherit; font-size: 13px; }

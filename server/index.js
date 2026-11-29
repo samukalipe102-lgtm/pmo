@@ -438,9 +438,37 @@ export async function startServer({ userDataPath } = {}) {
       const { parceiro, papel, texto } = req.body || {};
       if (!parceiro || !texto) return res.status(400).json({ error: 'parceiro e texto obrigatórios' });
       db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,ts) VALUES (?,?,?,?,?)').run(parceiro, papel || '', 'operador', texto, nowBR());
-      const resposta = await responderChat({ mensagem: texto, parceiro, papel: papel || 'Gerente' });
-      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,ts) VALUES (?,?,?,?,?)').run(parceiro, papel || '', 'parceiro', resposta, nowBR());
-      res.json({ resposta, ts: nowBR() });
+      const out = await responderChat({ mensagem: texto, parceiro, papel: papel || 'Gerente' });
+      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,ts) VALUES (?,?,?,?,?)').run(parceiro, papel || '', 'parceiro', out.resposta, nowBR());
+
+      // FORMALIZAÇÃO: se o alinhamento pediu formalização, dispara e-mail real (Gmail) com PDF em 1 página.
+      let formalizado = null;
+      if (out.formalizar) {
+        try {
+          const docsMod = await import('./pdf/docs.js');
+          const ctxF = { ...out.formalizar, dataHora: nowBR() };
+          const pdf = await docsMod.docFormalizacao(ctxF);
+          // Responde na thread do chamado, se existir.
+          let threadId = null, assuntoBase = ctxF.titulo;
+          if (ctxF.protocolo) {
+            const ch = db.prepare('SELECT gmail_thread_id, gmail_subject FROM chamados WHERE protocolo=?').get(ctxF.protocolo);
+            if (ch) { threadId = ch.gmail_thread_id || null; if (ch.gmail_subject) assuntoBase = 'Re: ' + ch.gmail_subject; }
+          }
+          const sent = await sendEmail({
+            to: getConfig().operador.email,
+            subject: `${assuntoBase}${ctxF.protocolo ? ' — Chamado ' + ctxF.protocolo : ''}`,
+            bodyText: `Olá Samuel,\n\nConforme alinhamos no Teams, segue a formalização em anexo para você anexar ao chamado${ctxF.protocolo ? ' ' + ctxF.protocolo : ''}.\n\nAbraço,\n${parceiro} • ${papel || ''}`,
+            threadId: threadId || undefined,
+            attachments: [{ filename: ctxF.arquivo, content: pdf, mime: 'application/pdf' }]
+          });
+          if (ctxF.protocolo) {
+            db.prepare('INSERT INTO emails (protocolo,direcao,de,para,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?,?)')
+              .run(ctxF.protocolo, 'recebido', parceiro, getConfig().operador.email, assuntoBase, 'Formalização via Teams->Gmail', sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify([ctxF.arquivo]), nowBR());
+          }
+          formalizado = { arquivo: ctxF.arquivo, mode: sent.mode, protocolo: ctxF.protocolo || null };
+        } catch (e) { formalizado = { erro: e.message }; }
+      }
+      res.json({ resposta: out.resposta, ts: nowBR(), formalizado });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
   // Mensagem espontânea de um parceiro (polling leve do frontend).

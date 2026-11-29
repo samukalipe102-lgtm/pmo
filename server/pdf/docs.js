@@ -391,6 +391,50 @@ export async function docConfirmacaoPep(ctx) {
   return render(d);
 }
 
+// Termo de formalização de decisão alinhada no Teams (e-mail auditável, 1 página A4).
+export async function docFormalizacao(ctx) {
+  const d = doc();
+  timbre(d, ctx.titulo || 'Formalização de Decisão (PMO)', 'Registro formal — alinhado no chat e formalizado por e-mail');
+  cabecalhoEmail(d, {
+    de: `${ctx.parceiro || 'Responsável'} <${String(ctx.parceiro || 'responsavel').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(/\s+/g, '.')}@corp.com.br> (${ctx.papel || 'Gerente'})`,
+    para: 'Samuel Filipe — PMO <samuelfilipesouzas@gmail.com>',
+    data: ctx.dataHora || new Date().toLocaleString('pt-BR'),
+    assunto: (ctx.titulo || 'Formalização') + (ctx.protocolo ? ' — Chamado ' + ctx.protocolo : '')
+  });
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#334155').text('Resumo da decisão', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  const linhas = [
+    ['Chamado PMO', ctx.protocolo || '-'],
+    ['Cliente', ctx.cliente || '-'],
+    ['Projeto / PEP', ctx.pep || '-']
+  ];
+  if (ctx.honorarioBruto != null) linhas.push(['Honorário Bruto (Pricing)', 'R$ ' + brl(ctx.honorarioBruto)]);
+  if (ctx.valorProposta != null) linhas.push(['Valor da Proposta (OPP)', 'R$ ' + brl(ctx.valorProposta)]);
+  grid2(d, linhas);
+  d.moveDown(0.2);
+  d.font('Helvetica').fontSize(9.5).fillColor('#111').text(
+    textoFormalizacao(ctx), MARGIN, d.y, { width: W(d) });
+  d.fillColor('#000').moveDown(0.8);
+  badgeRow(d, [['STATUS: FORMALIZADO POR E-MAIL', '#1E8E3E']]);
+  d.moveDown(0.4);
+  d.font('Helvetica').fontSize(8.5).fillColor('#444')
+    .text(`Assinatura eletrônica: ${ctx.parceiro || ''} — ${ctx.papel || ''}\nFormalizado em ${ctx.dataHora || new Date().toLocaleString('pt-BR')}`, MARGIN, d.y, { width: 300 });
+  d.fillColor('#000');
+  footer(d);
+  return render(d);
+}
+function textoFormalizacao(ctx) {
+  const t = ctx.tipo;
+  if (t === 'pricing') return `Confirmo a autorização do ajuste de distribuição de horas na Pricing Tool do chamado ${ctx.protocolo || ''}, mantendo o Honorário Bruto alinhado ao valor da Opportunity (OPP). Podem seguir com a submissão/aprovação.`;
+  if (t === 'po') return `Segue o Pedido de Compra (PO) do cliente referente ao chamado ${ctx.protocolo || ''} para anexo e emissão da Nota Fiscal.`;
+  if (t === 'cancelamento') return `Aprovo formalmente o cancelamento da Nota Fiscal do chamado ${ctx.protocolo || ''}, na condição de Tax Controller, conforme alinhado.`;
+  if (t === 'aceite') return `Segue o Aceite Formal do Cliente referente ao chamado ${ctx.protocolo || ''} para prosseguimento.`;
+  if (t === 'risk') return `Confirmo que o processo de Risk / Acceptance Summary do chamado ${ctx.protocolo || ''} está concluído e aprovado.`;
+  if (t === 'parcelas') return `Autorizo o ajuste de parcelas/prazo de pagamento do chamado ${ctx.protocolo || ''} conforme o contrato/PO assinado.`;
+  if (t === 'wo') return `Autorizo a solicitação de Write Off / Transferência de lançamentos referente ao chamado ${ctx.protocolo || ''} antes do encerramento.`;
+  return `Formalizo a decisão alinhada referente ao chamado ${ctx.protocolo || ''}, conforme conversado.`;
+}
+
 export async function docGenerico(ctx, { titulo, subtitulo, linhas }) {
   const d = doc();
   timbre(d, titulo, subtitulo);

@@ -28,6 +28,11 @@
     root.appendChild(wrap);
 
     function addMsg(de, texto, ts) {
+      if (de === 'sistema') {
+        msgs.appendChild(el('div', { class: 'tm-sysmsg', text: texto }));
+        msgs.scrollTop = msgs.scrollHeight;
+        return;
+      }
       const b = el('div', { class: 'tm-balloon ' + (de === 'operador' ? 'me' : 'them') }, [
         el('div', { class: 'tm-balloon-txt', text: texto }),
         el('div', { class: 'tm-balloon-ts', text: ts || '' })
@@ -58,8 +63,14 @@
       sendBtn.disabled = true;
       try {
         const out = await API.chatEnviar({ parceiro: state.parceiro, papel: state.papel, texto: txt });
-        // pequeno atraso natural
-        setTimeout(() => addMsg('parceiro', out.resposta, out.ts), 500);
+        setTimeout(() => {
+          addMsg('parceiro', out.resposta, out.ts);
+          // Se houve formalização automática por e-mail, mostra um aviso/sistema no chat.
+          if (out.formalizado && !out.formalizado.erro) {
+            const modo = out.formalizado.mode === 'gmail' ? 'enviado no Gmail' : 'gerado (.eml offline)';
+            addMsg('sistema', `📧 Formalização ${modo}: ${out.formalizado.arquivo}${out.formalizado.protocolo ? ' (Chamado ' + out.formalizado.protocolo + ')' : ''}. Disponível para anexar ao chamado.`, out.ts);
+          }
+        }, 500);
       } catch (e) { toast('Erro: ' + e.message, 'err'); }
       sendBtn.disabled = false;
     }
