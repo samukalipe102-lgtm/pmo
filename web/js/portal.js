@@ -46,7 +46,6 @@
     root.appendChild(el('div', { class: 'pc-discreto' }, [
       el('a', { href: '#', text: 'Pricing Tool', onclick: (e) => { e.preventDefault(); App.navigate('pricing'); } }),
       el('a', { href: '#', text: 'Receber Demanda', onclick: (e) => { e.preventDefault(); App.navigate('demanda'); } }),
-      el('a', { href: '#', text: '💬 Teams / Chat', onclick: (e) => { e.preventDefault(); App.navigate('teams'); } }),
       el('a', { href: '#', text: 'Status Gmail', onclick: (e) => { e.preventDefault(); App.navigate('gmail'); } })
     ]));
 

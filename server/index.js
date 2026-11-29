@@ -14,8 +14,7 @@ import { seedKb } from './kb.js';
 import { seedBase } from './seed.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
 import { SOCIOS as SOCIOS_SEED, GERENTES as GERENTES_SEED, CENTROS_CUSTO as CENTROS_SEED } from './seed-data.js';
-import { responderChat, mensagemEspontanea } from './chat.js';
-import { testarGemini } from './gemini.js';
+
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(__dirname, '..', 'web');
@@ -327,45 +326,15 @@ export async function startServer({ userDataPath } = {}) {
   // ---------- Gmail OAuth ----------
   app.get('/api/gmail/status', (req, res) => {
     const c = getConfig();
-    res.json({ connected: isConnected(), email: c.gmail.connectedEmail, hasCreds: !!(c.gmail.clientId && c.gmail.clientSecret), hasGemini: !!c.gemini.apiKey });
+    res.json({ connected: isConnected(), email: c.gmail.connectedEmail, hasCreds: !!(c.gmail.clientId && c.gmail.clientSecret) });
   });
   app.post('/api/gmail/creds', (req, res) => {
-    const { clientId, clientSecret, geminiKey } = req.body || {};
+    const { clientId, clientSecret } = req.body || {};
     const patch = { gmail: {} };
     if (clientId !== undefined) patch.gmail.clientId = clientId;
     if (clientSecret !== undefined) patch.gmail.clientSecret = clientSecret;
-    if (geminiKey !== undefined) patch.gemini = { apiKey: geminiKey };
     saveConfig(patch);
     res.json({ ok: true });
-  });
-  // Salvar SOMENTE a chave Gemini (campo rápido do Teams/Configurações).
-  app.post('/api/gemini/key', (req, res) => {
-    const { apiKey } = req.body || {};
-    saveConfig({ gemini: { apiKey: String(apiKey || '').trim() } });
-    res.json({ ok: true });
-  });
-  // Indicador real "IA Teams: Gemini Ativo / Offline" — testa a chave de fato no endpoint.
-  app.get('/api/gemini/status', async (req, res) => {
-    try { const r = await testarGemini(); res.json(r); }
-    catch (e) { res.json({ ativo: false, motivo: 'erro', detalhe: e.message }); }
-  });
-  // Modal do Teams: salva a chave no config.json (userData), atualiza em memória e TESTA na hora.
-  app.post('/api/teams/config', async (req, res) => {
-    try {
-      const apiKey = String((req.body || {}).apiKey || '').trim();
-      if (!apiKey) return res.json({ ok: false, error: 'Chave vazia.' });
-      saveConfig({ gemini: { apiKey } });          // persiste + atualiza o cache em memória (sem reiniciar)
-      const r = await testarGemini();              // testa AI Studio (x-goog-api-key) -> Vertex Express
-      if (r.ativo && r.cota) {
-        // HTTP 429: a chave É VÁLIDA, só a cota diária do free tier acabou -> salva e ativa mesmo assim.
-        res.json({ ok: true, model: r.modelo || 'gemini-2.5-flash-lite', mode: r.mode, cota: true, aviso: 'Chave válida e salva! A cota gratuita de hoje atingiu o limite — a IA volta a responder quando a cota renovar (ou use outra chave). ' + (r.erro || '') });
-      } else if (r.ativo) {
-        res.json({ ok: true, model: r.modelo || 'gemini-2.5-flash-lite', mode: r.mode });
-      } else {
-        // Mostra a mensagem REAL retornada pela API do Google (error.message), não genérica.
-        res.json({ ok: false, error: r.erro || (r.motivo === 'sem_chave' ? 'Chave não reconhecida.' : 'A API do Gemini recusou a chave.') });
-      }
-    } catch (e) { res.json({ ok: false, error: e.message }); }
   });
   app.get('/api/gmail/auth-url', (req, res) => {
     try { res.json({ url: getAuthUrl() }); } catch (e) { res.status(400).json({ error: e.message }); }
@@ -443,7 +412,7 @@ export async function startServer({ userDataPath } = {}) {
         .run('recebido', demanda.actors.gerente, getConfig().operador.email, demanda.subject, demanda.body,
           sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(demanda.attachments.map(a => a.filename)), nowBR());
 
-      // PERSISTE a demanda completa para o Teams ler (fonte da verdade por sócio/gerente).
+      // PERSISTE a demanda completa (fonte da verdade por sócio/gerente) para consultas internas.
       const c = demanda.ctx || {};
       const emailDe = (nome) => nome ? String(nome).toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br' : null;
       // Vínculo numérico ao Projeto/PEP real (quando a demanda é de um serviço pós-abertura).
@@ -493,148 +462,6 @@ export async function startServer({ userDataPath } = {}) {
         .run(ch.protocolo, nowBR(), 'email_enviado', `Resposta enviada ao solicitante`, JSON.stringify({ gmail_message_id: sent.gmail_message_id, mode: sent.mode }));
       res.json({ mode: sent.mode, gmail_message_id: sent.gmail_message_id });
     } catch (e) { res.status(500).json({ error: e.message }); }
-  });
-
-  // ---------- Chat (Teams) ----------
-  app.get('/api/chat/parceiros', (req, res) => {
-    const socios = db.prepare('SELECT nome,email,escritorio FROM socios ORDER BY nome').all().map(s => ({ ...s, papel: 'Sócio' }));
-    const gerentes = db.prepare('SELECT nome,email,escritorio FROM gerentes ORDER BY nome').all().map(g => ({ ...g, papel: 'Gerente' }));
-    res.json({ gerentes, socios });
-  });
-  app.get('/api/chat/historico', (req, res) => {
-    const parceiro = String(req.query.parceiro || '');
-    const rows = db.prepare('SELECT de,texto,ts FROM chat_mensagens WHERE parceiro=? ORDER BY id').all(parceiro);
-    // Ao abrir a conversa, marca as mensagens do parceiro como lidas (zera o badge daquele contato).
-    db.prepare("UPDATE chat_mensagens SET lida=1 WHERE parceiro=? AND de='parceiro' AND lida=0").run(parceiro);
-    db.prepare('UPDATE notificacoes SET lida=1 WHERE parceiro=? AND lida=0').run(parceiro);
-    res.json(rows);
-  });
-
-  // Corpo do e-mail de formalização com o QUADRO COMPLETO de dados (nunca texto resumido).
-  function corpoFormalizacao(ctxF, parceiro, papel) {
-    const L = [];
-    const add = (k, v) => { if (v !== undefined && v !== null && v !== '') L.push(`• ${k}: ${v}`); };
-    const brl = (v) => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
-    add('Cliente', ctxF.cliente); add('Número do Cliente (BP)', ctxF.bp); add('CNPJ', ctxF.cnpj);
-    add('Número do Projeto', ctxF.projeto || (ctxF.pep ? String(ctxF.pep).split('-B.')[0] : ''));
-    add('Código do PEP', ctxF.pep);
-    add('Empresa Contratada', ctxF.empresa); add('Escritório / Filial', ctxF.escritorio);
-    add('Sócio', ctxF.socio); add('Gerente', ctxF.gerente);
-    if (ctxF.tipo === 'wo') {
-      add('Tipo de Baixa', ctxF.tipoBaixa); add('Período de Referência', ctxF.periodoRef);
-      add('Quantidade de Horas', ctxF.horasWo); add('Valor Total do Write Off', ctxF.valorWo != null ? brl(ctxF.valorWo) : '');
-      add('Centro de Custo Impactado', ctxF.centroCusto); add('Justificativa', ctxF.justificativaWo);
-    }
-    if (ctxF.opportunityId) add('Opportunity ID', ctxF.opportunityId);
-    if (ctxF.oppLineItem) add('OPP Line Item', ctxF.oppLineItem);
-    const quadro = L.length ? `\n\nDados para o chamado:\n${L.join('\n')}` : '';
-    const onde = ctxF.protocolo ? 'ao chamado ' + ctxF.protocolo : 'no chamado';
-    return `Olá Samuel,\n\nConforme alinhamos no Teams, segue a formalização para você anexar ${onde}.${quadro}\n\nAbraço,\n${parceiro} • ${papel || ''}`;
-  }
-
-  // Dispara a formalização (e-mail real + PDF(s) 1 página A4) e registra. Reutilizado pelo chat e pelas espontâneas.
-  async function dispararFormalizacao(formal, parceiro, papel) {
-    const docsMod = await import('./pdf/docs.js');
-    const ctxF = { ...formal, dataHora: nowBR() };
-    // Anexos por processo (todos no template executivo, 1 página A4 cada):
-    // Write Off (08): Aprovação do Sócio + Extrato de WIP. Reabertura (12): Espelho + Autorização. Demais: 1 PDF.
-    let attachments;
-    if (Array.isArray(ctxF.anexosMulti) && ctxF.anexosMulti.includes('writeoff')) {
-      attachments = [
-        { filename: 'Aprovacao_Socio_WriteOff.pdf', content: await docsMod.docWriteOffAprovacao(ctxF), mime: 'application/pdf' },
-        { filename: 'Extrato_WIP_Horas_Despesas.pdf', content: await docsMod.docExtratoWip(ctxF), mime: 'application/pdf' }
-      ];
-    } else if (ctxF.processoId === '12') {
-      attachments = [
-        { filename: 'Espelho_Status_Encerrado_SAP.pdf', content: await docsMod.docFormalizacao({ ...ctxF, titulo: 'Espelho de Status — PEP Encerrado (SAP)' }), mime: 'application/pdf' },
-        { filename: 'Autorizacao_Excepcional_Socio_Reabertura.pdf', content: await docsMod.docFormalizacao({ ...ctxF, titulo: 'Autorização Excepcional de Reabertura (Sócio)' }), mime: 'application/pdf' }
-      ];
-    } else {
-      attachments = [{ filename: ctxF.arquivo || 'Formalizacao_PMO.pdf', content: await docsMod.docFormalizacao(ctxF), mime: 'application/pdf' }];
-    }
-    // Assunto/thread: só usa "Chamado XXXXXXX" se houver chamado REAL vinculado.
-    let threadId = null;
-    let assuntoBase = ctxF.titulo + (ctxF.cliente ? ' — ' + ctxF.cliente : '');
-    if (ctxF.protocolo) {
-      const ch = db.prepare('SELECT gmail_thread_id, gmail_subject FROM chamados WHERE protocolo=?').get(ctxF.protocolo);
-      if (ch) { threadId = ch.gmail_thread_id || null; if (ch.gmail_subject) assuntoBase = 'Re: ' + ch.gmail_subject; }
-    }
-    const sent = await sendEmail({
-      to: getConfig().operador.email,
-      subject: `${assuntoBase}${ctxF.protocolo ? ' — Chamado ' + ctxF.protocolo : ''}`,
-      bodyText: corpoFormalizacao(ctxF, parceiro, papel),
-      threadId: threadId || undefined,
-      attachments
-    });
-    if (ctxF.protocolo) {
-      db.prepare('INSERT INTO emails (protocolo,direcao,de,para,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?,?)')
-        .run(ctxF.protocolo, 'recebido', parceiro, getConfig().operador.email, assuntoBase, 'Formalização via Teams->Gmail', sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(attachments.map(a => a.filename)), nowBR());
-    }
-    return { arquivo: attachments.map(a => a.filename).join(' + '), arquivos: attachments.map(a => a.filename), mode: sent.mode, protocolo: ctxF.protocolo || null };
-  }
-
-  app.post('/api/chat/enviar', async (req, res) => {
-    try {
-      const { parceiro, papel, texto } = req.body || {};
-      if (!parceiro || !texto) return res.status(400).json({ error: 'parceiro e texto obrigatórios' });
-      // Histórico ANTES de inserir a mensagem atual (a atual vai como último turno 'user' na LLM,
-      // evitando duplicar). Inclui as mensagens PROATIVAS já gravadas (role 'parceiro').
-      const historico = db.prepare('SELECT de,texto,ts FROM chat_mensagens WHERE parceiro=? ORDER BY id DESC LIMIT 15').all(parceiro).reverse();
-      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,1,?)').run(parceiro, papel || '', 'operador', texto, nowBR());
-      const out = await responderChat({ mensagem: texto, parceiro, papel: papel || 'Gerente', historico });
-      db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,1,?)').run(parceiro, papel || '', 'parceiro', out.resposta, nowBR());
-
-      let formalizado = null;
-      if (out.formalizar) {
-        try { formalizado = await dispararFormalizacao(out.formalizar, parceiro, papel); }
-        catch (e) { formalizado = { erro: e.message }; }
-      }
-      res.json({ resposta: out.resposta, ts: nowBR(), formalizado });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-  });
-
-  // Mensagem PROATIVA de um parceiro (polling leve do front OU botão "Simular").
-  // Se for pedido de processo, dispara AUTOMATICAMENTE o e-mail formal (nenhum processo anda só pelo chat).
-  // Gera a mensagem proativa. O REMETENTE é decidido por mensagemEspontanea (sócio/gerente REAL do
-  // projeto/demanda) — nunca um terceiro. Proativa NÃO dispara e-mail sozinha (só urgência/dúvida).
-  async function gerarEspontanea() {
-    const out = mensagemEspontanea();
-    if (!out || !out.texto || !out.parceiro) return null;
-    const ts = nowBR();
-    db.prepare('INSERT INTO chat_mensagens (parceiro,papel,de,texto,lida,ts) VALUES (?,?,?,?,0,?)').run(out.parceiro, out.papel, 'parceiro', out.texto, ts);
-    db.prepare('INSERT INTO notificacoes (parceiro,papel,texto,tipo,formalizado,lida,ts) VALUES (?,?,?,?,?,0,?)')
-      .run(out.parceiro, out.papel, out.texto, out.tipo, null, ts);
-    return { parceiro: out.parceiro, papel: out.papel, texto: out.texto, tipo: out.tipo, formalizado: null, ts };
-  }
-
-  // Polling (a cada 10–15 min no front): às vezes gera uma mensagem proativa.
-  app.get('/api/chat/espontanea', async (req, res) => {
-    try {
-      if (!req.query.force && Math.random() > 0.5) return res.json({ texto: null }); // frequência moderada
-      const out = await gerarEspontanea();
-      res.json(out || { texto: null });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-  });
-
-  // Lista notificações não lidas (para badge/toast) e contagem por parceiro.
-  app.get('/api/notificacoes', (req, res) => {
-    const naoLidas = db.prepare('SELECT id,parceiro,papel,texto,tipo,formalizado,ts FROM notificacoes WHERE lida=0 ORDER BY id DESC LIMIT 20').all()
-      .map(n => ({ ...n, formalizado: n.formalizado ? JSON.parse(n.formalizado) : null }));
-    const porParceiro = db.prepare("SELECT parceiro, COUNT(*) n FROM chat_mensagens WHERE de='parceiro' AND lida=0 GROUP BY parceiro").all();
-    const total = porParceiro.reduce((s, r) => s + r.n, 0);
-    res.json({ naoLidas, porParceiro, total });
-  });
-  // Marca as notificações/mensagens de um parceiro (ou todas) como lidas.
-  app.post('/api/notificacoes/ler', (req, res) => {
-    const p = (req.body || {}).parceiro;
-    if (p) {
-      db.prepare("UPDATE chat_mensagens SET lida=1 WHERE parceiro=? AND de='parceiro' AND lida=0").run(p);
-      db.prepare('UPDATE notificacoes SET lida=1 WHERE parceiro=? AND lida=0').run(p);
-    } else {
-      db.prepare("UPDATE chat_mensagens SET lida=1 WHERE de='parceiro' AND lida=0").run();
-      db.prepare('UPDATE notificacoes SET lida=1 WHERE lida=0').run();
-    }
-    res.json({ ok: true });
   });
 
   // ---------- Base de Conhecimento ----------

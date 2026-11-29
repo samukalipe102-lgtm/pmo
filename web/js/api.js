@@ -31,21 +31,12 @@ const API = {
   aprovarPricing: (id) => API.post('/api/pricing/' + id + '/aprovar', {}),
   gmailStatus: () => API.get('/api/gmail/status'),
   gmailCreds: (b) => API.post('/api/gmail/creds', b),
-  geminiStatus: () => API.get('/api/gemini/status'),
-  geminiKey: (apiKey) => API.post('/api/gemini/key', { apiKey }),
-  teamsConfig: (apiKey) => API.post('/api/teams/config', { apiKey }),
   gmailAuthUrl: () => API.get('/api/gmail/auth-url'),
   gmailExchange: (code) => API.post('/api/gmail/exchange', { code }),
   gmailConnectUrl: () => API.post('/api/gmail/connect-url', {}),
   gmailConnectWait: () => API.post('/api/gmail/connect-wait', {}),
   demanda: (servicoId) => API.post('/api/demanda', { servicoId }),
   kb: (q = '') => API.get('/api/kb' + (q ? '?q=' + encodeURIComponent(q) : '')),
-  chatParceiros: () => API.get('/api/chat/parceiros'),
-  chatHistorico: (parceiro) => API.get('/api/chat/historico?parceiro=' + encodeURIComponent(parceiro)),
-  chatEnviar: (b) => API.post('/api/chat/enviar', b),
-  chatEspontanea: (parceiro, papel, force) => API.get('/api/chat/espontanea?' + new URLSearchParams(Object.fromEntries(Object.entries({ parceiro: parceiro || '', papel: papel || '', force: force ? '1' : '' }).filter(([, v]) => v)))),
-  notificacoes: () => API.get('/api/notificacoes'),
-  notificacoesLer: (parceiro) => API.post('/api/notificacoes/ler', parceiro ? { parceiro } : {}),
   kbArtigo: (slug) => API.get('/api/kb/' + slug)
 };
 window.API = API;

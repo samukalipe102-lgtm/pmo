@@ -12,24 +12,22 @@
     const statusBox = el('fieldset', {}, [el('legend', { text: 'Status Atual' })]);
     statusBox.appendChild(el('div', { html: 'Conectado: <strong>' + (st.connected ? 'SIM' : 'NÃO') + '</strong>' }));
     statusBox.appendChild(el('div', { text: 'E-mail conectado: ' + (st.email || '—') }));
-    statusBox.appendChild(el('div', { text: 'Credenciais salvas: ' + (st.hasCreds ? 'sim' : 'não') + ' | Gemini API: ' + (st.hasGemini ? 'sim' : 'não') }));
+    statusBox.appendChild(el('div', { text: 'Credenciais salvas: ' + (st.hasCreds ? 'sim' : 'não') }));
     root.appendChild(statusBox);
 
     // Credenciais
     const clientId = el('input', { type: 'text', style: 'width:420px;', placeholder: 'Google OAuth Client ID' });
     const clientSecret = el('input', { type: 'text', style: 'width:420px;', placeholder: 'Google OAuth Client Secret' });
-    const geminiKey = el('input', { type: 'text', style: 'width:420px;', placeholder: 'Gemini API Key' });
 
     const fld = (lbl, ctrl) => el('div', { class: 'row' }, [el('div', { class: 'field' }, [el('label', { text: lbl, style: 'min-width:140px;' }), ctrl])]);
     const credBox = el('fieldset', {}, [el('legend', { text: 'Credenciais (armazenadas localmente)' })]);
     credBox.appendChild(fld('Client ID', clientId));
     credBox.appendChild(fld('Client Secret', clientSecret));
-    credBox.appendChild(fld('Gemini API Key', geminiKey));
     credBox.appendChild(el('div', { class: 'btn-row' }, [
       el('button', {
         class: 'btn primary', text: 'Salvar Credenciais', onclick: async () => {
           try {
-            await API.gmailCreds({ clientId: clientId.value, clientSecret: clientSecret.value, geminiKey: geminiKey.value });
+            await API.gmailCreds({ clientId: clientId.value, clientSecret: clientSecret.value });
             toast('Credenciais salvas.', 'ok');
             render(root);
           } catch (e) { toast('Erro: ' + e.message, 'err'); }

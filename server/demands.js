@@ -1,5 +1,5 @@
 // Monta a demanda (e-mail do Gerente/Sócio) de cada serviço: corpo completo + MÚLTIPLOS
-// anexos PDF reais exigidos por serviço. Conteúdo gerado por IA (Gemini) com fallback offline.
+// anexos PDF reais exigidos por serviço. Conteúdo gerado por template local humanizado (sem IA).
 import { getService } from './catalog.js';
 import { gerarCorpoDemanda, randomActors } from './ai.js';
 import * as docs from './pdf/docs.js';

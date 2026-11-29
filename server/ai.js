@@ -1,7 +1,7 @@
 // Geração do corpo das demandas (e-mail humanizado do Gerente/Sócio ao PMO).
-// Com chave Gemini: redige com IA. Sem chave: template local humanizado por blocos.
+// Gera o corpo do e-mail de demanda com um template local humanizado por blocos
+// (sem dependência de IA/Gemini — o app roda 100%% offline via Gmail/Receber Demanda).
 import { getConfig } from './config.js';
-import { gerarTextoGemini, geminiConfigurado } from './gemini.js';
 
 const NOMES_GERENTES = ['Ana Beatriz Moraes', 'Carlos Henrique Dias', 'Fernanda Rocha', 'Rafael Antunes', 'Juliana Prado'];
 const NOMES_SOCIOS = ['Roberto Nogueira', 'Patrícia Villela', 'Marcelo Tavares', 'Letícia Camargo'];
@@ -20,25 +20,7 @@ export function randomActors() {
 function brl(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR'); }
 
 export async function gerarCorpoDemanda({ servico, ctx, actors, anexos = [] }) {
-  if (geminiConfigurado()) {
-    const text = await gerarTextoGemini(montarPrompt(servico, ctx, actors, anexos));
-    if (text) return text;
-  }
   return corpoHumanizado(servico, ctx, actors, anexos);
-}
-
-function montarPrompt(servico, ctx, a, anexos) {
-  return [
-    'Escreva um e-mail corporativo natural, em primeira pessoa, de um gerente/sócio para o colega Samuel do PMO.',
-    'Tom humano e cordial (como um colega escrevendo), em PARÁGRAFOS organizados por blocos — NÃO use listas com bolinhas (•) soltas de dezenas de itens.',
-    'Comece com "Olá Samuel, tudo bem?" e explique em 1-2 frases o que fechou e o que precisa.',
-    `Serviço solicitado: ${servico.nome} (${servico.caminhoNome}).`,
-    `Remetente: ${a.gerente}, cargo "${a.assinatura}". NÃO mencione "PwC".`,
-    'Depois do contexto, organize os dados em pequenos blocos com subtítulo (ex.: "Dados da área", "Cliente", "Projeto/Salesforce/Risk", "Equipe e horas", "Condições de faturamento"), cada bloco em frases/linhas curtas e legíveis.',
-    'INCLUA TODOS estes dados (não invente, use exatamente estes valores): ' + JSON.stringify(dadosCompletos(servico, ctx), null, 2),
-    'No final, cite os documentos anexos: ' + (anexos.join(', ') || 'nenhum') + ', e encerre cordialmente assinando com nome e cargo.',
-    'Não inclua nota de rodapé automática nem a palavra "treinamento".'
-  ].join('\n');
 }
 
 // Valor realista para cada campo do modal (para o bloco "Dados da Solicitação").

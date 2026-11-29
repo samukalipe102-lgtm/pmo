@@ -1,4 +1,4 @@
-// Configuração sensível (OAuth Gmail, chave Gemini) fica em userData/config.json,
+// Configuração sensível (apenas OAuth do Gmail) fica em userData/config.json,
 // FORA do binário .exe. Nunca versionada, nunca embutida.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,13 +27,10 @@ export function initConfig(userDataPath) {
     cache = defaultConfig();
     fs.writeFileSync(configPath, JSON.stringify(cache, null, 2));
   }
-  // A chave pode vir também do ambiente (GEMINI_API_KEY) quando o config.json não a tiver.
-  if ((!cache.gemini || !cache.gemini.apiKey) && process.env.GEMINI_API_KEY) {
-    cache.gemini = { ...(cache.gemini || {}), apiKey: String(process.env.GEMINI_API_KEY).trim() };
-  }
   return cache;
 }
 
+// config.json guarda APENAS as credenciais OAuth do Gmail e dados do operador (sem IA/Gemini).
 function defaultConfig() {
   return {
     operador: { nome: 'Samuel Filipe', email: 'samuelfilipesouzas@gmail.com' },
@@ -44,9 +41,6 @@ function defaultConfig() {
       redirectUri: 'http://127.0.0.1:53682/oauth2callback',
       refreshToken: '',
       connectedEmail: ''
-    },
-    gemini: {
-      apiKey: ''  // GEMINI_API_KEY (nível gratuito). Vazio = modo offline (gera demandas por template local).
     }
   };
 }
