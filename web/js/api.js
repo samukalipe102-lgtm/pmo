@@ -33,6 +33,7 @@ const API = {
   gmailCreds: (b) => API.post('/api/gmail/creds', b),
   geminiStatus: () => API.get('/api/gemini/status'),
   geminiKey: (apiKey) => API.post('/api/gemini/key', { apiKey }),
+  teamsConfig: (apiKey) => API.post('/api/teams/config', { apiKey }),
   gmailAuthUrl: () => API.get('/api/gmail/auth-url'),
   gmailExchange: (code) => API.post('/api/gmail/exchange', { code }),
   gmailConnectUrl: () => API.post('/api/gmail/connect-url', {}),

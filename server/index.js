@@ -349,6 +349,17 @@ export async function startServer({ userDataPath } = {}) {
     try { const r = await testarGemini(); res.json(r); }
     catch (e) { res.json({ ativo: false, motivo: 'erro', detalhe: e.message }); }
   });
+  // Modal do Teams: salva a chave no config.json (userData), atualiza em memória e TESTA na hora.
+  app.post('/api/teams/config', async (req, res) => {
+    try {
+      const apiKey = String((req.body || {}).apiKey || '').trim();
+      if (!apiKey) return res.json({ ok: false, error: 'Chave vazia.' });
+      saveConfig({ gemini: { apiKey } });          // persiste + atualiza o cache em memória (sem reiniciar)
+      const r = await testarGemini();              // valida de fato contra a API (2.5 -> 2.0)
+      if (r.ativo) res.json({ ok: true, model: r.modelo || 'gemini-2.5-flash' });
+      else res.json({ ok: false, error: r.motivo === 'sem_chave' ? 'Chave não reconhecida.' : 'A API do Gemini recusou a chave (verifique se é uma chave válida do Google AI Studio).' });
+    } catch (e) { res.json({ ok: false, error: e.message }); }
+  });
   app.get('/api/gmail/auth-url', (req, res) => {
     try { res.json({ url: getAuthUrl() }); } catch (e) { res.status(400).json({ error: e.message }); }
   });

@@ -18,14 +18,34 @@
     // ----- Área central (mensagens) -----
     const center = el('div', { class: 'tm-center' });
     const headerTxt = el('span', { class: 'tm-header-txt', text: 'Selecione uma conversa' });
-    // Indicador real do motor de IA (Gemini Ativo / Offline) + colar chave na hora.
-    const iaStatus = el('span', { class: 'tm-ia-status', title: 'Status do motor de IA do Teams', text: 'IA Teams: verificando…' });
-    iaStatus.addEventListener('click', async () => {
-      const atual = prompt('Cole aqui a sua GEMINI_API_KEY (nível gratuito do Google AI Studio):', '');
-      if (atual === null) return;
-      try { await API.geminiKey(atual.trim()); toast('Chave Gemini salva. Testando…', 'ok'); atualizarIA(); }
-      catch (e) { toast('Erro ao salvar chave: ' + e.message, 'err'); }
-    });
+    // Indicador real do motor de IA (Gemini Ativo / Offline). Clicável em QUALQUER estado -> abre o modal.
+    const iaStatus = el('span', { id: 'teams-ia-status', class: 'tm-ia-status', title: 'Configurar a chave da IA (Gemini)', text: 'IA Teams: verificando…' });
+    iaStatus.addEventListener('click', abrirConfigIA);
+
+    // Modal limpo de configuração da chave Gemini (usa o modal clássico do app — z-index acima das abas).
+    function abrirConfigIA() {
+      const m = UI.makeModal({ title: 'Configurar Chave API — Google Gemini (Chat Teams)', width: 560 });
+      const input = el('input', { type: 'password', style: 'flex:1; padding:7px 9px; font-size:13px; border:1px solid #c9c9d6; border-radius:6px;', placeholder: 'Cole a chave aqui (AIza...)' });
+      const btnMostrar = el('button', { class: 'btn', text: 'Mostrar', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; btnMostrar.textContent = input.type === 'password' ? 'Mostrar' : 'Ocultar'; } });
+      const btnColar = el('button', { class: 'btn', text: 'Colar', onclick: async () => { try { input.value = (await navigator.clipboard.readText()).trim(); } catch (_) { toast('Permita a colagem ou digite a chave.', ''); } input.focus(); } });
+      const msgLinha = el('div', { style: 'font-size:12px; margin-top:8px; min-height:16px;' });
+      m.body.appendChild(el('p', { style: 'font-size:12px; color:#555; margin-bottom:8px;', text: 'Gere sua chave gratuita no Google AI Studio (aistudio.google.com) e cole abaixo. Ela é salva localmente no seu computador (config.json), nunca no repositório.' }));
+      m.body.appendChild(el('div', { style: 'display:flex; gap:6px; align-items:center;' }, [input, btnColar, btnMostrar]));
+      m.body.appendChild(msgLinha);
+      const btnSalvar = el('button', { class: 'btn primary', text: 'Testar e Salvar Chave', onclick: async () => {
+        const chave = String(input.value || '').trim();
+        if (!chave) { msgLinha.style.color = '#C62828'; msgLinha.textContent = 'Cole uma chave antes de salvar.'; return; }
+        msgLinha.style.color = '#555'; msgLinha.textContent = 'Testando a chave no Gemini…'; btnSalvar.disabled = true;
+        try {
+          const r = await API.teamsConfig(chave);
+          if (r.ok) { msgLinha.style.color = '#137333'; msgLinha.textContent = '✔ Chave válida! Modelo: ' + (r.model || 'gemini') + '. IA ativada.'; toast('IA Teams ativada com Gemini!', 'ok'); setTimeout(() => { m.close(); atualizarIA(); }, 900); }
+          else { msgLinha.style.color = '#C62828'; msgLinha.textContent = '✖ ' + (r.error || 'Chave inválida.'); btnSalvar.disabled = false; }
+        } catch (e) { msgLinha.style.color = '#C62828'; msgLinha.textContent = '✖ Erro: ' + e.message; btnSalvar.disabled = false; }
+      } });
+      m.foot.appendChild(el('div'));
+      m.foot.appendChild(el('div', { class: 'btn-row' }, [btnSalvar, el('button', { class: 'btn', text: 'Fechar', onclick: () => m.close() })]));
+      setTimeout(() => input.focus(), 50);
+    }
     async function atualizarIA() {
       iaStatus.textContent = 'IA Teams: verificando…'; iaStatus.className = 'tm-ia-status';
       // Timeout curto (5s): nunca deixa o selo preso em "verificando…".
