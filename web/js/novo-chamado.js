@@ -52,8 +52,9 @@
       fillSelect(modSel, sel.modulosPorProcesso[prodSel.value + '||' + procSel.value] || []);
     });
 
+    // Label à direita + controle + asterisco APÓS o campo (não entre label e campo).
     const fld = (labelTxt, control) => el('div', { class: 'field' }, [
-      el('label', {}, [document.createTextNode(labelTxt + ' '), reqStar()]), control
+      el('label', { text: labelTxt + ':' }), control, el('span', { class: 'req req-after', text: '*' })
     ]);
 
     const panel1 = panel('* Produto / Processo / Módulo', [
@@ -97,11 +98,11 @@
 
     const panel2 = panel('* Caminho / Natureza / Severidade / Vencimento / Versão', [
       el('div', { class: 'row' }, [el('div', { class: 'field' }, [
-        el('label', {}, [document.createTextNode('Caminho '), reqStar()]), caminhoLF.group
+        el('label', { text: 'Caminho:' }), caminhoLF.group, el('span', { class: 'req req-after', text: '*' })
       ])]),
       el('div', { class: 'row' }, [fld('Natureza', natSel), fld('Severidade', sevSel)]),
       el('div', { class: 'row' }, [
-        el('div', { class: 'field' }, [el('label', { text: 'Vencimento' }), vencInput]),
+        el('div', { class: 'field' }, [el('label', { text: 'Vencimento:' }), vencInput]),
         fld('Versão de Origem', versaoSel)
       ])
     ]);
@@ -114,38 +115,88 @@
     });
 
     function cmd(c, v) { descDiv.focus(); document.execCommand(c, false, v || null); }
-    const tbBtn = (label, title, onclick) => el('button', { class: 'btn', title, text: label, style: 'padding:2px 6px; min-width:24px;', onclick: (e) => { e.preventDefault(); onclick(); } });
-    const toolbar = el('div', { class: 'row', style: 'gap:2px; margin-bottom:4px;' }, [
+    // Ícones limpos (sem borda de botão) sobre a barra cinza do editor.
+    const tbBtn = (label, title, onclick) => el('span', { class: 'tb-ico', title, text: label, onclick: (e) => { e.preventDefault(); onclick(); } });
+    // Select de fonte GEORGIA à esquerda.
+    const fonteSel = el('select', { class: 'tb-font', title: 'Fonte' }, ['Georgia', 'Arial', 'Tahoma', 'Times New Roman', 'Verdana'].map(f => el('option', { value: f, text: f })));
+    fonteSel.value = 'Georgia';
+    fonteSel.addEventListener('change', () => cmd('fontName', fonteSel.value));
+    const toolbar = el('div', { class: 'desc-toolbar' }, [
+      fonteSel,
       tbBtn('B', 'Negrito', () => cmd('bold')),
       tbBtn('I', 'Itálico', () => cmd('italic')),
       tbBtn('U', 'Sublinhado', () => cmd('underline')),
       tbBtn('A▲', 'Aumentar fonte', () => cmd('fontSize', '5')),
       tbBtn('A▼', 'Diminuir fonte', () => cmd('fontSize', '2')),
-      (function () { const i = el('input', { type: 'color', title: 'Cor do texto', style: 'width:24px; height:22px; padding:0;' }); i.addEventListener('input', () => cmd('foreColor', i.value)); return i; })(),
-      (function () { const i = el('input', { type: 'color', title: 'Realce', value: '#ffff00', style: 'width:24px; height:22px; padding:0;' }); i.addEventListener('input', () => cmd('hiliteColor', i.value)); return i; })(),
+      (function () { const i = el('input', { type: 'color', class: 'tb-color', title: 'Cor do texto' }); i.addEventListener('input', () => cmd('foreColor', i.value)); return i; })(),
+      (function () { const i = el('input', { type: 'color', class: 'tb-color', title: 'Realce', value: '#ffff00' }); i.addEventListener('input', () => cmd('hiliteColor', i.value)); return i; })(),
       tbBtn('⯇', 'Alinhar à esquerda', () => cmd('justifyLeft')),
       tbBtn('≡', 'Centralizar', () => cmd('justifyCenter')),
       tbBtn('⯈', 'Alinhar à direita', () => cmd('justifyRight')),
-      tbBtn('• ', 'Lista', () => cmd('insertUnorderedList')),
+      tbBtn('•', 'Lista', () => cmd('insertUnorderedList')),
       tbBtn('1.', 'Lista numerada', () => cmd('insertOrderedList')),
-      tbBtn('🔗', 'Link', () => { const u = prompt('URL do link:'); if (u) cmd('createLink', u); }),
-      tbBtn('🅴', 'Inserir tabela (Excel)', () => cmd('insertHTML', '<table border="1"><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></table>'))
+      tbBtn('🌐', 'Link', () => { const u = prompt('URL do link:'); if (u) cmd('createLink', u); }),
+      tbBtn('🟩', 'Inserir tabela (Excel)', () => cmd('insertHTML', '<table border="1"><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></table>'))
     ]);
 
     const panel3 = panel('* Título / Descrição', [
       el('div', { class: 'row' }, [el('div', { class: 'field' }, [
-        el('label', {}, [document.createTextNode('Título '), reqStar()]), tituloInput
+        el('label', { text: 'Título:' }), tituloInput, el('span', { class: 'req req-after', text: '*' })
       ])]),
-      el('div', { style: 'margin-bottom:4px;' }, [el('label', { text: 'Descrição' })]),
+      el('div', { style: 'margin-bottom:4px;' }, [el('label', { text: 'Descrição:' })]),
       toolbar,
       descDiv,
       el('div', { style: 'font-size:10px; color:#777; margin-top:4px;', text: 'Para facilitar os trabalhos posteriores, registre um Chamado para cada solicitação.' })
     ]);
 
-    // ---- Painel 4: Anexos (colapsado) + botões ----
-    const panel4 = panel('Anexos', [
-      el('div', { style: 'color:#666;', text: 'Nenhum anexo adicionado.' })
-    ], true);
+    // ---- Painel 4: Anexos (ABERTO por padrão) + upload + lista sincronizada com o modal ----
+    const anexos = []; // { nome, tamanho, origem }
+    const anexosLista = el('div', { style: 'margin-top:6px;' });
+
+    function fmtTam(b) {
+      if (!b && b !== 0) return '';
+      if (b < 1024) return b + ' B';
+      if (b < 1048576) return (b / 1024).toFixed(0) + ' KB';
+      return (b / 1048576).toFixed(1) + ' MB';
+    }
+    function renderAnexos() {
+      anexosLista.innerHTML = '';
+      if (!anexos.length) { anexosLista.appendChild(el('div', { style: 'color:#666;', text: 'Nenhum anexo adicionado.' })); return; }
+      anexos.forEach((a, i) => {
+        const row = el('div', { class: 'row', style: 'gap:8px; margin-bottom:2px; align-items:center;' }, [
+          el('span', { text: '📄' }),
+          el('span', { style: 'min-width:260px;', text: a.nome }),
+          el('span', { style: 'color:#777; min-width:60px;', text: fmtTam(a.tamanho) }),
+          el('span', { style: 'color:#1a3d6e; cursor:pointer;', text: 'visualizar', onclick: () => toast('Pré-visualização disponível após abrir o chamado.', 'ok') }),
+          el('span', { style: 'color:#b00; cursor:pointer; font-weight:bold;', title: 'Remover', text: '✖', onclick: () => { anexos.splice(i, 1); renderAnexos(); } })
+        ]);
+        anexosLista.appendChild(row);
+      });
+    }
+    const uploadInput = el('input', { type: 'file', multiple: 'true', accept: '.pdf,.xlsx,.docx,.png,.jpg,.jpeg', style: 'display:none;' });
+    uploadInput.addEventListener('change', () => {
+      [...uploadInput.files].forEach(f => anexos.push({ nome: f.name, tamanho: f.size, origem: 'upload' }));
+      renderAnexos();
+    });
+    const uploadBtn = el('button', { class: 'btn', text: '+ Adicionar Anexo / Escolher Arquivo', onclick: (e) => { e.preventDefault(); uploadInput.click(); } });
+    renderAnexos();
+    const panel4 = panel('Anexos', [uploadBtn, uploadInput, anexosLista], false);
+
+    // Recebe os anexos vindos do formulário modal e lista aqui.
+    function syncAnexosDoModal(lista) {
+      (lista || []).forEach(a => { if (!anexos.some(x => x.nome === a.nome)) anexos.push({ nome: a.nome, tamanho: a.tamanho, origem: 'modal' }); });
+      renderAnexos();
+    }
+
+    // Preenche a Descrição com o resumo estruturado do modal.
+    function preencherDescricao(caminhoNome, resumo) {
+      const linhas = (resumo || []).map(r => `<li><b>${r.label}:</b> ${escapeHtml(r.valor)}</li>`).join('');
+      descDiv.innerHTML =
+        `<p>Prezados, segue solicitação de <b>${escapeHtml(caminhoNome)}</b> conforme dados registrados no formulário:</p>` +
+        `<ul>${linhas}</ul>` +
+        `<p>Documentação obrigatória e evidências anexadas ao chamado. Atenciosamente, PMO.</p>`;
+    }
+    function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
     // ---- Submeter: abre/solicita o modal do serviço ----
     function buildExtra() {
@@ -162,30 +213,40 @@
       if (!state.serviceId) { toast('Selecione um Caminho primeiro (🔍).', 'err'); return; }
       Modals.openService(state.serviceId, {
         protocolo: proto,
-        onConfirm: async (formData) => {
-          const extra = buildExtra();
-          const res = await API.criarChamado({
-            servicoId: state.serviceId,
-            natureza: extra.natureza,
-            severidade: extra.severidade,
-            versaoOrigem: extra.versaoOrigem,
-            titulo: extra.titulo,
-            descricao: extra.descricao,
-            formData,
-            solicitanteEmail: '',
-            solicitanteNome: '',
-            gmailThreadId: '',
-            gmailSubject: ''
-          });
-          toast('Chamado aberto! Protocolo ' + res.protocolo, 'ok');
-          UI.confirmModal('Chamado criado', 'Protocolo ' + res.protocolo + ' aberto com sucesso. Deseja abrir o chamado?', () => {
-            if (window.Lista && Lista.openChamado) Lista.openChamado(res.protocolo);
-          });
+        // 1ª etapa: o modal confirma -> preenche Descrição + sincroniza anexos (NÃO cria ainda).
+        onConfirm: async (formData, meta) => {
+          state.lastFormData = formData;
+          preencherDescricao(meta.caminhoNome, meta.resumo);
+          syncAnexosDoModal(meta.anexos);
+          // garante o painel Anexos aberto
+          panel4.classList.remove('collapsed');
+          toast('Dados carregados. Revise e clique em ✔ Confirmar para abrir o chamado.', 'ok');
         }
       });
     }
 
-    const confirmar = el('button', { class: 'btn-flat ok', text: '✔ Confirmar', onclick: openServiceForm });
+    // Criação efetiva do chamado (abertura direta, sem modal de confirmação nem toast verde).
+    async function criarChamadoDireto() {
+      if (!state.serviceId) { toast('Selecione um Caminho primeiro (🔍).', 'err'); return; }
+      if (!state.lastFormData) { openServiceForm(); return; }
+      const extra = buildExtra();
+      const res = await API.criarChamado({
+        servicoId: state.serviceId,
+        natureza: extra.natureza,
+        severidade: extra.severidade,
+        versaoOrigem: extra.versaoOrigem,
+        titulo: extra.titulo,
+        descricao: extra.descricao,
+        formData: state.lastFormData,
+        anexos: anexos.map(a => ({ nome: a.nome, tamanho: a.tamanho, origem: a.origem })),
+        solicitanteEmail: '', solicitanteNome: '', gmailThreadId: '', gmailSubject: ''
+      });
+      // Abre e FOCA a aba do chamado (renderiza o detalhe). Sem modal, sem toast flutuante.
+      if (window.Lista && Lista.openChamado) Lista.openChamado(res.protocolo);
+      else if (window.App && App.openChamadoTab) App.openChamadoTab(res.protocolo, (root) => { root.textContent = 'Chamado ' + res.protocolo; });
+    }
+
+    const confirmar = el('button', { class: 'btn-flat ok', text: '✔ Confirmar', onclick: criarChamadoDireto });
     const cancelar = el('button', { class: 'btn-flat cancel', text: '✖ Cancelar', onclick: () => App.navigate('portal') });
     const footRow = el('div', { class: 'btn-row' }, [confirmar, cancelar]);
 

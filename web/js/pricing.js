@@ -31,14 +31,71 @@
     ['Intern/Aprendiz', 31.94, 85.77]
   ];
 
+  // Entrada pública: sub-nav clássica (Nova Pricing Tool / Minhas Pricing Tools) + conteúdo.
   function render(root, params) {
     params = params || {};
     root.innerHTML = '';
+    const subnav = el('div', { class: 'pt-subnav' });
+    const area = el('div', { class: 'pt-area' });
+    const btnNova = el('button', { class: 'pt-tab', text: '+ Nova Pricing Tool' });
+    const btnLista = el('button', { class: 'pt-tab', text: '📋 Minhas Pricing Tools (Rascunhos / Salvas)' });
+    subnav.appendChild(btnNova); subnav.appendChild(btnLista);
+    root.appendChild(subnav); root.appendChild(area);
+
+    function marcar(b) { [btnNova, btnLista].forEach(x => x.classList.remove('active')); b.classList.add('active'); }
+    btnNova.addEventListener('click', () => { marcar(btnNova); renderForm(area, params); });
+    btnLista.addEventListener('click', () => { marcar(btnLista); renderLista(area); });
+
+    // Abre direto no formulário (ex.: quando vindo com protocolo) ou na lista.
+    if (params.openList) { marcar(btnLista); renderLista(area); }
+    else { marcar(btnNova); renderForm(area, params); }
+
+    // Permite reabrir uma Pricing salva para edição.
+    render._openForm = (p) => { marcar(btnNova); renderForm(area, p || {}); };
+  }
+
+  // Sub-visão: lista/histórico de Pricing Tools salvas.
+  async function renderLista(root) {
+    root.innerHTML = '';
+    root.appendChild(el('h2', { class: 'pt-title', text: 'Minhas Pricing Tools' }));
+    let rows = [];
+    try { rows = await API.listPricing(); } catch (e) { toast('Erro: ' + e.message, 'err'); }
+    if (!rows.length) { root.appendChild(el('div', { style: 'color:#666; padding:8px;', text: 'Nenhuma Pricing Tool salva ainda.' })); return; }
+    const table = el('table', { class: 'grid' });
+    table.appendChild(el('tr', {}, ['ID / Código', 'Cliente', 'Projeto / PEP', 'Chamado', 'Valor Bruto', 'Status', 'Última Atualização', 'Ações'].map(h => el('th', { text: h }))));
+    rows.forEach(r => {
+      const acoes = el('td', {}, [
+        el('button', { class: 'btn', style: 'margin-right:4px;', text: 'Abrir / Editar', onclick: async () => {
+          try { const full = await API.getPricing(r.id); render._openForm({ loaded: full }); }
+          catch (e) { toast('Erro: ' + e.message, 'err'); }
+        } }),
+        el('button', { class: 'btn', style: 'margin-right:4px;', text: 'Ver PDF', onclick: () => window.open('/api/pricing/' + r.id + '/pdf', '_blank') }),
+        el('button', { class: 'btn danger', text: 'Excluir', onclick: () => {
+          UI.confirmModal('Excluir Pricing Tool', 'Confirma excluir a Pricing Tool #' + r.id + '?', async () => {
+            await API.deletePricing(r.id); renderLista(root);
+          });
+        } })
+      ]);
+      const badge = el('span', { class: 'status-badge status-' + String(r.status).replace(/\s/g, ''), text: r.status });
+      table.appendChild(el('tr', {}, [
+        el('td', { text: '#' + r.id }), el('td', { text: r.cliente || '-' }),
+        el('td', { text: r.projetoPep || '-' }), el('td', { text: r.protocolo || '-' }),
+        el('td', { text: r.valorBruto ? fmtBRL(r.valorBruto) : '-' }),
+        el('td', {}, [badge]), el('td', { text: r.atualizado_em || '-' }), acoes
+      ]));
+    });
+    root.appendChild(table);
+  }
+
+  function renderForm(root, params) {
+    params = params || {};
+    root.innerHTML = '';
+    const loaded = params.loaded || null;
 
     const state = {
-      id: null,
-      protocolo: params.protocolo || null,
-      status: 'Rascunho',
+      id: loaded ? loaded.id : null,
+      protocolo: (loaded && loaded.protocolo) || params.protocolo || null,
+      status: loaded ? loaded.status : 'Rascunho',
       inputs: {},        // key -> element
       required: [],      // {key, label}
       horas: {},         // categoria -> horas
@@ -67,11 +124,17 @@
       state.protocolo ? el('span', { style: 'color:#6B7280;', text: 'Chamado: ' + state.protocolo }) : null
     ]));
 
+    // Linha discreta de status de salvamento (ex.: "Rascunho salvo em ...").
+    const savedLine = el('div', { class: 'pt-saved-line', style: 'color:#6B7280; font-size:11px; margin:2px 0 6px;' });
+    main.appendChild(savedLine);
+    function setSavedLine(txt) { savedLine.textContent = txt || ''; }
+
     function setStatus(s) {
       state.status = s;
       statusBadge.textContent = s;
       statusBadge.className = 'pt-status-badge ' + (s === 'Aprovada' ? 'Aprovada' : (s === 'Rascunho' ? 'Rascunho' : 'Revisao'));
     }
+    if (state.status && state.status !== 'Rascunho') setStatus(state.status);
 
     // ----- Helpers de campo -----
     function reg(key, elm, required, label) {
@@ -683,6 +746,7 @@
         const out = await API.savePricing({ id: state.id || undefined, protocolo: state.protocolo || null, status: state.status === 'Aprovada' ? 'Aprovada' : 'Rascunho', data: collectData() });
         if (out.id) state.id = out.id;
         if (state.status !== 'Aprovada') setStatus('Rascunho');
+        setSavedLine('Rascunho salvo em ' + new Date().toLocaleString('pt-BR') + ' (#' + state.id + ').');
         if (!silent) toast('Rascunho salvo (#' + state.id + ').', 'ok');
         return out.id;
       } catch (e) { toast('Erro ao salvar: ' + e.message, 'err'); throw e; }
@@ -717,7 +781,11 @@
     }
 
     async function excluir() {
-      UI.confirmModal('Excluir', 'Deseja descartar esta Pricing Tool?', () => { render(root, params); toast('Pricing Tool descartada.', 'ok'); });
+      UI.confirmModal('Excluir', 'Deseja descartar esta Pricing Tool?', async () => {
+        try { if (state.id) await API.deletePricing(state.id); } catch (_) {}
+        renderForm(root, {}); // limpa o formulário
+        toast('Pricing Tool descartada.', 'ok');
+      });
     }
 
     main.appendChild(el('div', { class: 'pt-auto-bar' }, [
@@ -728,6 +796,21 @@
 
     // inicializa cálculos
     recalcHoras();
+
+    // Carrega dados de uma Pricing Tool salva (Abrir/Editar) de volta no formulário.
+    if (loaded && loaded.data) {
+      const d = loaded.data;
+      for (const [k, v] of Object.entries(d)) {
+        const elm = state.inputs[k];
+        if (!elm) continue;
+        if (elm.type === 'checkbox') elm.checked = !!v;
+        else elm.value = (typeof v === 'number' && /valor|honorario/i.test(k)) ? fmtBRL(v) : v;
+      }
+      if (d.valorProposta != null && state.inputs.valorProposta) state.inputs.valorProposta.value = fmtBRL(d.valorProposta);
+      setSavedLine('Editando Pricing Tool #' + state.id + ' — última atualização ' + (loaded.atualizado_em || '-') + '.');
+      try { recalcHoras(); } catch (_) {}
+      if (state.status) setStatus(state.status);
+    }
   }
 
   window.Pricing = { render };

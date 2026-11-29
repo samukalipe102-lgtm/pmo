@@ -21,8 +21,10 @@ function brl(v) { return (Number(v) || 0).toLocaleString('pt-BR', { minimumFract
 function W(d) { return d.page.width - MARGIN * 2; }
 
 function footer(d, label = 'Página 1 de 1') {
+  // Escreve o rodapé DENTRO dos limites da página (sem disparar página 2).
+  const y = d.page.height - MARGIN - 4;
   d.font('Helvetica').fontSize(7).fillColor('#888')
-    .text(label, MARGIN, d.page.height - MARGIN + 10, { width: W(d), align: 'right' });
+    .text(label, MARGIN, y, { width: W(d), align: 'right', lineBreak: false, height: 10 });
   d.fillColor('#000');
 }
 
@@ -325,6 +327,66 @@ export async function docRelatorioDespesas(ctx) {
   tabela(d, ['Natureza', 'Data', 'Valor'], [300, 110, 120], linhas);
   const total = 184.5 + 620 + 1240 + 98.7;
   d.font('Helvetica-Bold').fontSize(9).text('Total: R$ ' + brl(total), { align: 'right', width: W(d) });
+  footer(d);
+  return render(d);
+}
+
+// Comprovante denso de Cadastro de Projeto/PEP (4 blocos, 1 página A4 cheia).
+export async function docConfirmacaoPep(ctx) {
+  const d = doc();
+  timbre(d, 'COMPROVANTE DE CADASTRO DE PROJETO E ELEMENTO PEP',
+    `Protocolo ${ctx.protocolo || '-'} • Concluído em ${ctx.dataHora || new Date().toLocaleString('pt-BR')}`);
+  badgeRow(d, [['STATUS: ATIVO / CADASTRADO NO SAP', '#1E8E3E']]);
+
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#334155').text('1. Identificação Estrutural', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  grid2(d, [
+    ['Número do Projeto', ctx.numeroProjeto || ctx.projetoPrincipal || '-'],
+    ['Código do Elemento PEP', ctx.codigoPep || '-'],
+    ['Perfil', ctx.perfil || 'PC'],
+    ['Empresa Contratada', ctx.empresa || '0008'],
+    ['Escritório / Filial', ctx.escritorio || '-'],
+    ['Centro de Custo', ctx.centroCusto || '-'],
+    ['LoS', ctx.los || '-'],
+    ['Sub-LoS', ctx.subLos || '-'],
+    ['Business Unit', ctx.businessUnit || 'Tax Consulting']
+  ]);
+
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#334155').text('2. Dados do Cliente e Oportunidade', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  grid2(d, [
+    ['Razão Social', ctx.cliente || '-'],
+    ['CNPJ', ctx.cnpj || '-'],
+    ['Grupo Econômico', ctx.grupoEconomico || '-'],
+    ['Município Pagador', ctx.municipioPagador || ctx.escritorio || '-'],
+    ['Opportunity ID', ctx.opportunityId || '-'],
+    ['OPP Line Item', ctx.oppLineItem || '-']
+  ]);
+
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#334155').text('3. Responsáveis e Governança', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  grid2(d, [
+    ['Sócio Responsável', ctx.socio || '-'],
+    ['Gerente Responsável', ctx.gerente || '-'],
+    ['Analista PMO Executor', 'Samuel Filipe'],
+    ['Valor Bruto', ctx.valorProposta ? 'R$ ' + brl(ctx.valorProposta) : '-'],
+    ['Moeda', ctx.moeda || 'BRL'],
+    ['Overrun', ctx.overrun || 'Não']
+  ]);
+
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#334155').text('4. Instruções Operacionais e Trilha de Auditoria', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  const y0 = d.y;
+  d.rect(MARGIN, y0, W(d), 64).fillAndStroke('#F7F7F7', '#CBD5E1');
+  d.fillColor('#333').font('Helvetica').fontSize(8).text(
+    '• Apontamento de horas (timesheet) deve ser lançado exclusivamente neste Elemento PEP.\n' +
+    '• O faturamento está vinculado à empresa/filial de abertura (' + (ctx.empresa || '0008') + ' - ' + (ctx.escritorio || '-') + ').\n' +
+    '• Qualquer alteração de escopo/valor exige novo PEP Apoio; correção cadastral exige PEP Espelho.',
+    MARGIN + 8, y0 + 6, { width: W(d) - 16 });
+  d.fillColor('#000').y = y0 + 70;
+  d.font('Helvetica').fontSize(7).fillColor('#888')
+    .text('Hash de auditoria: ' + (ctx.protocolo || '') + '-' + Date.now().toString(36).toUpperCase(), MARGIN, d.y);
+  d.fillColor('#000');
   footer(d);
   return render(d);
 }

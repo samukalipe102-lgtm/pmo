@@ -95,8 +95,7 @@ export async function concluirChamado(protocolo) {
     salvarProjetoPep(proj, 'projeto', f, protocolo, null);
     salvarProjetoPep(pep, 'pep_principal', f, protocolo, proj);
     anexos.push({ filename: `Confirmacao_Cadastro_PEP_${pep}.pdf`, mime: 'application/pdf',
-      content: await docs.docGenerico(f, { titulo: 'Confirmação de Cadastro de Projeto/PEP', subtitulo: f.cliente,
-        linhas: [['Número do Projeto', proj], ['Código PEP Principal', pep], ['Cliente', f.cliente], ['Sócio', f.socio], ['Gerente', f.gerente], ['Escritório', f.escritorioGerente || f.escritorio], ['LoS', f.los]] }) });
+      content: await docs.docConfirmacaoPep({ ...f, protocolo, dataHora: resultado.dataHora, numeroProjeto: proj, codigoPep: pep, empresa: empresaDeCodigo(proj), escritorio: f.escritorioGerente || f.escritorio, valorProposta: f.valorBruto }) });
   }
 
   // ---- PEP Apoio (03) ----
@@ -107,8 +106,7 @@ export async function concluirChamado(protocolo) {
     resultado.codigoPep = novo;
     salvarProjetoPep(novo, 'pep_apoio', f, protocolo, principal.split('-B.')[0]);
     anexos.push({ filename: `Confirmacao_Cadastro_PEP_${novo}.pdf`, mime: 'application/pdf',
-      content: await docs.docGenerico(f, { titulo: 'Confirmação de Cadastro de PEP Apoio', subtitulo: f.cliente,
-        linhas: [['Projeto Principal', principal], ['Novo PEP Apoio', novo], ['Cliente', f.cliente], ['Centro de Custo', f.centroCusto]] }) });
+      content: await docs.docConfirmacaoPep({ ...f, protocolo, dataHora: resultado.dataHora, numeroProjeto: principal, codigoPep: novo, empresa: empresaDeCodigo(novo), escritorio: f.escritorio }) });
   }
 
   // ---- PEP Espelho (04) ----
@@ -123,8 +121,7 @@ export async function concluirChamado(protocolo) {
     // marca o anterior como substituído
     db.prepare("UPDATE projetos_peps SET situacao='Substituido' WHERE codigo = ?").run(original);
     anexos.push({ filename: `Confirmacao_Cadastro_PEP_${novo}.pdf`, mime: 'application/pdf',
-      content: await docs.docGenerico(f, { titulo: 'Confirmação de Cadastro de PEP Espelho', subtitulo: f.cliente,
-        linhas: [['PEP Original (substituído)', original], ['Novo PEP Espelho', novo], ['Cliente', f.cliente], ['Instrução', resultado.instrucao]] }) });
+      content: await docs.docConfirmacaoPep({ ...f, protocolo, dataHora: resultado.dataHora, numeroProjeto: base, codigoPep: novo, empresa: empresaDeCodigo(novo), escritorio: f.novoEscritorio || f.escritorio }) });
   }
 
   // ---- Emissão de NF (06) e ND (07): gera NFS-e sequencial ----

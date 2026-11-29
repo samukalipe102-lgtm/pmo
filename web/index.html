@@ -8,15 +8,14 @@
 <link rel="stylesheet" href="css/pricing.css" />
 </head>
 <body>
-  <!-- Faixa laranja superior (área de arraste da janela + avatar) -->
-  <header id="topbar">
+  <!-- Faixa laranja superior: apenas o avatar à direita (controles de janela ocultos, revelados no hover) -->
+  <header id="topbar" ondblclick="window.pmoWin&&window.pmoWin.max()">
     <div class="topbar-drag"></div>
-    <div class="avatar" title="Samuel Filipe"></div>
-    <div class="win-ctrls">
+    <div class="win-ctrls" title="Controles da janela">
       <span class="wc wc-min" title="Minimizar" onclick="window.pmoWin&&window.pmoWin.min()">—</span>
-      <span class="wc wc-max" title="Maximizar" onclick="window.pmoWin&&window.pmoWin.max()">▢</span>
       <span class="wc wc-close" title="Fechar" onclick="window.pmoWin&&window.pmoWin.close()">×</span>
     </div>
+    <div class="avatar" title="Samuel Filipe"></div>
   </header>
 
   <!-- Barra de menu sub-superior (clássica) -->

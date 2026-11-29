@@ -115,6 +115,13 @@ export async function startServer({ userDataPath } = {}) {
       b.gmailThreadId || null, b.gmailSubject || null, b.solicitanteEmail || null, b.solicitanteNome || null);
     db.prepare(`INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)`)
       .run(protocolo, nowBR(), 'criacao', `Chamado aberto: ${servico.nome}`);
+    // Anexos informados na abertura (metadados: nome/origem). Usa a tabela anexos existente.
+    if (Array.isArray(b.anexos)) {
+      const insA = db.prepare(`INSERT INTO anexos (protocolo,nome,mime,origem,caminho_rel,criado_em) VALUES (?,?,?,?,?,?)`);
+      b.anexos.forEach(a => {
+        if (a && a.nome) insA.run(protocolo, a.nome, a.mime || 'application/octet-stream', a.origem || 'upload', null, nowBR());
+      });
+    }
     res.json({ protocolo, vencimento_em: venc.toISOString() });
   });
 
@@ -165,6 +172,35 @@ export async function startServer({ userDataPath } = {}) {
     const r = db.prepare('SELECT * FROM pricing WHERE id=?').get(req.params.id);
     if (!r) return res.status(404).json({ error: 'not found' });
     res.json({ ...r, data: safeJson(r.data) });
+  });
+  // Lista de Pricing Tools salvas (para a sub-visão "Minhas Pricing Tools").
+  app.get('/api/pricing', (req, res) => {
+    const rows = db.prepare('SELECT id,protocolo,status,data,criado_em,atualizado_em FROM pricing ORDER BY id DESC').all();
+    res.json(rows.map(r => {
+      const d = safeJson(r.data);
+      return {
+        id: r.id, protocolo: r.protocolo, status: r.status,
+        cliente: d.clientePwcBrasil || d.cliente || '',
+        projetoPep: d.codigoProjetoPrincipal || d.nomeProjetoPrincipal || d.pep || '',
+        valorBruto: d.valorProposta || d.honorarioBruto || '',
+        atualizado_em: r.atualizado_em, criado_em: r.criado_em
+      };
+    }));
+  });
+  // Excluir uma Pricing Tool.
+  app.delete('/api/pricing/:id', (req, res) => {
+    db.prepare('DELETE FROM pricing WHERE id=?').run(req.params.id);
+    res.json({ ok: true });
+  });
+  // PDF de visualização de uma Pricing Tool salva.
+  app.get('/api/pricing/:id/pdf', async (req, res) => {
+    try {
+      const r = db.prepare('SELECT * FROM pricing WHERE id=?').get(req.params.id);
+      if (!r) return res.status(404).end();
+      const { gerarPricingPdf } = await import('./pdf/pricing.js');
+      const pdf = await gerarPricingPdf(safeJson(r.data), { status: (r.status || 'RASCUNHO').toUpperCase(), protocolo: r.protocolo });
+      res.type('application/pdf').send(pdf);
+    } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
   // Enviar para aprovação (gera PDF revisão -> e-mail real -> resposta aprovação -> status Aprovada)

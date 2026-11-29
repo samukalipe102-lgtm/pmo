@@ -25,9 +25,14 @@ body { padding-top: 60px; padding-bottom: 24px; background: #E5E5E5; }
   border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.08);
   -webkit-app-region: no-drag;
 }
-#topbar .win-ctrls { display: flex; height: 100%; -webkit-app-region: no-drag; }
+/* Controles de janela ocultos por padrão (apenas o avatar aparece); revelados ao passar o mouse no topo. */
+#topbar .win-ctrls {
+  display: flex; height: 100%; -webkit-app-region: no-drag;
+  opacity: 0; transition: opacity .15s;
+}
+#topbar:hover .win-ctrls { opacity: 0.85; }
 #topbar .win-ctrls .wc {
-  width: 42px; height: 36px; display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 36px; display: flex; align-items: center; justify-content: center;
   color: #fff; cursor: pointer; font-size: 13px; user-select: none;
 }
 #topbar .win-ctrls .wc:hover { background: rgba(255,255,255,.18); }
@@ -123,6 +128,25 @@ input:disabled, select:disabled, .locked { background: #EAEAEA; color: #666; }
 .btn.primary { border-color: #2e7d32; }
 .btn.danger { border-color: #b00; }
 .btn-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+/* Asterisco após o campo (canto superior direito), não entre label e input */
+.req-after { color: #c00; font-weight: bold; margin-left: 3px; align-self: flex-start; }
+.field { align-items: center; }
+
+/* Editor Descrição: barra cinza com ícones limpos (sem borda de botão) */
+.desc-toolbar {
+  display: flex; align-items: center; gap: 2px; flex-wrap: wrap;
+  background: linear-gradient(#F0F0F0, #DCDCDC); border: 1px solid #BDBDBD;
+  padding: 2px 4px; margin-bottom: 3px;
+}
+.desc-toolbar .tb-font { height: 18px; font-size: 10px; border: 1px solid #ABADB3; margin-right: 4px; }
+.desc-toolbar .tb-ico {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 18px; padding: 0 3px; cursor: pointer; font-size: 11px; color: #333;
+  border: none; background: none; user-select: none;
+}
+.desc-toolbar .tb-ico:hover { background: rgba(0,0,0,.08); border-radius: 2px; }
+.desc-toolbar .tb-color { width: 20px; height: 18px; padding: 0; border: 1px solid #ABADB3; cursor: pointer; }
+
 /* Rodapé Novo Chamado: botões sem borda (apenas texto com ícone) */
 .btn-flat {
   border: none; background: none; padding: 3px 10px; font-size: 11px; cursor: pointer;

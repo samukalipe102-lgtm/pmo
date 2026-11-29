@@ -322,11 +322,11 @@
     }
 
     // ---- Anexos ----
-    let anexoCount = 0;
+    const anexosModal = []; // { nome, tamanho }
     const fileInput = el('input', { type: 'file', multiple: 'true', style: 'display:none;' });
     fileInput.addEventListener('change', () => {
-      anexoCount += fileInput.files.length;
-      anexoBtn.textContent = `📎 Anexos (${anexoCount})`;
+      [...fileInput.files].forEach(f => anexosModal.push({ nome: f.name, tamanho: f.size }));
+      anexoBtn.textContent = `📎 Anexos (${anexosModal.length})`;
     });
     m.body.appendChild(fileInput);
     const anexoBtn = el('button', { class: 'btn', text: '📎 Anexos (0)', onclick: () => fileInput.click() });
@@ -378,9 +378,28 @@
         return;
       }
       const formData = collect();
-      Promise.resolve(opts.onConfirm ? opts.onConfirm(formData) : null)
+      const meta = {
+        caminhoNome: service.caminhoNome || service.nome,
+        resumo: resumoCampos(formData),     // [{label, valor}] com rótulos legíveis
+        anexos: anexosModal.slice()          // [{nome, tamanho}]
+      };
+      Promise.resolve(opts.onConfirm ? opts.onConfirm(formData, meta) : null)
         .then(() => m.close())
         .catch(e => toast('Erro: ' + e.message, 'err'));
+    }
+
+    // Converte os dados preenchidos em pares rótulo→valor legíveis (para a Descrição do chamado).
+    function resumoCampos(formData) {
+      const out = [];
+      (service.fields || []).forEach(f => {
+        const v = formData[f.key];
+        if (v === undefined || v === null || v === '' || v === false) return;
+        let valor = v;
+        if (f.type === 'checkbox') valor = 'Sim';
+        else if (f.type === 'money') valor = 'R$ ' + fmtBRL(Number(v));
+        out.push({ label: f.label, valor: String(valor) });
+      });
+      return out;
     }
 
     return { close: m.close, inputs };

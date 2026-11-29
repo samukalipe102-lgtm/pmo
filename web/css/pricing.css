@@ -121,3 +121,16 @@
 }
 .pt-pep-block { border: 1px solid #EEE; border-radius: 6px; padding: 12px; margin-bottom: 12px; background: #FCFCFC; }
 .pt-pep-block .pt-pep-head { font-weight: 700; color: #E87722; margin-bottom: 8px; }
+
+/* Sub-navegação clássica da aba Pricing Tool */
+.pt-subnav {
+  display: flex; gap: 0; background: #F4F4F4; border-bottom: 1px solid #CCC; padding: 4px 6px 0;
+}
+.pt-subnav .pt-tab {
+  border: 1px solid #BDBDBD; border-bottom: none; background: #ECECEC; color: #333;
+  padding: 5px 14px; font-size: 12px; cursor: pointer; border-radius: 4px 4px 0 0; margin-right: 3px;
+  font-family: Inter, Arial, sans-serif;
+}
+.pt-subnav .pt-tab.active { background: #fff; font-weight: bold; color: #E87722; }
+.pt-area { background: #fff; }
+.pt-saved-line { font-style: italic; }

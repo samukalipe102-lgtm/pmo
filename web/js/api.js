@@ -26,6 +26,8 @@ const API = {
   responder: (p, b) => API.post('/api/chamados/' + p + '/responder', b),
   savePricing: (b) => API.post('/api/pricing', b),
   getPricing: (id) => API.get('/api/pricing/' + id),
+  listPricing: () => API.get('/api/pricing'),
+  deletePricing: (id) => fetch('/api/pricing/' + id, { method: 'DELETE' }).then(r => r.json()),
   aprovarPricing: (id) => API.post('/api/pricing/' + id + '/aprovar', {}),
   gmailStatus: () => API.get('/api/gmail/status'),
   gmailCreds: (b) => API.post('/api/gmail/creds', b),
