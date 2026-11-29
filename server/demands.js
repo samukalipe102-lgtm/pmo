@@ -22,6 +22,11 @@ function tel() { const n = () => Math.floor(Math.random() * 10); return `(11) 9$
 function emailDe(nome, dominio) { return nome.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@' + dominio; }
 function dominioDe(cliente) { return cliente.toLowerCase().normalize('NFD').replace(/[^a-z]/g, '').slice(0, 12) + '.com.br'; }
 function dataFutura(dias) { const d = new Date(Date.now() + dias * 86400000); return d.toLocaleDateString('pt-BR'); }
+function empresaDoCodigo(codigo) { const m = String(codigo || '').match(/^PC\.(\d{3})\./); return m ? '0' + m[1] : null; }
+function filialComUf(f) {
+  const mapa = { 'São Paulo': 'São Paulo - SP', 'Rio de Janeiro': 'Rio de Janeiro - RJ', 'Belo Horizonte': 'Belo Horizonte - MG', 'Campinas': 'Campinas - SP', 'Curitiba': 'Curitiba - PR', 'Ribeirão Preto': 'Ribeirão Preto - SP', 'Porto Alegre': 'Porto Alegre - RS', 'Brasília': 'Brasília - DF', 'Recife': 'Recife - PE' };
+  return mapa[f] || (/-\s*[A-Z]{2}$/.test(f) ? f : f + ' - SP');
+}
 
 // Escopo de horas por categoria (para a Seção 5 da Pricing Tool).
 function escopoHoras() {
@@ -93,6 +98,38 @@ export async function gerarDemanda(servicoId) {
     linkRisk: `https://risk.corp/proc/${cli.nome.replace(/\s/g, '')}`
   };
 
+  // ---- Dados de FATURAMENTO (Serviço 06/07): projeto e PEP distintos + campos do modal ----
+  // Usa um projeto existente coerente (com empresa/filial) quando houver; senão gera um par válido.
+  const existenteProj = (existente && existente.codigo && existente.codigo.includes('-B.'))
+    ? existente
+    : (existente && existente.codigo ? { ...existente, codigo: existente.codigo } : null);
+  const baseProjeto = (existenteProj && existenteProj.codigo) ? existenteProj.codigo.split('-B.')[0] : `PC.${String(8).padStart(3, '0')}.${String(600000 + Math.floor(Math.random() * 99999)).padStart(7, '0')}`;
+  const pepCompleto = (existenteProj && existenteProj.codigo && existenteProj.codigo.includes('-B.')) ? existenteProj.codigo : `${baseProjeto}-B.${String(1 + Math.floor(Math.random() * 3)).padStart(3, '0')}`;
+  const empFaturamento = empresaDoCodigo(baseProjeto) || empresa.codigo;
+  const filialFaturamento = (existenteProj && existenteProj.escritorio) || filial;
+  Object.assign(ctx, {
+    projeto: baseProjeto,
+    pep: pepCompleto,
+    entity: `${empFaturamento} - ${empFaturamento === '0001' ? 'Auditores' : (empFaturamento === '0012' ? 'Consultoria Empresarial' : 'Serviços')}`,
+    empresaEmissora: empFaturamento,
+    escritorioEmissor: filialFaturamento,
+    escritorioFaturamento: `${empFaturamento} - ${filialComUf(filialFaturamento)}`,
+    bpCliente: 'BP-' + (900000 + Math.floor(Math.random() * 99999)),
+    fundoInvestimento: 'Não',
+    clientePagadorMesmo: 'Sim',
+    tipoCobranca: 'Honorários',
+    tipoFatura: 'Nota de Honorários',
+    emailGerente: emailDe(gerente, 'corp.com.br'),
+    codigoServico: pick(['17.01 - Assessoria ou consultoria de qualquer natureza', '01.07 - Suporte técnico', '17.14 - Advocacia', '17.19 - Contabilidade']),
+    dataEmissaoNF: new Date(Date.now() + 2 * 86400000).toLocaleDateString('pt-BR'),
+    dataVencimentoNF: new Date(Date.now() + (2 + prazoPag) * 86400000).toLocaleDateString('pt-BR'),
+    historicoNF: `Honorários referentes aos serviços prestados conforme contrato ${ctx.referencia}.`,
+    exigePedidoCompra: Math.random() > 0.5 ? 'Sim' : 'Não',
+    numeroPO: 'PO-' + (100000 + Math.floor(Math.random() * 899999)),
+    exigePortalNfe: Math.random() > 0.6 ? 'Sim' : 'Não',
+    apTelefoneNF: tel(), contatoTelefoneNF: tel()
+  });
+
   // Auto-cadastro contínuo: grava o cliente desta demanda na base (tamborzinhos).
   garantirCliente({ nome: cli.nome, cnpj: cli.cnpj, grupo: cli.grupo, socio, gerente, los: ctx.los, escritorio: filial });
 
@@ -143,9 +180,28 @@ async function anexosPorServico(id, ctx) {
       ];
     case 6:
       return [
-        A('Autorizacao_Faturamento_Gerente.pdf', await docs.docAprovacao(ctx, { tipo: 'Autorização de Faturamento', aprovador: ctx.gerente, cargo: 'Gerente Responsável' })),
-        A('Pedido_Compra_PO_Cliente.pdf', await docs.docGenerico(ctx, { titulo: 'Pedido de Compra (PO)', subtitulo: ctx.cliente, linhas: [['Número do PO', 'PO-' + Math.floor(Math.random() * 999999)], ['Cliente', ctx.cliente], ['Valor', 'R$ ' + ctx.valorBrutoNf.toLocaleString('pt-BR')]] })),
-        A('Documento_ISA_Dados_Fiscais.pdf', await docs.docGenerico(ctx, { titulo: 'Documento ISA - Dados Fiscais', subtitulo: ctx.cliente, linhas: [['CNPJ', ctx.cnpj], ['Inscrição Municipal', '123456'], ['Código de Serviço', '17.01']] }))
+        A('Autorizacao_Faturamento_Gerente.pdf', await docs.docGenerico(ctx, { titulo: 'Autorização de Faturamento (Nota de Honorários)', subtitulo: `Cliente: ${ctx.cliente}`, linhas: [
+          ['Entity / Empresa', ctx.entity], ['Escritório / Filial', ctx.escritorioFaturamento],
+          ['Gerente Responsável', ctx.gerente], ['E-mail do Gerente', ctx.emailGerente], ['Sócio Responsável', ctx.socio],
+          ['LoS / Sub-LoS', `${ctx.los} / ${ctx.subLos}`],
+          ['Número do Projeto', ctx.projeto], ['Número do PEP', ctx.pep],
+          ['Número do Cliente (BP)', ctx.bpCliente], ['Razão Social', ctx.cliente],
+          ['Código de Serviços', ctx.codigoServico], ['Moeda', ctx.moeda],
+          ['Data de Emissão', ctx.dataEmissaoNF], ['Data de Vencimento', ctx.dataVencimentoNF],
+          ['Valor BRUTO', 'R$ ' + ctx.valorBrutoNf.toLocaleString('pt-BR')],
+          ['Histórico da Nota', ctx.historicoNF]
+        ] })),
+        A('Pedido_Compra_PO_Cliente.pdf', await docs.docGenerico(ctx, { titulo: 'Pedido de Compra (PO)', subtitulo: ctx.cliente, linhas: [
+          ['Número do PO', ctx.numeroPO], ['Cliente', ctx.cliente], ['CNPJ', ctx.cnpj],
+          ['Valor', 'R$ ' + ctx.valorBrutoNf.toLocaleString('pt-BR')], ['Moeda', ctx.moeda],
+          ['Exige PO?', ctx.exigePedidoCompra], ['Exige cadastro NFe no Portal?', ctx.exigePortalNfe]
+        ] })),
+        A('Documento_ISA_Dados_Fiscais.pdf', await docs.docGenerico(ctx, { titulo: 'Documento ISA — Dados Fiscais', subtitulo: ctx.cliente, linhas: [
+          ['Razão Social', ctx.cliente], ['CNPJ', ctx.cnpj], ['Número do Cliente (BP)', ctx.bpCliente],
+          ['Inscrição Municipal', '123456-7'], ['Código de Serviço (LC 116)', ctx.codigoServico],
+          ['Escritório Emissor', ctx.escritorioFaturamento], ['Entity', ctx.entity],
+          ['Contato Contas a Pagar', `${ctx.apNome} — ${ctx.apEmail} — ${ctx.apTelefone}`]
+        ] }))
       ];
     case 7:
       return [

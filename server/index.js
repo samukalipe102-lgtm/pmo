@@ -86,8 +86,14 @@ export async function startServer({ userDataPath } = {}) {
     const empresa = row.empresa || ('0' + (base.match(/^PC\.(\d{3})\./)?.[1] || '008'));
     const esc = resolveEscritorio(row.escritorio) || resolveEscritorio('São Paulo');
     const prest = prestadorPara(empresa, row.escritorio);
+    // BP do cliente (derivado de forma estável do nome, para o modal de faturamento).
+    let bp = null;
+    if (row.cliente) {
+      let h = 0; for (let i = 0; i < row.cliente.length; i++) { h = (h << 5) - h + row.cliente.charCodeAt(i); h |= 0; }
+      bp = 'BP-' + (Math.abs(h) % 900000 + 100000);
+    }
     res.json({
-      found: true, codigo: row.codigo, cliente: row.cliente, socio: row.socio, gerente: row.gerente,
+      found: true, codigo: row.codigo, cliente: row.cliente, socio: row.socio, gerente: row.gerente, bp,
       empresa, empresaRotulo: prest.nome,
       escritorio: row.escritorio || esc?.chave, escritorioRotulo: prest.escritorioRotulo,
       prestador: prest

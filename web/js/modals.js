@@ -12,6 +12,7 @@
     const clean = String(s).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.');
     return parseFloat(clean) || 0;
   }
+  function hashCode(s) { let h = 0; for (let i = 0; i < String(s).length; i++) { h = (h << 5) - h + s.charCodeAt(i); h |= 0; } return h; }
 
   // ---------- Árvore de caminhos ----------
   async function openTree(filter, onConfirm) {
@@ -166,10 +167,22 @@
         origemEmissor = { empresa: o.empresa, escritorio: o.escritorio, empresaRotulo: o.empresaRotulo, escritorioRotulo: o.escritorioRotulo };
         if (inputs.empresaEmissora) inputs.empresaEmissora.value = o.empresaRotulo || o.empresa;
         if (inputs.escritorioEmissor) inputs.escritorioEmissor.value = o.escritorioRotulo || o.escritorio;
-        // Auto-preenche também o escritório de faturamento (select) travando na filial.
+        // Sincroniza o "Escritório de Faturamento / Empresa" com a filial REAL (substitui "Jacareí - SP").
+        const filialReal = `${o.empresa} - ${o.escritorioRotulo || o.escritorio}`;
+        if (inputs.escritorioFaturamento) {
+          const selEF = inputs.escritorioFaturamento;
+          if (selEF.tagName === 'SELECT') {
+            // garante a opção da filial real e seleciona
+            if (![...selEF.options].some(op => op.value === filialReal)) selEF.appendChild(el('option', { value: filialReal, text: filialReal }));
+            selEF.value = filialReal;
+          } else { selEF.value = filialReal; }
+        }
+        // Auto-preenche cliente, sócio, gerente, BP, entity vinculados ao projeto.
         if (inputs.cliente && o.cliente) inputs.cliente.value = o.cliente;
         if (inputs.socio && o.socio) inputs.socio.value = o.socio;
         if (inputs.gerente && o.gerente) inputs.gerente.value = o.gerente;
+        if (inputs.numeroCliente && !inputs.numeroCliente.value) inputs.numeroCliente.value = o.bp || ('BP-' + String(Math.abs(hashCode(o.cliente || '')) % 900000 + 100000));
+        if (inputs.entity && !inputs.entity.value) inputs.entity.value = o.empresaRotulo || o.empresa;
         if (travaBox) {
           travaBox.style.cssText = 'background:#E6F4EA; border:1px solid #93c7a5; color:#1E6B34; padding:6px 8px; margin:6px 0;';
           travaBox.textContent = '✔ NF será emitida por ' + (o.empresaRotulo || o.empresa) + ' — Filial ' + (o.escritorioRotulo || o.escritorio) + ' (herdado do Projeto/PEP).';

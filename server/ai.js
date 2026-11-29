@@ -83,10 +83,43 @@ function dadosCompletos(servico, ctx) {
       'Última parcela atrelada à entrega?': ctx.ultimaAtreladaEntrega
     };
   }
-  if ([6, 7].includes(id)) {
+  if (id === 6) {
+    // Todos os campos exatos do modal "BS FIN - Faturamento de Nota de Honorários_New".
+    d.faturamentoEmpresa = {
+      'Entity / Empresa Contratada': ctx.entity || ctx.empresaContratada,
+      'Escritório / Filial Contratada': ctx.escritorioFaturamento || ctx.escritorioEmissor,
+      'É fundo de Investimento?': ctx.fundoInvestimento || 'Não',
+      'Cliente pagador é o mesmo da abertura?': ctx.clientePagadorMesmo || 'Sim',
+      'Tipo de Cobrança': ctx.tipoCobranca || 'Honorários',
+      'Tipo de Fatura': ctx.tipoFatura || 'Nota de Honorários'
+    };
+    d.faturamentoPwc = {
+      'Gerente Responsável': ctx.gerente, 'E-mail do Gerente': ctx.emailGerente || ctx.contatoEmail,
+      'Escritório do Gerente': ctx.escritorioEmissor || ctx.escritorio, 'Sócio Responsável': ctx.socio,
+      'LoS': ctx.los, 'Sub-LoS': ctx.subLos
+    };
+    d.faturamentoProjeto = {
+      'Número do Projeto': ctx.projeto, 'Número do PEP': ctx.pep,
+      'Número do Cliente (BP)': ctx.bpCliente, 'Razão Social': ctx.cliente,
+      'Código de Serviços (LC 116)': ctx.codigoServico, 'Moeda do Faturamento': ctx.moeda
+    };
+    d.faturamentoProgramacao = {
+      'Data de Emissão': ctx.dataEmissaoNF, 'Data de Vencimento': ctx.dataVencimentoNF,
+      'Valor BRUTO': brl(ctx.valorBrutoNf), 'Histórico da Nota': ctx.historicoNF
+    };
+    d.faturamentoContatos = {
+      'Contato NF - Nome': ctx.contatoNome, 'Contato NF - Telefone': ctx.contatoTelefoneNF, 'Contato NF - E-mail': ctx.contatoEmail,
+      'Contas a Pagar - Nome': ctx.apNome, 'Contas a Pagar - Telefone': ctx.apTelefone, 'Contas a Pagar - E-mail': ctx.apEmail
+    };
+    d.faturamentoComplementar = {
+      'Cliente exige Pedido de Compra?': ctx.exigePedidoCompra + (ctx.exigePedidoCompra === 'Sim' ? ' (PO ' + ctx.numeroPO + ')' : ''),
+      'Cliente exige cadastro da NFe no Portal?': ctx.exigePortalNfe
+    };
+  }
+  if (id === 7) {
     d.faturamentoNF = {
-      'Número do Projeto': ctx.projeto || 'PC.008.0004125', 'Código do PEP': ctx.pep || 'PC.008.0004125-B.001',
-      'Valor Bruto': brl(ctx.valorBrutoNf), Moeda: ctx.moeda, 'Histórico': 'Honorários referentes aos serviços prestados.',
+      'Número do Projeto': ctx.projeto, 'Código do PEP': ctx.pep,
+      'Valor Bruto': brl(ctx.valorBrutoNf), Moeda: ctx.moeda, 'Histórico': ctx.historicoNF || 'Reembolso de despesas.',
       'Contato p/ NF': `${ctx.contatoNome} (${ctx.contatoEmail})`
     };
   }
@@ -135,6 +168,13 @@ function corpoHumanizado(servico, ctx, a, anexos) {
   if (d.area) partes.push(bloco('— Dados da área —', d.area));
   if (d.cliente) partes.push(bloco('— Cliente —', d.cliente));
   if (d.projeto) partes.push(bloco('— Projeto / Salesforce / Risk —', d.projeto));
+  // Serviço 06: todos os blocos do modal de faturamento.
+  if (d.faturamentoEmpresa) partes.push(bloco('— Entity / Empresa e Escritório Emissor —', d.faturamentoEmpresa));
+  if (d.faturamentoPwc) partes.push(bloco('— Informações PwC —', d.faturamentoPwc));
+  if (d.faturamentoProjeto) partes.push(bloco('— Informações do Projeto —', d.faturamentoProjeto));
+  if (d.faturamentoProgramacao) partes.push(bloco('— Programação do Faturamento —', d.faturamentoProgramacao));
+  if (d.faturamentoContatos) partes.push(bloco('— Contatos (NF e Contas a Pagar) —', d.faturamentoContatos));
+  if (d.faturamentoComplementar) partes.push(bloco('— Informações Complementares —', d.faturamentoComplementar));
   if (d.faturamentoNF) partes.push(bloco('— Faturamento —', d.faturamentoNF));
   if (d.nota) partes.push(bloco('— Nota Fiscal —', d.nota));
   if (d.horas) {
