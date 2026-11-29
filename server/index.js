@@ -448,8 +448,10 @@ export async function startServer({ userDataPath } = {}) {
           const docsMod = await import('./pdf/docs.js');
           const ctxF = { ...out.formalizar, dataHora: nowBR() };
           const pdf = await docsMod.docFormalizacao(ctxF);
-          // Responde na thread do chamado, se existir.
-          let threadId = null, assuntoBase = ctxF.titulo;
+          // Assunto/thread: só usa "Chamado XXXXXXX" se houver chamado REAL vinculado.
+          // Caso contrário, assunto por Cliente e corpo genérico ("anexar no chamado").
+          let threadId = null;
+          let assuntoBase = ctxF.titulo + (ctxF.cliente ? ' — ' + ctxF.cliente : '');
           if (ctxF.protocolo) {
             const ch = db.prepare('SELECT gmail_thread_id, gmail_subject FROM chamados WHERE protocolo=?').get(ctxF.protocolo);
             if (ch) { threadId = ch.gmail_thread_id || null; if (ch.gmail_subject) assuntoBase = 'Re: ' + ch.gmail_subject; }
@@ -457,7 +459,7 @@ export async function startServer({ userDataPath } = {}) {
           const sent = await sendEmail({
             to: getConfig().operador.email,
             subject: `${assuntoBase}${ctxF.protocolo ? ' — Chamado ' + ctxF.protocolo : ''}`,
-            bodyText: `Olá Samuel,\n\nConforme alinhamos no Teams, segue a formalização em anexo para você anexar ao chamado${ctxF.protocolo ? ' ' + ctxF.protocolo : ''}.\n\nAbraço,\n${parceiro} • ${papel || ''}`,
+            bodyText: `Olá Samuel,\n\nConforme alinhamos no Teams, segue a formalização em anexo para você anexar ${ctxF.protocolo ? 'ao chamado ' + ctxF.protocolo : 'no chamado'}.\n\nAbraço,\n${parceiro} • ${papel || ''}`,
             threadId: threadId || undefined,
             attachments: [{ filename: ctxF.arquivo, content: pdf, mime: 'application/pdf' }]
           });

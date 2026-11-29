@@ -15,7 +15,8 @@ function contextoBanco() {
   const pricing = db.prepare("SELECT protocolo, status, data FROM pricing ORDER BY id DESC LIMIT 20").all()
     .map(p => { let d = {}; try { d = JSON.parse(p.data || '{}'); } catch (_) {} return { protocolo: p.protocolo, status: p.status, cliente: d.clientePwcBrasil || '', honorarioBruto: Number(d.honorarioBruto) || 0, valorProposta: Number(d.valorProposta) || 0, totalHoras: Number(d.totalHoras) || 0, taxaMedia: Number(d.taxaMedia) || 0, socio: d.socioProjeto || '', gerente: d.gerenteProjeto || '' }; });
   const peps = db.prepare("SELECT codigo, cliente, empresa, escritorio, situacao, socio, gerente FROM projetos_peps WHERE situacao!='Encerrado' ORDER BY id DESC LIMIT 20").all();
-  return { chamados, pricing, peps };
+  const clientes = db.prepare("SELECT nome FROM clientes ORDER BY nome").all().map(r => r.nome);
+  return { chamados, pricing, peps, clientes };
 }
 
 // CONTEXTO OPERACIONAL VIVO filtrado pelo interlocutor (perfil + tudo vinculado a ele).
@@ -51,6 +52,50 @@ function acharProtocolo(texto, chamados) {
   const m = String(texto).match(/\b(25\d{5})\b/);
   if (m) return chamados.find(c => c.protocolo === m[1]) || { protocolo: m[1] };
   return null;
+}
+
+// Resolve o REGISTRO EXATO da conversa (3 níveis), sem nunca misturar clientes/projetos:
+// 1) protocolo citado -> chamado existente; 2) cliente/PEP citado; 3) demanda mais recente do
+// próprio interlocutor (sócio/gerente). Retorna { protocolo|null, cliente, pep, chamadoReal }.
+function resolverRegistro({ mensagem, parceiro, ctx }) {
+  const texto = String(mensagem);
+  // Nível 1: protocolo citado E existente no banco.
+  const mp = texto.match(/\b(25\d{5})\b/);
+  if (mp) {
+    const chReal = ctx.chamados.find(c => c.protocolo === mp[1]);
+    if (chReal) return { protocolo: chReal.protocolo, cliente: chReal.cliente, pep: chReal.pep, chamadoReal: true, socio: chReal.socio, gerente: chReal.gerente };
+  }
+  // Nível 1b: código de PEP/Projeto citado.
+  const mc = texto.match(/PC\.\d{3}\.\d{6,7}(-B\.\d{3})?/);
+  if (mc) {
+    const code = mc[0]; const base = code.split('-B.')[0];
+    const pep = ctx.peps.find(p => p.codigo === code) || ctx.peps.find(p => p.codigo.startsWith(base));
+    const chReal = ctx.chamados.find(c => c.pep === code || (c.pep && c.pep.startsWith(base)));
+    if (pep || chReal) return { protocolo: chReal ? chReal.protocolo : null, cliente: (chReal && chReal.cliente) || (pep && pep.cliente) || '', pep: code, chamadoReal: !!chReal };
+  }
+  // Nível 2: nome de cliente citado na conversa.
+  const cliCitado = ctx.clientes && ctx.clientes.find(nome => texto.toLowerCase().includes(String(nome).toLowerCase().split(' ')[0].toLowerCase()) && String(nome).split(' ')[0].length > 3);
+  if (cliCitado) {
+    const chReal = ctx.chamados.find(c => c.cliente === cliCitado);
+    return { protocolo: chReal ? chReal.protocolo : null, cliente: cliCitado, pep: chReal ? chReal.pep : '', chamadoReal: !!chReal };
+  }
+  // Nível 3: demanda/chamado mais recente do PRÓPRIO interlocutor (sócio/gerente da conversa).
+  const doInterlocutor = ctx.chamados.find(c => c.socio === parceiro || c.gerente === parceiro);
+  if (doInterlocutor) return { protocolo: doInterlocutor.protocolo, cliente: doInterlocutor.cliente, pep: doInterlocutor.pep, chamadoReal: true };
+  // Último recurso: a demanda/e-mail mais recente daquele sócio/gerente (tabela emails).
+  const dem = demandaRecenteDoInterlocutor(parceiro);
+  if (dem) return { protocolo: null, cliente: dem.cliente, pep: '', chamadoReal: false };
+  return { protocolo: null, cliente: '', pep: '', chamadoReal: false };
+}
+
+// Busca a demanda (e-mail recebido) mais recente associada ao interlocutor pelo nome no corpo.
+function demandaRecenteDoInterlocutor(parceiro) {
+  const db = getDb();
+  const row = db.prepare("SELECT de, assunto, corpo FROM emails WHERE direcao='recebido' AND (de=? OR corpo LIKE ?) ORDER BY id DESC LIMIT 1").get(parceiro, '%' + parceiro + '%');
+  if (!row) return null;
+  // tenta extrair o cliente do assunto "... - <Cliente>"
+  const m = String(row.assunto || '').split(' - ');
+  return { cliente: m.length > 1 ? m[m.length - 1].trim() : '' };
 }
 function brl(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }); }
 function primeiroNome(nome) { return String(nome || '').split(' ')[0]; }
@@ -230,19 +275,19 @@ export async function responderChat({ mensagem, parceiro, papel }) {
   }
   if (!resposta) resposta = respostaOffline({ mensagem, ctx, formalizar });
 
-  // Monta o pacote de formalização (o route dispara o Gmail + PDF).
+  // Monta o pacote de formalização (o route dispara o Gmail + PDF) — contexto EXATO da conversa.
   let formal = null;
   if (formalizar) {
-    const proto = ch ? ch.protocolo : (ctx.chamados[0] && ctx.chamados[0].protocolo) || null;
-    const chamado = ch || ctx.chamados.find(c => c.protocolo === proto) || null;
-    const pr = ctx.pricing.find(p => p.protocolo === proto) || ctx.pricing[0] || null;
-    // Extrai o código do PEP citado na mensagem (importante no aviso de abertura).
-    const codMsg = (String(mensagem).match(/PC\.\d{3}\.\d{6,7}(-B\.\d{3})?/) || [])[0];
-    const pepRow = codMsg ? ctx.peps.find(p => p.codigo === codMsg) : null;
+    const reg = resolverRegistro({ mensagem, parceiro, ctx });
+    // SÓ inclui protocolo se existir um chamado REAL vinculado (nunca inventa número antigo).
+    const protoReal = reg.chamadoReal ? reg.protocolo : null;
+    const pr = protoReal ? ctx.pricing.find(p => p.protocolo === protoReal) : (reg.cliente ? ctx.pricing.find(p => p.cliente === reg.cliente) : null);
     formal = {
-      ...formalizar, protocolo: proto, parceiro, papel,
-      cliente: (chamado && chamado.cliente) || (pepRow && pepRow.cliente) || (pr && pr.cliente) || '',
-      pep: codMsg || (chamado && chamado.pep) || (pepRow && pepRow.codigo) || '',
+      ...formalizar,
+      protocolo: protoReal,                 // null => e-mail/PDF sem "Chamado XXXXXXX"
+      parceiro, papel,
+      cliente: reg.cliente || '',
+      pep: reg.pep || '',
       honorarioBruto: pr && pr.honorarioBruto, valorProposta: pr && pr.valorProposta,
       resumoConversa: mensagem
     };

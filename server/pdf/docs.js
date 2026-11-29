@@ -426,17 +426,20 @@ export async function docFormalizacao(ctx) {
 function textoFormalizacao(ctx) {
   const t = ctx.tipo;
   const pep = ctx.pep || '-';
+  // Referência genérica quando o chamado ainda não existe (nunca inventa número).
+  const ref = ctx.protocolo ? `do chamado ${ctx.protocolo}` : (ctx.cliente ? `da ${ctx.cliente}` : 'em questão');
+  ctx.__ref = ref;
   if (t === 'proxima_etapa') return `Confirmo que o PEP ${pep} (${ctx.cliente || ''}) está ativo. Solicito a emissão da 1ª parcela de honorários deste projeto, conforme a programação de faturamento, com os dados e documentos anexos. Favor dar andamento no chamado correspondente.`;
   if (t === 'contato') return `Segue a confirmação dos dados de contato do cliente ${ctx.cliente || ''} para preenchimento na Pricing Tool / Nota Fiscal: contato principal, e-mail e financeiro/contas a pagar conforme cadastro.`;
-  if (t === 'cnpj') return `Confirmo que a Nota Fiscal do chamado ${ctx.protocolo || ''} deve ser emitida contra o CNPJ da unidade tomadora constante no Contrato/PO assinado (filial), e não o da matriz.`;
-  if (t === 'cce') return `Formalizo a Carta de Correção (CC-e) da Nota Fiscal do chamado ${ctx.protocolo || ''}: a correção abrange apenas texto descritivo (PO, centro de custo, contato), sem alterar valor, alíquota, CNPJ, data ou código de serviço.`;
-  if (t === 'pricing') return `Confirmo a autorização do ajuste de distribuição de horas na Pricing Tool do chamado ${ctx.protocolo || ''}, mantendo o Honorário Bruto alinhado ao valor da Opportunity (OPP). Podem seguir com a submissão/aprovação.`;
-  if (t === 'po') return `Segue o Pedido de Compra (PO) do cliente referente ao chamado ${ctx.protocolo || ''} para anexo e emissão da Nota Fiscal.`;
-  if (t === 'cancelamento') return `Aprovo formalmente o cancelamento da Nota Fiscal do chamado ${ctx.protocolo || ''}, na condição de Tax Controller, conforme alinhado.`;
-  if (t === 'risk') return `Segue o Aceite Formal do Cliente / Acceptance Summary (Risk aprovado) referente ao chamado ${ctx.protocolo || ''} para prosseguimento.`;
-  if (t === 'parcelas') return `Autorizo o ajuste de parcelas/prazo de pagamento do chamado ${ctx.protocolo || ''} conforme o contrato/PO assinado.`;
-  if (t === 'wo') return `Autorizo a solicitação de Write Off / Transferência de lançamentos referente ao chamado ${ctx.protocolo || ''} antes do encerramento.`;
-  return `Formalizo a decisão alinhada referente ao chamado ${ctx.protocolo || ''}, conforme conversado.`;
+  if (t === 'cnpj') return `Confirmo que a Nota Fiscal ${ref} deve ser emitida contra o CNPJ da unidade tomadora constante no Contrato/PO assinado (filial), e não o da matriz.`;
+  if (t === 'cce') return `Formalizo a Carta de Correção (CC-e) da Nota Fiscal ${ref}: a correção abrange apenas texto descritivo (PO, centro de custo, contato), sem alterar valor, alíquota, CNPJ, data ou código de serviço.`;
+  if (t === 'pricing') return `Confirmo a autorização do ajuste de distribuição de horas na Pricing Tool ${ref}, mantendo o Honorário Bruto alinhado ao valor da Opportunity (OPP). Podem seguir com a submissão/aprovação.`;
+  if (t === 'po') return `Segue o Pedido de Compra (PO) do cliente referente à solicitação ${ref} para anexo e emissão da Nota Fiscal.`;
+  if (t === 'cancelamento') return `Aprovo formalmente o cancelamento da Nota Fiscal ${ref}, na condição de Tax Controller, conforme alinhado.`;
+  if (t === 'risk') return `Segue o Aceite Formal do Cliente / Acceptance Summary (Risk aprovado) referente à solicitação ${ref} para prosseguimento.`;
+  if (t === 'parcelas') return `Autorizo o ajuste de parcelas/prazo de pagamento ${ref} conforme o contrato/PO assinado.`;
+  if (t === 'wo') return `Autorizo a solicitação de Write Off / Transferência de lançamentos referente à solicitação ${ref} antes do encerramento.`;
+  return `Formalizo a decisão alinhada referente à solicitação ${ref}, conforme conversado.`;
 }
 
 export async function docGenerico(ctx, { titulo, subtitulo, linhas }) {
