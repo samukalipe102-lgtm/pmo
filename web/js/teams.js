@@ -25,7 +25,7 @@
     // Modal limpo de configuração da chave Gemini (usa o modal clássico do app — z-index acima das abas).
     function abrirConfigIA() {
       const m = UI.makeModal({ title: 'Configurar Chave API — Google Gemini (Chat Teams)', width: 560 });
-      const input = el('input', { type: 'password', style: 'flex:1; padding:7px 9px; font-size:13px; border:1px solid #c9c9d6; border-radius:6px;', placeholder: 'Cole a chave aqui (AIza...)' });
+      const input = el('input', { type: 'password', style: 'flex:1; padding:7px 9px; font-size:13px; border:1px solid #c9c9d6; border-radius:6px;', placeholder: 'Cole a chave aqui (AQ.Ab8... ou AIza...)' });
       const btnMostrar = el('button', { class: 'btn', text: 'Mostrar', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; btnMostrar.textContent = input.type === 'password' ? 'Mostrar' : 'Ocultar'; } });
       const btnColar = el('button', { class: 'btn', text: 'Colar', onclick: async () => { try { input.value = (await navigator.clipboard.readText()).trim(); } catch (_) { toast('Permita a colagem ou digite a chave.', ''); } input.focus(); } });
       const msgLinha = el('div', { style: 'font-size:12px; margin-top:8px; min-height:16px;' });

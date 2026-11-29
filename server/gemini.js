@@ -1,13 +1,16 @@
-// Cliente único do Gemini (Teams + geração de e-mails). Resolve o bug do 404 do modelo
-// descontinuado (gemini-1.5-flash) tentando uma CASCATA de modelos atuais e logando o status HTTP.
-import { getConfig } from './config.js';
+// Cliente único do Gemini (Teams + geração de e-mails). Suporta os DOIS formatos de chave do
+// Google AI Studio: a antiga (AIza...) e a nova (AQ.Ab8...). Tenta o endpoint AI Studio (header
+// x-goog-api-key) e, se a chave for do Vertex Express, cai no endpoint do Vertex AI — memorizando
+// qual modo funcionou em config.json (geminiEndpointMode) para reusar no chat.
+import { getConfig, saveConfig } from './config.js';
 
-const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-// Ordem de preferência: o 1º que responder 200 é usado e memorizado para a sessão.
+const AISTUDIO_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const VERTEX_BASE = 'https://aiplatform.googleapis.com/v1/publishers/google/models';
 const MODELOS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest', 'gemini-1.5-flash'];
 let modeloOk = null;   // memoriza o modelo que funcionou nesta execução
 
-// Lê a chave de TODAS as fontes possíveis (config.json em qualquer caminho + env).
+// Lê a chave de TODAS as fontes possíveis (config.json em qualquer caminho + env). SEM validar prefixo:
+// aceita tanto "AIza..." quanto "AQ.Ab8..." (novo formato do Google AI Studio).
 export function geminiApiKey() {
   const cfg = getConfig();
   const doCfg = cfg && cfg.gemini && cfg.gemini.apiKey;
@@ -15,110 +18,99 @@ export function geminiApiKey() {
 }
 export function geminiConfigurado() { return !!geminiApiKey(); }
 
-// Gera texto com o Gemini. Retorna string ou null (e loga o erro — nunca falha às cegas).
-export async function gerarTextoGemini(prompt, { temperature = 0.7, timeoutMs = 12000, maxModelos = MODELOS.length } = {}) {
-  const key = geminiApiKey();
-  if (!key) { console.error('[Gemini] sem chave (config.json/GEMINI_API_KEY) — usando fallback offline.'); return null; }
-  const ordem = (modeloOk ? [modeloOk, ...MODELOS.filter(m => m !== modeloOk)] : MODELOS).slice(0, maxModelos);
-  for (const modelo of ordem) {
-    try {
-      // Timeout por tentativa — nunca trava o chat/healthcheck esperando a rede.
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-      let res;
-      try {
-        res = await fetch(`${BASE}/${modelo}:generateContent?key=${key}`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature } }),
-          signal: ctrl.signal
-        });
-      } finally { clearTimeout(timer); }
-      if (res.ok) {
-        const j = await res.json();
-        const t = j?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (t) { modeloOk = modelo; return t.trim(); }
-        console.error(`[Gemini] ${modelo}: 200 sem texto (resposta vazia).`);
-      } else {
-        const corpo = await res.text().catch(() => '');
-        console.error(`[Gemini] ${modelo}: HTTP ${res.status} ${res.statusText} ${corpo.slice(0, 200)}`);
-        // 404 = modelo inexistente -> tenta o próximo. 400/403/429 -> não adianta trocar de modelo.
-        if (res.status !== 404) break;
-      }
-    } catch (e) { console.error(`[Gemini] ${modelo}: falha de rede — ${e.message}`); }
-  }
-  return null;
+function endpointModeSalvo() {
+  const cfg = getConfig();
+  return (cfg && cfg.gemini && cfg.gemini.geminiEndpointMode) || null;
+}
+function salvarEndpointMode(mode) {
+  try { saveConfig({ gemini: { geminiEndpointMode: mode } }); } catch (_) {}
 }
 
-// Chat estruturado (formato OFICIAL da API Gemini): systemInstruction + contents com roles.
-// historico = [{ de:'operador'|'parceiro', texto }] (cronológico); mensagem = turno atual do Samuel.
-// Retorna { texto } em caso de sucesso, ou { erro } com o motivo técnico real (nunca mascara).
-export async function gerarRespostaTeams({ systemPrompt, historico = [], mensagem, temperature = 0.7, timeoutMs = 15000 }) {
+// Faz UMA chamada generateContent a um modelo, tentando os modos de endpoint na ordem certa.
+// Prefere o modo já memorizado; senão tenta aistudio -> vertex. Retorna:
+//   { ok:true, json, mode } | { ok:false, status, msg } (msg = error.message real do Google).
+async function chamarModelo(modelo, body, timeoutMs) {
   const key = geminiApiKey();
-  if (!key) return { erro: 'Sem chave Gemini (config.json/GEMINI_API_KEY).' };
+  const prefer = endpointModeSalvo();
+  const modos = prefer ? [prefer, prefer === 'vertex' ? 'aistudio' : 'vertex'] : ['aistudio', 'vertex'];
+  let ultimo = { ok: false, status: 0, msg: 'sem tentativa' };
+  for (const mode of modos) {
+    const url = mode === 'vertex'
+      ? `${VERTEX_BASE}/${modelo}:generateContent?key=${encodeURIComponent(key)}`
+      : `${AISTUDIO_BASE}/${modelo}:generateContent`;
+    const headers = { 'Content-Type': 'application/json' };
+    if (mode === 'aistudio') headers['x-goog-api-key'] = key;   // padrão atual (chaves AQ. e AIza)
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
+      clearTimeout(timer);
+      if (res.ok) { const json = await res.json(); if (prefer !== mode) salvarEndpointMode(mode); return { ok: true, json, mode }; }
+      // extrai a mensagem REAL do Google (error.message) para exibir na tela.
+      let msg = `HTTP ${res.status}`;
+      try { const j = await res.json(); msg = (j && j.error && j.error.message) ? j.error.message : (JSON.stringify(j).slice(0, 180)); }
+      catch (_) { try { msg = (await res.text()).slice(0, 180); } catch (__) {} }
+      console.error(`[Gemini:${mode}] ${modelo}: HTTP ${res.status} — ${msg}`);
+      ultimo = { ok: false, status: res.status, msg };
+      // 404 = modelo inexistente nesse endpoint -> deixa trocar de modelo (fora). 401/403/400 -> tenta o outro modo.
+      if (res.status === 404) return ultimo;
+      // segue para o próximo modo (aistudio -> vertex) em 400/401/403; outros, para.
+      if (![400, 401, 403].includes(res.status)) return ultimo;
+    } catch (e) { clearTimeout(timer); console.error(`[Gemini:${mode}] ${modelo}: rede — ${e.message}`); ultimo = { ok: false, status: 0, msg: e.message }; }
+  }
+  return ultimo;
+}
 
-  // Monta os contents com roles: Samuel = 'user', Sócio/Gerente (modelo) = 'model'.
-  // Garante que a ÚLTIMA entrada seja a mensagem atual do Samuel e que comece com 'user'.
+// Núcleo: tenta a cascata de modelos para um 'body' já montado. Retorna { texto, modelo } ou { erro }.
+async function executar(body, { timeoutMs = 15000, maxModelos = MODELOS.length } = {}) {
+  if (!geminiApiKey()) return { erro: 'Sem chave Gemini (config.json/GEMINI_API_KEY).' };
+  const ordem = (modeloOk ? [modeloOk, ...MODELOS.filter(m => m !== modeloOk)] : MODELOS).slice(0, maxModelos);
+  let ultimoErro = 'desconhecido';
+  for (const modelo of ordem) {
+    const r = await chamarModelo(modelo, body, timeoutMs);
+    if (r.ok) {
+      const t = r.json?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (t && t.trim()) { modeloOk = modelo; return { texto: t.trim(), modelo }; }
+      ultimoErro = `${modelo}: 200 sem texto (${r.json?.candidates?.[0]?.finishReason || 'vazio'})`;
+    } else {
+      ultimoErro = r.msg || `HTTP ${r.status}`;
+      if (r.status && r.status !== 404) break;   // erro de chave/credencial: não adianta trocar de modelo
+    }
+  }
+  return { erro: ultimoErro };
+}
+
+// Gera texto simples (geração de e-mails de demanda). Retorna string ou null.
+export async function gerarTextoGemini(prompt, { temperature = 0.7, timeoutMs = 12000, maxModelos = MODELOS.length } = {}) {
+  const r = await executar({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature } }, { timeoutMs, maxModelos });
+  return r.texto || null;
+}
+
+// Chat estruturado (formato OFICIAL): systemInstruction + contents com roles. Retorna { texto } ou { erro }.
+export async function gerarRespostaTeams({ systemPrompt, historico = [], mensagem, temperature = 0.7, timeoutMs = 15000 }) {
+  if (!geminiApiKey()) return { erro: 'Sem chave Gemini (config.json/GEMINI_API_KEY).' };
   const turns = [];
   for (const m of (historico || [])) {
     if (!m || !m.texto) continue;
     turns.push({ role: m.de === 'operador' ? 'user' : 'model', parts: [{ text: String(m.texto) }] });
   }
   turns.push({ role: 'user', parts: [{ text: String(mensagem) }] });
-  // A API exige que o 1º turn seja 'user'. Se a conversa começa com uma msg PROATIVA (model),
-  // NÃO a descartamos (ela é o contexto!) — prefixamos um turn 'user' curto para preservá-la.
-  if (turns.length && turns[0].role === 'model') {
-    turns.unshift({ role: 'user', parts: [{ text: '(início da conversa no Teams)' }] });
-  }
-  // Mescla turns consecutivos do mesmo role (a API não aceita 'model' seguido de 'model' etc.).
+  if (turns.length && turns[0].role === 'model') turns.unshift({ role: 'user', parts: [{ text: '(início da conversa no Teams)' }] });
   const merged = [];
   for (const t of turns) {
     const last = merged[merged.length - 1];
     if (last && last.role === t.role) last.parts[0].text += '\n' + t.parts[0].text;
     else merged.push({ role: t.role, parts: [{ text: t.parts[0].text }] });
   }
-  turns.length = 0; turns.push(...merged);
-
-  const body = {
-    systemInstruction: { parts: [{ text: systemPrompt }] },
-    contents: turns,
-    generationConfig: { temperature }
-  };
-
-  const ordem = modeloOk ? [modeloOk, ...MODELOS.filter(m => m !== modeloOk)] : MODELOS;
-  let ultimoErro = 'desconhecido';
-  for (const modelo of ordem) {
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-      let res;
-      try {
-        res = await fetch(`${BASE}/${modelo}:generateContent?key=${key}`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal
-        });
-      } finally { clearTimeout(timer); }
-      if (res.ok) {
-        const j = await res.json();
-        const t = j?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (t && t.trim()) { modeloOk = modelo; return { texto: t.trim(), modelo }; }
-        // 200 sem texto: pode ser bloqueio de segurança ou finishReason — reporta.
-        const fr = j?.candidates?.[0]?.finishReason || 'resposta vazia';
-        ultimoErro = `${modelo}: 200 sem texto (${fr})`;
-        console.error('[Gemini chat] ' + ultimoErro);
-      } else {
-        const corpo = await res.text().catch(() => '');
-        ultimoErro = `HTTP ${res.status} ${res.statusText} ${corpo.slice(0, 160)}`;
-        console.error(`[Gemini chat] ${modelo}: ${ultimoErro}`);
-        if (res.status !== 404) break; // 400/403/429 não adianta trocar de modelo
-      }
-    } catch (e) { ultimoErro = 'rede: ' + e.message; console.error(`[Gemini chat] ${modelo}: ${ultimoErro}`); }
-  }
-  return { erro: ultimoErro };
+  const body = { systemInstruction: { parts: [{ text: systemPrompt }] }, contents: merged, generationConfig: { temperature } };
+  const r = await executar(body, { timeoutMs });
+  return r.texto ? { texto: r.texto, modelo: r.modelo } : { erro: r.erro };
 }
 
-// Testa a chave de fato (usado pelo indicador "IA Teams: Gemini Ativo/Offline" na UI).
+// Testa a chave de fato (indicador "IA Teams" + modal). Retorna { ativo, modelo } ou { ativo:false, motivo, erro }.
 export async function testarGemini() {
   if (!geminiApiKey()) return { ativo: false, motivo: 'sem_chave' };
-  // Healthcheck: no máx. 2 modelos (2.5/2.0), timeout curto — nunca segura a UI em "verificando".
-  const t = await gerarTextoGemini('Responda apenas: OK', { temperature: 0, timeoutMs: 3500, maxModelos: 2 });
-  return t ? { ativo: true, modelo: modeloOk } : { ativo: false, motivo: 'erro_api' };
+  const r = await executar({ contents: [{ parts: [{ text: 'Responda apenas: OK' }] }], generationConfig: { temperature: 0 } }, { timeoutMs: 6000, maxModelos: 2 });
+  if (r.texto) return { ativo: true, modelo: modeloOk, mode: endpointModeSalvo() || 'aistudio' };
+  return { ativo: false, motivo: 'erro_api', erro: r.erro };   // 'erro' = mensagem REAL do Google
 }
