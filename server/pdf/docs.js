@@ -171,7 +171,7 @@ function exHeader(d, yTop, { titulo, subtitulo, badge, dataHora }) {
   // Badge verde arredondado (direita)
   const bTxt = '✔ ' + (badge || 'FORMALIZADO POR E-MAIL');
   d.font('Helvetica-Bold').fontSize(7.5);
-  const bw = d.widthOfString(bTxt) + 20;
+  const bw = d.widthOfString(bTxt.toUpperCase()) + 24;   // largura real + folga (não corta a borda esquerda)
   const bx = d.page.width - EXM - bw;
   d.roundedRect(bx, yTop, bw, 16, 8).fillAndStroke(EX.verdeBg, EX.verdeBorda);
   d.fillColor(EX.verde).text(bTxt.toUpperCase(), bx, yTop + 4.5, { width: bw, align: 'center' });
@@ -182,16 +182,17 @@ function exHeader(d, yTop, { titulo, subtitulo, badge, dataHora }) {
   return yEnd + 8;
 }
 // meta-box cinza (2 colunas): Remetente / Destinatário / Processo PMO / Chamado PMO.
+// rh generoso + lineBreak:false por célula evita QUALQUER sobreposição entre linha 1 e linha 2.
 function exMetaBox(d, y, itens) {
-  const w = EXW(d), colW = (w - 24) / 2, rh = 14, rows = Math.ceil(itens.length / 2);
+  const w = EXW(d), colW = (w - 24) / 2, rh = 17, rows = Math.ceil(itens.length / 2);
   const h = rows * rh + 12;
   d.roundedRect(EXM, y, w, h, 6).fillAndStroke(EX.fundo, EX.borda);
   itens.forEach(([lbl, v], i) => {
     const col = i % 2, row = Math.floor(i / 2);
-    const x = EXM + 12 + col * (colW);
+    const x = EXM + 12 + col * colW;
     const yy = y + 7 + row * rh;
-    d.font('Helvetica-Bold').fontSize(8).fillColor(EX.cinza).text(lbl + ' ', x, yy, { continued: true, width: colW - 12 });
-    d.font('Helvetica').fontSize(8).fillColor(EX.texto).text(val(v), { width: colW - 12 });
+    d.font('Helvetica-Bold').fontSize(7.8).fillColor(EX.cinza).text(lbl + ' ', x, yy, { continued: true, width: colW - 14, lineBreak: false });
+    d.font('Helvetica').fontSize(7.8).fillColor(EX.texto).text(val(v), { width: colW - 14, lineBreak: false, ellipsis: true });
   });
   d.fillColor('#000');
   return y + h + 12;
@@ -314,7 +315,7 @@ async function docExecutivo(ctx, opts = {}) {
   y = exSecao(d, y, '1. Identificação do Cliente, Projeto e Estrutura Fiscal');
   y = exInfoGrid(d, y, [
     { label: 'Razão Social do Cliente', value: ctx.cliente, span: 2 },
-    { label: 'Código BP', value: ctx.bp },
+    { label: 'Código BP (BP, Nome)', value: bpNome(ctx.bp, ctx.cliente) },
     { label: 'CNPJ do Tomador', value: ctx.cnpj },
     { label: 'Número do Projeto', value: ctx.projeto || (ctx.pep ? String(ctx.pep).split('-B.')[0] : '') },
     { label: 'Código do Elemento PEP', value: ctx.pep },
@@ -333,7 +334,14 @@ async function docExecutivo(ctx, opts = {}) {
   exRodape(d);
   return render(d);
 }
-function emailCorpPdf(nome) { return String(nome || 'responsavel').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@pwc.com'; }
+function emailCorpPdf(nome) { return String(nome || 'responsavel').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br'; }
+// Formata o Código BP sempre como "(BP-XXXXXX, Nome do Cliente)".
+function bpNome(bp, cliente) {
+  const b = (bp == null || String(bp).trim() === '') ? null : String(bp).trim();
+  if (!b && !cliente) return '—';
+  if (b && cliente) return `(${b}, ${cliente})`;
+  return b || cliente;
+}
 
 // Tabela padrão da Seção 2 quando o processo não define uma específica (OPP Line Item NUNCA vira valor R$).
 function tabelaPadrao(ctx) {
@@ -353,87 +361,41 @@ function tabelaPadrao(ctx) {
 // ===================== DOCUMENTOS =====================
 
 export async function docCartaoCnpj(ctx) {
-  const d = doc();
-  timbre(d, 'Comprovante de Inscrição e de Situação Cadastral', 'Cadastro Nacional da Pessoa Jurídica');
-  quadroNumerado(d, 1, 'IDENTIFICAÇÃO DA PESSOA JURÍDICA', [
-    ['Nome Empresarial', ctx.cliente], ['CNPJ', ctx.cnpj || '12.345.678/0001-90'],
-    ['Nome Fantasia', ctx.cliente?.split(' ')[0]], ['Porte', 'DEMAIS']
-  ]);
-  quadroNumerado(d, 2, 'ATIVIDADE ECONÔMICA', [
-    ['CNAE Principal', '70.20-4-00 - Atividades de consultoria em gestão empresarial'],
-    ['Natureza Jurídica', '206-2 - Sociedade Empresária Limitada']
-  ]);
-  quadroNumerado(d, 3, 'ENDEREÇO E CONTATO', [
-    ['Logradouro', 'Av. Brigadeiro Faria Lima, 3732'], ['Município/UF', 'São Paulo / SP'],
-    ['CEP', '04538-132'], ['E-mail', ctx.contatoEmail || 'contato@cliente.com.br']
-  ]);
-  d.moveDown(0.3);
-  badge(d, 'SITUAÇÃO CADASTRAL: ATIVA');
-  footer(d);
-  return render(d);
+  const c = { ...ctx, parceiro: ctx.socio || ctx.gerente, papel: 'Sócio', dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
+  return docExecutivo(c, {
+    titulo: 'Comprovante de Inscrição e de Situação Cadastral', badge: 'Situação Cadastral Ativa', processoLabel: 'Cartão CNPJ (Receita Federal)',
+    tabela: { cols: [{ t: 'Campo', w: 250 }, { t: 'Valor', w: 265 }], rows: [
+      ['Nome Empresarial', ctx.cliente], ['CNPJ', ctx.cnpj],
+      ['CNAE Principal', '70.20-4-00 — Consultoria em gestão empresarial'],
+      ['Natureza Jurídica', '206-2 — Sociedade Empresária Limitada'],
+      ['Município/UF', 'São Paulo / SP'], ['E-mail', ctx.contatoEmail]
+    ] },
+    parecer: `Comprovante de inscrição e situação cadastral ATIVA do CNPJ ${val(ctx.cnpj)} (${val(ctx.cliente)}), para instrução cadastral do cliente.`
+  });
 }
 
 export async function docPropostaComercial(ctx) {
-  const d = doc();
-  const valor = Number(ctx.valorProposta || ctx.honorarios || 85000);
-  timbre(d, 'Proposta Comercial de Prestação de Serviços', `${ctx.referencia || 'Proposta'} — Cliente: ${ctx.cliente}`);
-
-  // Identificação das Partes (Contratada x Contratante)
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Identificação das Partes', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  grid2(d, [
-    ['CONTRATADA', 'Serviços Profissionais Ltda'],
-    ['CONTRATANTE', ctx.cliente],
-    ['CNPJ (Contratada)', '12.345.678/0001-90'],
-    ['CNPJ (Contratante)', ctx.cnpj || '12.345.678/0001-90'],
-    ['Escritório Contratado', ctx.escritorio || 'São Paulo'],
-    ['Grupo Econômico', ctx.grupoEconomico || '-'],
-    ['Sócio Responsável', ctx.socio || '-'],
-    ['Gerente Responsável', ctx.gerente || '-']
-  ]);
-
-  // Escopo dos Serviços
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Escopo dos Serviços', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  tabela(d, ['Item', 'Descrição do Serviço', 'Entregável'], [36, 304, 170], [
-    [1, 'Diagnóstico e planejamento do engagement', 'Plano de trabalho'],
-    [2, 'Execução técnica e reuniões de acompanhamento', 'Relatórios parciais'],
-    [3, 'Consolidação e emissão do parecer final', 'Parecer / Relatório final']
-  ]);
-
-  // Equipe e Honorários
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Equipe e Honorários', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  const horas = ctx.horas || { Partner: 10, Director: 20, Manager: 40, 'Senior Associate': 120, Associate: 160 };
-  const totalH = Object.values(horas).reduce((a, b) => a + Number(b), 0);
-  const linhasEquipe = Object.entries(horas).map(([cat, h]) => [cat, `${h}h`, '—']);
-  linhasEquipe.push(['Total estimado', `${totalH}h`, 'R$ ' + brl(valor)]);
-  tabela(d, ['Categoria Profissional', 'Horas', 'Honorário'], [280, 110, 120], linhasEquipe);
-
-  // Cronograma de Faturamento
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Cronograma de Faturamento', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
+  // Valor EXATO da demanda (consistência entre anexos do mesmo e-mail) — sem inventar fallback.
+  const valor = (ctx.valorProposta != null ? Number(ctx.valorProposta) : (ctx.honorarios != null ? Number(ctx.honorarios) : null));
   const parcelas = Number(ctx.parcelas || 1);
-  const porParcela = valor / parcelas;
-  const linhasParc = [];
-  for (let i = 1; i <= Math.min(parcelas, 6); i++) {
-    linhasParc.push([`${i}/${parcelas}`, ctx.moeda || 'BRL', 'R$ ' + brl(porParcela)]);
-  }
-  tabela(d, ['Parcela', 'Moeda', 'Valor'], [120, 110, 150], linhasParc);
-  d.font('Helvetica').fontSize(8).fillColor('#555')
-    .text(`Prazo de pagamento: ${ctx.prazoPagamento || '30 dias'}. Vigência: ${ctx.dataInicio || '-'} a ${ctx.dataFim || '-'}.`, MARGIN, d.y, { width: W(d) });
-  d.fillColor('#000').moveDown(0.6);
-
-  // Aceite Formal
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Aceite Formal', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  d.font('Helvetica').fontSize(8.5).text(`O CONTRATANTE declara ciência e concordância com o escopo, honorários e condições acima, registrando o aceite formal em ${ctx.dataHora || new Date().toLocaleString('pt-BR')}.`, { width: W(d) });
-  d.moveDown(0.5);
-  badgeRow(d, [['ACEITE FORMAL DO CLIENTE', '#1E8E3E']]);
-  d.font('Helvetica').fontSize(8).fillColor('#444').text(`Assinatura eletrônica: Representante Legal — ${ctx.cliente}`, MARGIN, d.y);
-  d.fillColor('#000');
-  footer(d);
-  return render(d);
+  const porParcela = valor != null ? valor / parcelas : null;
+  const c = { ...ctx, parceiro: ctx.socio || ctx.gerente, papel: 'Sócio', dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
+  const rows = [
+    ['Escopo', 'Diagnóstico, execução técnica e parecer final'],
+    ['Entregáveis', 'Plano de trabalho, relatórios parciais e relatório final'],
+    ['Cronograma', `${parcelas} parcela(s)${porParcela != null ? ' de ' + money(porParcela) : ''}`],
+    ['Prazo de pagamento', ctx.prazoPagamento || '30 dias'],
+    ['Vigência', `${val(ctx.dataInicio)} a ${val(ctx.dataFim)}`],
+    ['Moeda', ctx.moeda || 'BRL'],
+    ['Valor Total da Proposta', valor != null ? money(valor) : null]
+  ];
+  return docExecutivo(c, {
+    titulo: 'Proposta Comercial de Prestação de Serviços',
+    subtitulo: `${ctx.referencia || 'Proposta'} — ${val(ctx.cliente)}`,
+    badge: 'Aceite Formal do Cliente', processoLabel: '01 — Elaboração de Propostas',
+    tabela: { cols: [{ t: 'Campo', w: 250 }, { t: 'Valor', w: 265 }], rows, foot: ['VALOR TOTAL', valor != null ? money(valor) : '—'] },
+    parecer: `O CONTRATANTE (${val(ctx.cliente)}) declara ciência e concordância com o escopo, honorários (${valor != null ? money(valor) : '—'}) e condições, registrando o aceite formal em ${c.dataHora}.`
+  });
 }
 
 export async function docAprovacao(ctx, { tipo = 'Aprovação', aprovador, cargo = 'Sócio Responsável' }) {
@@ -456,81 +418,56 @@ export async function docAprovacao(ctx, { tipo = 'Aprovação', aprovador, cargo
 }
 
 export async function docSalesforce(ctx) {
-  const d = doc();
-  timbre(d, 'Salesforce — Ficha da Oportunidade', 'CRM corporativo');
-  badgeRow(d, [['CLOSED WON', '#1E8E3E'], ['PROPOSAL APPROVED', '#1E8E3E']]);
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Identificadores', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  grid2(d, [
-    ['Opportunity ID (18 dígitos)', ctx.opportunityId],
-    ['OPP Line Item', ctx.oppLineItem],
-    ['Link Salesforce', ctx.linkSalesforce || `https://crm.corp/opp/${ctx.opportunityId}`],
-    ['Stage', 'Closed Won'],
-    ['Nome da Oportunidade', `Engagement — ${ctx.cliente}`],
-    ['Close Date', ctx.dataInicio || new Date().toLocaleDateString('pt-BR')]
-  ]);
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Conta e valores', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  grid2(d, [
-    ['Cliente', ctx.cliente],
-    ['Grupo Econômico', ctx.grupoEconomico || ctx.cliente],
-    ['Sócio', ctx.socio], ['Gerente', ctx.gerente],
-    ['Valor da Proposta', 'R$ ' + brl(ctx.valorProposta || 85000)],
-    ['Moeda', ctx.moeda || 'BRL']
-  ]);
-  footer(d);
-  return render(d);
+  const c = { ...ctx, parceiro: ctx.socio || ctx.gerente, papel: 'Sócio', dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
+  return docExecutivo(c, {
+    titulo: 'Salesforce — Ficha da Oportunidade', badge: 'Closed Won', processoLabel: 'Oportunidade (CRM)',
+    tabela: { cols: [{ t: 'Campo', w: 250 }, { t: 'Valor', w: 265 }], rows: [
+      ['Opportunity ID (18 dígitos)', ctx.opportunityId],
+      ['OPP Line Item', ctx.oppLineItem],
+      ['Stage', 'Closed Won'],
+      ['Nome da Oportunidade', `Engagement — ${val(ctx.cliente)}`],
+      ['Valor da Proposta', ctx.valorProposta != null ? money(ctx.valorProposta) : null],
+      ['Moeda', ctx.moeda || 'BRL']
+    ] },
+    parecer: `Oportunidade aprovada (Closed Won) no Salesforce para ${val(ctx.cliente)}. Dados do CRM para abertura do projeto cobrável. OPP Line Item ${val(ctx.oppLineItem)} — dado interno, tratar com confidencialidade.`
+  });
 }
 
 export async function docRisk(ctx) {
-  const d = doc();
-  timbre(d, 'Acceptance Summary — Processo de Risk', 'Sistema corporativo de Risk & Independence');
-  badgeRow(d, [['RISK APPROVED', '#1E8E3E'], ['ACCEPTANCE SUMMARY VERIFIED', '#1E8E3E']]);
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Identificadores do processo', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  grid2(d, [
-    ['Link do Processo', ctx.linkRisk || `https://risk.corp/proc/${ctx.cliente?.replace(/\s/g, '')}`],
-    ['Cliente', ctx.cliente],
-    ['Opportunity ID', ctx.opportunityId || '-'],
-    ['Data de Aprovação', ctx.dataHora || new Date().toLocaleString('pt-BR')],
-    ['Aprovador', ctx.socio || '-'],
-    ['Grupo Econômico', ctx.grupoEconomico || '-']
-  ]);
-  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Etapas verificadas', MARGIN, d.y);
-  d.fillColor('#000').moveDown(0.2);
-  tabela(d, ['Etapa', 'Status'], [360, 170], [
-    ['Independence Check', 'VERIFIED'], ['AML / KYC', 'VERIFIED'],
-    ['Conflict Check', 'APPROVED'], ['Acceptance Summary', 'APPROVED']
-  ]);
-  footer(d);
-  return render(d);
+  const c = { ...ctx, parceiro: ctx.socio || ctx.gerente, papel: 'Sócio', dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
+  return docExecutivo(c, {
+    titulo: 'Acceptance Summary — Processo de Risk', badge: 'Risk Approved', processoLabel: 'Risk & Independence',
+    tabela: { cols: [{ t: 'Etapa', w: 345 }, { t: 'Status', w: 170 }], rows: [
+      ['Independence Check', 'VERIFIED'], ['AML / KYC', 'VERIFIED'],
+      ['Conflict Check', 'APPROVED'], ['Acceptance Summary', 'APPROVED']
+    ], foot: ['RESULTADO', 'RISK APPROVED'] },
+    parecer: `Processo de Risk aprovado e Acceptance Summary verificada para ${val(ctx.cliente)} (aprovador: ${val(ctx.socio)}). Liberado para abertura do Projeto Cobrável.`
+  });
 }
 
 export async function docChecklist(ctx, { titulo, itens }) {
-  const d = doc();
-  timbre(d, titulo, `Cliente: ${ctx.cliente}`);
-  tabela(d, ['Documento / Item', 'Status'], [400, 130],
-    itens.map(i => [i, '[✓] OK']));
-  d.moveDown(0.3);
-  badge(d, 'CHECKLIST COMPLETO');
-  footer(d);
-  return render(d);
+  const c = { ...ctx, parceiro: ctx.socio || ctx.gerente, papel: 'Sócio', dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
+  return docExecutivo(c, {
+    titulo: titulo || 'Checklist', badge: 'Checklist Completo', processoLabel: titulo || 'Checklist',
+    tabela: { cols: [{ t: 'Documento / Item', w: 400 }, { t: 'Status', w: 115 }], rows: (itens || []).map(i => [i, '✓ OK']) },
+    parecer: `${titulo || 'Checklist'} — todos os itens conferidos e OK para o cliente ${val(ctx.cliente)}.`
+  });
 }
 
 export async function docRelatorioDespesas(ctx) {
-  const d = doc();
-  timbre(d, 'Relatório de Despesas Reembolsáveis', `Projeto: ${ctx.projeto || ctx.numeroProjeto || '-'}`);
+  const c = { ...ctx, parceiro: ctx.socio || ctx.gerente, papel: 'Sócio', dataHora: ctx.dataHora || new Date().toLocaleString('pt-BR') };
   const linhas = [
-    ['Transporte (táxi)', '12/11/2026', 'R$ 184,50'],
-    ['Hospedagem', '12/11/2026', 'R$ 620,00'],
-    ['Passagem aérea', '10/11/2026', 'R$ 1.240,00'],
-    ['Alimentação', '13/11/2026', 'R$ 98,70']
+    ['Transporte (táxi)', '12/11/2026', money(184.5)],
+    ['Hospedagem', '12/11/2026', money(620)],
+    ['Passagem aérea', '10/11/2026', money(1240)],
+    ['Alimentação', '13/11/2026', money(98.7)]
   ];
-  tabela(d, ['Natureza', 'Data', 'Valor'], [300, 110, 120], linhas);
   const total = 184.5 + 620 + 1240 + 98.7;
-  d.font('Helvetica-Bold').fontSize(9).text('Total: R$ ' + brl(total), { align: 'right', width: W(d) });
-  footer(d);
-  return render(d);
+  return docExecutivo(c, {
+    titulo: 'Relatório de Despesas Reembolsáveis', badge: 'Despesas Conferidas', processoLabel: '07 — Nota de Débito (Despesas)',
+    tabela: { cols: [{ t: 'Natureza', w: 245 }, { t: 'Data', w: 120, num: true }, { t: 'Valor', w: 150, num: true }], rows: linhas, foot: ['TOTAL', '', money(total)] },
+    parecer: `Relatório de despesas reembolsáveis do projeto ${val(ctx.projeto || ctx.numeroProjeto)} (${val(ctx.cliente)}), com comprovantes anexos, para emissão da Nota de Débito.`
+  });
 }
 
 // Comprovante denso de Cadastro de Projeto/PEP (4 blocos, 1 página A4 cheia).

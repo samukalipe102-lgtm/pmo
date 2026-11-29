@@ -88,8 +88,9 @@ const SERVICOS_SOBRE_EXISTENTE = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 // situacao: 'Ativo' (padrão) ou 'Encerrado' (apenas reabertura/14-no-mapa = serviço 12 real).
 function pickProjetoCompleto(situacao = 'Ativo') {
   const db = getDb();
-  // Prioriza os PEPs reais abertos pelo OPERADOR (com protocolo != null) e mais recentes.
-  const q = (where) => db.prepare(`SELECT * FROM projetos_peps WHERE situacao=? AND ${where} ORDER BY (protocolo IS NOT NULL) DESC, id DESC LIMIT 1`);
+  // Prioriza PEPs do OPERADOR (protocolo != null), mas SORTEIA entre os elegíveis para NÃO repetir
+  // sempre os mesmos 2-3 (RANDOM()). Evita o bug de puxar sempre o PC.008.0004126/0004127.
+  const q = (where) => db.prepare(`SELECT * FROM projetos_peps WHERE situacao=? AND ${where} ORDER BY (protocolo IS NOT NULL) DESC, RANDOM() LIMIT 1`);
   const row = q("codigo LIKE '%-B.%'").get(situacao) || q("1=1").get(situacao);
   if (!row) return null;
   const cliRow = row.cliente ? db.prepare('SELECT * FROM clientes WHERE nome = ?').get(row.cliente) : null;

@@ -4,8 +4,7 @@
 import { getConfig } from './config.js';
 import { getDb } from './db.js';
 import { PROCESSOS, CAMPOS_OBRIGATORIOS, normalizarProcesso } from './processos.js';
-
-const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
+import { gerarTextoGemini, geminiConfigurado } from './gemini.js';
 const nowBR = () => new Date().toLocaleString('pt-BR');
 
 // ---- Contexto ATIVO da conversa (1 por parceiro): fixa cliente/PEP/processo enquanto o operador
@@ -110,6 +109,34 @@ function acharProtocolo(texto, chamados) {
   const m = String(texto).match(/\b(25\d{5})\b/);
   if (m) return chamados.find(c => c.protocolo === m[1]) || { protocolo: m[1] };
   return null;
+}
+
+// Última mensagem enviada pelo Sócio/Gerente (de='parceiro') naquela janela de conversa.
+function ultimaMensagemDoParceiro(historico) {
+  if (!Array.isArray(historico)) return '';
+  for (let i = historico.length - 1; i >= 0; i--) {
+    const m = historico[i];
+    if (m && m.de === 'parceiro' && m.texto) return String(m.texto);
+  }
+  return '';
+}
+
+// Extrai da última pergunta do parceiro o CLIENTE/PEP e o assunto, para responder a confirmações curtas.
+function extrairAssunto(textoParceiro, activeCtx, dem) {
+  const t = String(textoParceiro || '');
+  // cliente/PEP citados na própria pergunta; senão, o contexto ativo; senão, a demanda.
+  const pepM = t.match(/PC\.\d{3}\.\d{6,7}(-B\.\d{3})?/);
+  const pep = (pepM && pepM[0]) || (activeCtx && activeCtx.pep) || (dem && dem.pep) || '';
+  let cliente = (activeCtx && activeCtx.cliente) || (dem && dem.cliente) || '';
+  // tenta capturar "pra <Cliente> S.A." / "da <Cliente> Ltda" na pergunta
+  const cliM = t.match(/\b(?:pra|para|da|do|de|cliente)\s+([A-ZÀ-Ÿ][\wÀ-ÿ&.\- ]{2,}?(?:S\.A\.|Ltda\.?|S\/A))/);
+  if (cliM) cliente = cliM[1].trim();
+  const sobre = /escrit[óo]rio.*pep|pep.*faturamento|faturamento.*pep/i.test(t) ? 'com o escritório de faturamento do PEP'
+    : /cnpj/i.test(t) ? 'com o CNPJ da filial do contrato'
+      : /pricing/i.test(t) ? 'com o ajuste da Pricing'
+        : '';
+  const ref = [cliente, pep ? 'PEP ' + pep : ''].filter(Boolean).join(' — ');
+  return { pergunta: !!t, refTxt: ref ? ('com ' + ref) : 'com o combinado', sobre, cliente, pep };
 }
 
 // Resolve o REGISTRO EXATO da conversa (3 níveis), sem nunca misturar clientes/projetos:
@@ -238,13 +265,26 @@ function detectarFormalizacao(mensagem) {
 }
 
 // Resposta offline (sem Gemini) — humanizada e tecnicamente coerente com as regras PMO.
-function respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx }) {
-  const msg = String(mensagem).toLowerCase();
+function respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx, historico }) {
+  const msg = String(mensagem).toLowerCase().trim();
   const ch = acharProtocolo(mensagem, ctx.chamados);
   const extra = ch && ch.cliente ? ` (${ch.cliente})` : '';
   // Contexto fixo da conversa: prioriza a demanda do cliente EM PAUTA; só então a mais recente do parceiro.
   const dem = (activeCtx && activeCtx.cliente && demandaDoCliente(activeCtx.cliente))
     || (parceiro ? demandaRecenteDoInterlocutor(parceiro) : null);
+
+  // RESPOSTA CURTA (sim/não/ok/pode...) -> responde à ÚLTIMA pergunta do Sócio/Gerente, nunca "me diz o cliente".
+  const curtaSim = /^(sim|isso|isso mesmo|pode|pode sim|ok|okay|beleza|blz|claro|certo|correto|exato|faz isso|manda|manda ver|vai|segue|fechado|perfeito|positivo|👍|confirmo|confirmado)\.?$/i.test(msg);
+  const curtaNao = /^(n[ãa]o|nao|negativo|ainda n[ãa]o|melhor n[ãa]o|espera|aguarda|calma)\.?$/i.test(msg);
+  if (curtaSim || curtaNao) {
+    const ultimaParceiro = ultimaMensagemDoParceiro(historico);
+    const assunto = extrairAssunto(ultimaParceiro, activeCtx, dem);
+    if (curtaSim) {
+      if (assunto.pergunta) return `Perfeito, Samuel! Valeu por confirmar — pode seguir ${assunto.refTxt}${assunto.sobre ? ', ' + assunto.sobre : ''}. Qualquer coisa me chama. 👍`;
+      return `Fechou, Samuel! Pode seguir ${assunto.refTxt}. Obrigado pelo retorno! 👍`;
+    }
+    return `Entendi, Samuel. Então segura ${assunto.refTxt} que a gente alinha antes de prosseguir. Me avisa quando puder. 👍`;
+  }
 
   // WRITE OFF (08): operador pede os dados -> responde com TODOS os campos (tipo/horas/valor/período) e formaliza.
   if (/write ?off|\bwo\b/.test(msg) || (/baixa|baixar/.test(msg) && /hora|despesa|wip|saldo/.test(msg)) || (formalizar && formalizar.tipo === 'wo')) {
@@ -395,36 +435,25 @@ export async function responderChat({ mensagem, parceiro, papel, historico }) {
   let processoLLM = null;   // processo que a LLM decidiu formalizar (via tag), se houver
 
   // ---------- MOTOR PRINCIPAL: LLM real (Gemini) com resposta LIVRE + tag de formalização ----------
-  if (cfg.gemini && cfg.gemini.apiKey) {
-    try {
-      const ctxOp = contextoOperacional(parceiro, papel, activeCtx);
-      ctxOp.__mensagem = mensagem;
-      ctxOp.__historico = historico || [];
-      const prompt = montarPrompt(parceiro, papel, ctxOp);
-      const res = await fetch(`${GEMINI_URL}?key=${cfg.gemini.apiKey}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7 } })
-      });
-      if (res.ok) {
-        const j = await res.json();
-        const t = j?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (t) {
-          // Extrai a tag estruturada [[FORMALIZAR_GMAIL: {...}]] (invisível ao usuário).
-          const parsed = extrairTagFormalizacao(t.trim());
-          resposta = parsed.texto;
-          processoLLM = parsed.processoId;    // null se a LLM não pediu formalização neste turno
-        }
-      } else {
-        console.error('[Teams LLM] Gemini retornou status', res.status);
-      }
-    } catch (e) { console.error('[Teams LLM] erro na chamada:', e.message); }
+  if (geminiConfigurado()) {
+    const ctxOp = contextoOperacional(parceiro, papel, activeCtx);
+    ctxOp.__mensagem = mensagem;
+    ctxOp.__historico = historico || [];
+    const prompt = montarPrompt(parceiro, papel, ctxOp);
+    const t = await gerarTextoGemini(prompt, { temperature: 0.7 });  // já loga qualquer erro HTTP
+    if (t) {
+      // Extrai a tag estruturada [[FORMALIZAR_GMAIL: {...}]] (invisível ao usuário).
+      const parsed = extrairTagFormalizacao(t);
+      resposta = parsed.texto;
+      processoLLM = parsed.processoId;    // null se a LLM não pediu formalização neste turno
+    }
   }
 
   // ---------- FALLBACK OFFLINE (sem chave Gemini): roteador de intenções ----------
   let formalizar = null;
   if (!resposta) {
     formalizar = detectarFormalizacao(mensagem);
-    resposta = respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx });
+    resposta = respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx, historico });
   }
 
   // Decide o processo a formalizar: a LLM (tag) tem prioridade; senão, o roteador offline.
@@ -589,6 +618,7 @@ function montarPrompt(parceiro, papel, ctxOp, formalizar) {
     '',
     'REGRAS (obrigatórias):',
     '- CONTINUIDADE: se há CONTEXTO ATIVO, toda resposta trata SÓ daquele Cliente/PEP, mesmo em mensagens curtas ("ok", "preciso dos dados", "fico no aguardo"). NUNCA troque de cliente sem o Samuel citar outro.',
+    '- RESPOSTAS CURTAS: se o Samuel responder só "sim"/"não"/"pode"/"ok"/"isso", isso é a RESPOSTA à SUA última pergunta no histórico. Interprete pela sua última fala e responda diretamente (ex.: se você perguntou se o faturamento segue o escritório do PEP e ele disse "sim", agradeça e confirme que vai seguir o escritório do PEP daquele cliente). NUNCA peça "me diz o cliente/chamado".',
     '- Use SEMPRE os dados exatos (cliente, BP, CNPJ, PEP, contatos, valores, OPP) do contexto. NUNCA invente cliente, e-mail, CNPJ, BP, valor ou protocolo. Dado inexistente: diga que vai confirmar.',
     '- Opportunity ID / OPP Line Item são confidenciais (não aparecem nos tamborzinhos): se pedirem, informe os valores exatos da demanda e formalize por e-mail.',
     '- CRONOLOGIA: Pricing só antes de abrir o Projeto (02); Faturamento (06)/Alteração (05) só com PEP Ativo; Write Off (08)/Encerramento (11) só depois de haver faturamento; Reabertura (12) só se o PEP está Encerrado. Não sugira processo fora de ordem.',
@@ -662,11 +692,12 @@ export function mensagemEspontanea() {
   const papel = usarSocio ? 'Sócio' : 'Gerente';
   const cli = pep.cliente || 'o cliente';
   const filial = pep.escritorio || 'Curitiba';
+  // Dúvidas coerentes com um PEP JÁ ATIVO (nunca "antes de montar a Pricing", que é pré-abertura).
   const duvidas = [
-    `Oi Samuel, tudo bem? Tô montando uma oportunidade no Salesforce pra ${cli} e fiquei na dúvida: uso a empresa 0008 ou 0001 pra Consultoria em ${filial}? 🙏`,
-    `Samuel, consegue confirmar se o PEP ${pep.codigo} já tá liberado pro time apontar horas?`,
-    `Fala Samuel! Rapidinho: pra ${cli}, o escritório de faturamento segue o do PEP mesmo, né?`,
-    `Oi Samuel! Dúvida boba: o CNPJ da NF da ${cli} é o da matriz ou o da filial do contrato?`
+    `Samuel, consegue confirmar se o PEP ${pep.codigo} da ${cli} já tá liberado pro time apontar horas?`,
+    `Fala Samuel! Rapidinho: pra ${cli} (PEP ${pep.codigo}), o escritório de faturamento segue o do PEP mesmo, né?`,
+    `Oi Samuel! Dúvida sobre a ${cli}: o CNPJ da NF é o da matriz ou o da filial do contrato?`,
+    `Samuel, no PEP ${pep.codigo} da ${cli}, a empresa emissora é a ${pep.empresa || '0008'} em ${filial}, certo?`
   ];
   return { parceiro, papel, texto: duvidas[Math.floor(Math.random() * duvidas.length)], tipo: 'duvida', formal: null };
 }

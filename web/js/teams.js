@@ -18,7 +18,24 @@
     // ----- Área central (mensagens) -----
     const center = el('div', { class: 'tm-center' });
     const headerTxt = el('span', { class: 'tm-header-txt', text: 'Selecione uma conversa' });
-    const header = el('div', { class: 'tm-header' }, [headerTxt]);
+    // Indicador real do motor de IA (Gemini Ativo / Offline) + colar chave na hora.
+    const iaStatus = el('span', { class: 'tm-ia-status', title: 'Status do motor de IA do Teams', text: 'IA Teams: verificando…' });
+    iaStatus.addEventListener('click', async () => {
+      const atual = prompt('Cole aqui a sua GEMINI_API_KEY (nível gratuito do Google AI Studio):', '');
+      if (atual === null) return;
+      try { await API.geminiKey(atual.trim()); toast('Chave Gemini salva. Testando…', 'ok'); atualizarIA(); }
+      catch (e) { toast('Erro ao salvar chave: ' + e.message, 'err'); }
+    });
+    async function atualizarIA() {
+      iaStatus.textContent = 'IA Teams: verificando…'; iaStatus.className = 'tm-ia-status';
+      try {
+        const r = await API.geminiStatus();
+        if (r.ativo) { iaStatus.textContent = 'IA Teams: Gemini Ativo'; iaStatus.classList.add('ok'); }
+        else { iaStatus.textContent = 'IA Teams: Sem Chave (Modo Offline) — clique p/ colar'; iaStatus.classList.add('off'); }
+      } catch (_) { iaStatus.textContent = 'IA Teams: indisponível'; iaStatus.classList.add('off'); }
+    }
+    const header = el('div', { class: 'tm-header' }, [headerTxt, iaStatus]);
+    atualizarIA();
     const msgs = el('div', { class: 'tm-msgs' });
     const inputBox = el('textarea', { class: 'tm-input', placeholder: 'Digite uma mensagem...', disabled: 'true' });
     const fileBtn = el('button', { class: 'tm-attach', title: 'Anexar arquivo', text: '📎', disabled: 'true' });

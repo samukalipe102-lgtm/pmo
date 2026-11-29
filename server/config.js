@@ -9,11 +9,28 @@ let cache = null;
 export function initConfig(userDataPath) {
   const dir = userDataPath || path.join(process.cwd(), 'data');
   fs.mkdirSync(dir, { recursive: true });
-  configPath = path.join(dir, 'config.json');
-  if (!fs.existsSync(configPath)) {
-    fs.writeFileSync(configPath, JSON.stringify(defaultConfig(), null, 2));
+  configPath = path.join(dir, 'config.json');   // caminho de GRAVAÇÃO (userData, fora do .exe)
+
+  // LEITURA: procura um config.json já existente em TODOS os caminhos possíveis, na ordem.
+  // Resolve o caso do .exe empacotado em que o usuário deixou o config.json ao lado do executável.
+  const candidatos = [
+    configPath,
+    path.join(path.dirname(process.execPath || ''), 'config.json'),
+    path.join(process.cwd(), 'config.json')
+  ].filter(Boolean);
+  let encontrado = null;
+  for (const p of candidatos) { try { if (fs.existsSync(p)) { encontrado = p; break; } } catch (_) {} }
+
+  if (encontrado) {
+    cache = JSON.parse(fs.readFileSync(encontrado, 'utf8'));
+  } else {
+    cache = defaultConfig();
+    fs.writeFileSync(configPath, JSON.stringify(cache, null, 2));
   }
-  cache = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  // A chave pode vir também do ambiente (GEMINI_API_KEY) quando o config.json não a tiver.
+  if ((!cache.gemini || !cache.gemini.apiKey) && process.env.GEMINI_API_KEY) {
+    cache.gemini = { ...(cache.gemini || {}), apiKey: String(process.env.GEMINI_API_KEY).trim() };
+  }
   return cache;
 }
 

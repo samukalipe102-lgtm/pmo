@@ -1,8 +1,7 @@
 // Geração do corpo das demandas (e-mail humanizado do Gerente/Sócio ao PMO).
 // Com chave Gemini: redige com IA. Sem chave: template local humanizado por blocos.
 import { getConfig } from './config.js';
-
-const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
+import { gerarTextoGemini, geminiConfigurado } from './gemini.js';
 
 const NOMES_GERENTES = ['Ana Beatriz Moraes', 'Carlos Henrique Dias', 'Fernanda Rocha', 'Rafael Antunes', 'Juliana Prado'];
 const NOMES_SOCIOS = ['Roberto Nogueira', 'Patrícia Villela', 'Marcelo Tavares', 'Letícia Camargo'];
@@ -21,20 +20,9 @@ export function randomActors() {
 function brl(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR'); }
 
 export async function gerarCorpoDemanda({ servico, ctx, actors, anexos = [] }) {
-  const cfg = getConfig();
-  if (cfg.gemini && cfg.gemini.apiKey) {
-    try {
-      const res = await fetch(`${GEMINI_URL}?key=${cfg.gemini.apiKey}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: montarPrompt(servico, ctx, actors, anexos) }] }] })
-      });
-      if (res.ok) {
-        const j = await res.json();
-        const text = j?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) return text.trim();
-      }
-    } catch (_) { /* cai no offline */ }
+  if (geminiConfigurado()) {
+    const text = await gerarTextoGemini(montarPrompt(servico, ctx, actors, anexos));
+    if (text) return text;
   }
   return corpoHumanizado(servico, ctx, actors, anexos);
 }

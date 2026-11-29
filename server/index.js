@@ -15,6 +15,7 @@ import { seedBase } from './seed.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
 import { SOCIOS as SOCIOS_SEED, GERENTES as GERENTES_SEED, CENTROS_CUSTO as CENTROS_SEED } from './seed-data.js';
 import { responderChat, mensagemEspontanea } from './chat.js';
+import { testarGemini } from './gemini.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(__dirname, '..', 'web');
@@ -337,6 +338,17 @@ export async function startServer({ userDataPath } = {}) {
     saveConfig(patch);
     res.json({ ok: true });
   });
+  // Salvar SOMENTE a chave Gemini (campo rápido do Teams/Configurações).
+  app.post('/api/gemini/key', (req, res) => {
+    const { apiKey } = req.body || {};
+    saveConfig({ gemini: { apiKey: String(apiKey || '').trim() } });
+    res.json({ ok: true });
+  });
+  // Indicador real "IA Teams: Gemini Ativo / Offline" — testa a chave de fato no endpoint.
+  app.get('/api/gemini/status', async (req, res) => {
+    try { const r = await testarGemini(); res.json(r); }
+    catch (e) { res.json({ ativo: false, motivo: 'erro', detalhe: e.message }); }
+  });
   app.get('/api/gmail/auth-url', (req, res) => {
     try { res.json({ url: getAuthUrl() }); } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -378,11 +390,29 @@ export async function startServer({ userDataPath } = {}) {
     catch (e) { pendingConnect = null; res.status(400).json({ error: e.message }); }
   });
 
+  // Sorteio equilibrado de serviço ao clicar "Receber Demanda":
+  // 60% ABERTURA/CRIAÇÃO (01,02,03,04,13) — gera cliente/PEP novos; 40% CICLO (05..12,14) sobre PEP real,
+  // respeitando o ciclo de vida (só sorteia o que faz sentido para o estado atual do banco).
+  function sortearServico() {
+    const aberturas = [1, 2, 3, 4, 13];
+    let ciclo = [5, 6, 7, 10];                 // sempre válidos sobre um PEP ativo
+    const temAtivo = db.prepare("SELECT 1 FROM projetos_peps WHERE situacao='Ativo' LIMIT 1").get();
+    const temEncerrado = db.prepare("SELECT 1 FROM projetos_peps WHERE situacao='Encerrado' LIMIT 1").get();
+    // 08 (Write Off) e 11 (Encerramento) só se existir PEP já FATURADO (05/06/07 concluído).
+    const temFaturado = db.prepare("SELECT 1 FROM chamados WHERE status IN ('Concluído','Concluido','Cancelado') AND servico_id IN (5,6,7) LIMIT 1").get();
+    if (temFaturado) ciclo.push(8, 11);
+    if (temEncerrado) ciclo.push(12);          // 12 (Reabertura) só se houver PEP Encerrado
+    if (!temAtivo) ciclo = [];                 // sem PEP ativo, não há processo de ciclo
+    const usarAbertura = (Math.random() < 0.6) || ciclo.length === 0;
+    const lista = usarAbertura ? aberturas : ciclo;
+    return lista[Math.floor(Math.random() * lista.length)];
+  }
+
   // ---------- Receber Demanda no Gmail ----------
   app.post('/api/demanda', async (req, res) => {
     try {
       let servicoId = Number((req.body || {}).servicoId);
-      if (!servicoId || servicoId === 0) servicoId = 1 + Math.floor(Math.random() * 14); // aleatório
+      if (!servicoId || servicoId === 0) servicoId = sortearServico();  // 60% abertura/criação, 40% ciclo
       const demanda = await gerarDemanda(servicoId);
       const sent = await sendEmail({
         to: getConfig().operador.email,
