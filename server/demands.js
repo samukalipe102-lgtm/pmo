@@ -46,6 +46,14 @@ function pickExistingProjeto() {
   return db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' ORDER BY RANDOM() LIMIT 1").get();
 }
 
+// Sorteia Sócio/Gerente EXCLUSIVAMENTE do banco (tabelas socios/gerentes), sem repetir os últimos 5.
+function dbNomes(tabela) {
+  const db = getDb();
+  try { return db.prepare(`SELECT nome FROM ${tabela} ORDER BY nome`).all().map(r => r.nome); } catch { return []; }
+}
+function pickSocioDb() { const l = dbNomes('socios'); return l.length ? pickSemRepetir('socio', l) : pickSemRepetir('socio', SOCIOS); }
+function pickGerenteDb() { const l = dbNomes('gerentes'); return l.length ? pickSemRepetir('gerente', l) : pickSemRepetir('gerente', GERENTES); }
+
 // Serviços que operam sobre um Projeto/PEP JÁ EXISTENTE (fonte única = Projetos_PEPs_Ativos).
 // Para esses, TODOS os dados (cliente/BP/sócio/gerente/entity/filial) vêm do MESMO registro.
 const SERVICOS_SOBRE_EXISTENTE = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
@@ -88,8 +96,8 @@ export async function gerarDemanda(servicoId) {
     pepCompleto = String(p.codigo).includes('-B.') ? p.codigo : `${projetoBase}-B.001`;
     cli = { nome: p.cliente, cnpj: (fonte.cliente && fonte.cliente.cnpj) || '', grupo: (fonte.cliente && fonte.cliente.grupo_economico) || ('Grupo ' + String(p.cliente || '').split(' ')[0]), ind: 0 };
     const cm = CLIENTES.find(c => c.nome === p.cliente); if (cm) { cli.ind = cm.ind; cli.cnpj = cli.cnpj || cm.cnpj; cli.grupo = cm.grupo; }
-    socio = p.socio || pickSemRepetir('socio', SOCIOS);
-    gerente = p.gerente || pickSemRepetir('gerente', GERENTES);
+    socio = p.socio || pickSocioDb();
+    gerente = p.gerente || pickGerenteDb();
     ind = INDUSTRIAS[cli.ind] || INDUSTRIAS[0];
     empresa = { codigo: p.empresa || '0008', rotulo: rotuloEmpresa(p.empresa || '0008') }; // código REAL do banco (nunca do prefixo PC.0XX)
     filial = p.escritorio || 'São Paulo';
@@ -98,8 +106,8 @@ export async function gerarDemanda(servicoId) {
   } else {
     // Serviços que criam algo novo (01/02/13/14): catálogo variado, sem repetir.
     cli = pickSemRepetir('cliente', CLIENTES);
-    socio = pickSemRepetir('socio', SOCIOS);
-    gerente = pickSemRepetir('gerente', GERENTES);
+    socio = pickSocioDb();
+    gerente = pickGerenteDb();
     ind = INDUSTRIAS[cli.ind] || INDUSTRIAS[0];
     empresa = pick(EMPRESAS_SEED);
     filial = pick(FILIAIS);
@@ -195,9 +203,10 @@ export async function gerarDemanda(servicoId) {
 async function anexosPorServico(id, ctx) {
   const A = (filename, content) => ({ filename, content, mime: 'application/pdf' });
   switch (id) {
-    case 1:
+    case 1: // Elaboração de Propostas
       return [
-        A('Briefing_Comercial_Escopo.pdf', await docs.docPropostaComercial(ctx))
+        A('Minuta_Proposta_Comercial.pdf', await docs.docPropostaComercial(ctx)),
+        A('Oportunidade_Salesforce.pdf', await docs.docSalesforce(ctx))
       ];
     case 2:
       return [
@@ -207,18 +216,15 @@ async function anexosPorServico(id, ctx) {
         A('Oportunidade_Salesforce.pdf', await docs.docSalesforce(ctx)),
         A('Print_Tela_Risk_Concluido.pdf', await docs.docRisk(ctx))
       ];
-    case 3:
+    case 3: // Abertura de PEP Apoio
       return [
-        A('Aprovacao_Divisao_Escopo_Socios.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Divisão de Escopo' })),
-        A('Oportunidade_Salesforce.pdf', await docs.docSalesforce(ctx)),
-        A('Print_Tela_Risk_Concluido.pdf', await docs.docRisk(ctx))
+        A('Autorizacao_Socio_PEP_Apoio.pdf', await docs.docAprovacao(ctx, { tipo: 'Autorização de PEP Apoio', aprovador: ctx.socio, cargo: 'Sócio Responsável' })),
+        A('Espelho_Projeto_Principal_SAP.pdf', await docs.docGenerico(ctx, { titulo: 'Espelho do Projeto Principal (SAP)', subtitulo: ctx.cliente, linhas: [['Projeto Principal', ctx.projeto], ['PEP Principal', ctx.pep], ['Cliente', ctx.cliente], ['Empresa', ctx.empresaEmissora], ['Escritório', ctx.escritorioEmissor], ['Sócio', ctx.socio], ['Gerente', ctx.gerente]] }))
       ];
-    case 4:
+    case 4: // Abertura de PEP Espelho
       return [
-        A('Justificativa_Correcao_Cadastral_PEP.pdf', await docs.docGenerico(ctx, { titulo: 'Justificativa de Correção Cadastral do PEP', subtitulo: ctx.cliente, linhas: [['PEP Original', ctx.pep || 'PC.047.608862-B.868'], ['Motivo', 'Correção de Escritório'], ['Cliente', ctx.cliente]] })),
-        A('Aprovacao_Socio_Gerente_PEP_Espelho.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de PEP Espelho' })),
-        A('Oportunidade_Salesforce.pdf', await docs.docSalesforce(ctx)),
-        A('Print_Tela_Risk_Concluido.pdf', await docs.docRisk(ctx))
+        A('Justificativa_Aprovacao_PEP_Espelho.pdf', await docs.docAprovacao(ctx, { tipo: 'Justificativa e Aprovação de PEP Espelho', aprovador: ctx.socio, cargo: 'Sócio Responsável' })),
+        A('Espelho_PEP_Original_SAP.pdf', await docs.docGenerico(ctx, { titulo: 'Espelho do PEP Original (SAP)', subtitulo: ctx.cliente, linhas: [['PEP Original', ctx.pep], ['Motivo da substituição', 'Correção de Escritório/Filial'], ['Nova Empresa', ctx.empresaEmissora], ['Novo Escritório', ctx.escritorioEmissor], ['Cliente', ctx.cliente]] }))
       ];
     case 5:
       return [
@@ -250,41 +256,41 @@ async function anexosPorServico(id, ctx) {
           ['Contato Contas a Pagar', `${ctx.apNome} — ${ctx.apEmail} — ${ctx.apTelefone}`]
         ] }))
       ];
-    case 7:
+    case 7: // Nota de Débito (Reembolso de Despesas)
       return [
         A('Relatorio_Despesas_Reembolsaveis.pdf', await docs.docRelatorioDespesas(ctx)),
-        A('Comprovantes_Fiscais_Consolidados.pdf', await docs.docChecklist(ctx, { titulo: 'Comprovantes Fiscais Consolidados', itens: ['Cupom fiscal táxi', 'NF hospedagem', 'E-ticket aéreo', 'NF alimentação'] })),
-        A('Aprovacao_Cobranca_ND.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Cobrança de ND' }))
+        A('Comprovantes_Fiscais_Despesas.pdf', await docs.docChecklist(ctx, { titulo: 'Comprovantes Fiscais de Despesas', itens: ['Cupom fiscal táxi', 'NF hospedagem', 'E-ticket aéreo', 'NF alimentação'] })),
+        A('Autorizacao_Cliente_Reembolso.pdf', await docs.docAprovacao(ctx, { tipo: 'Autorização de Reembolso', aprovador: 'Representante do Cliente', cargo: 'Cliente' }))
       ];
-    case 8:
+    case 8: // Write Off (Baixa de Horas/Despesas)
       return [
-        A('Extrato_Despesas_Lancar_WO.pdf', await docs.docRelatorioDespesas(ctx)),
-        A('Aprovacao_Excecao_WriteOff.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Exceção (Write Off)' }))
+        A('Aprovacao_Socio_WriteOff.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Write Off', aprovador: ctx.socio, cargo: 'Sócio Responsável' })),
+        A('Extrato_WIP_Horas_Despesas.pdf', await docs.docRelatorioDespesas(ctx))
       ];
-    case 9:
+    case 9: // Cancelamento de NF
       return [
         A('NFSe_Original_Emitida.pdf', await nfseOriginal(ctx)),
-        A('Aprovacao_Formal_Cancelamento_Socio_TaxController.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Cancelamento', aprovador: ctx.socio, cargo: 'Tax Controller' }))
+        A('Aprovacao_Cancelamento_Tax_Controller.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Cancelamento', aprovador: ctx.socio, cargo: 'Tax Controller' }))
       ];
     case 10:
       return [
         A('NFSe_Original_Emitida.pdf', await nfseOriginal(ctx)),
         A('Solicitacao_Formal_Carta_Correcao.pdf', await docs.docGenerico(ctx, { titulo: 'Solicitação de Carta de Correção', subtitulo: ctx.cliente, linhas: [['NF', ctx.numeroNf], ['Campo a corrigir', 'Histórico'], ['Texto correto', 'Serviços de consultoria tributária']] }))
       ];
-    case 11:
+    case 11: // Encerramento de Projeto/PEP
       return [
-        A('Aprovacao_Formal_Socio_Encerramento.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Encerramento' })),
-        A('Checklist_Financeiro_Zerado.pdf', await docs.docChecklist(ctx, { titulo: 'Checklist Financeiro', itens: ['Sem pendência financeira', 'Sem horas a lançar', 'Sem despesas a lançar', 'Sem faturamentos/ND/WO pendentes'] }))
+        A('Termo_Conclusao_Entrega_Cliente.pdf', await docs.docGenerico(ctx, { titulo: 'Termo de Conclusão e Entrega ao Cliente', subtitulo: ctx.cliente, linhas: [['Projeto', ctx.projeto], ['PEP', ctx.pep], ['Cliente', ctx.cliente], ['Data de Conclusão', ctx.dataHora], ['Status', 'Trabalho concluído e entregue']] })),
+        A('Relatorio_Saldo_WIP_Zerado_SAP.pdf', await docs.docChecklist(ctx, { titulo: 'Relatório de Saldo WIP (SAP)', itens: ['Saldo WIP: R$ 0,00', 'Faturamento 100% concluído', 'Sem horas pendentes', 'Sem despesas pendentes'] }))
       ];
-    case 12:
+    case 12: // Reabertura de Projeto/PEP
       return [
-        A('Aprovacao_Formal_Socio_Reabertura.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Reabertura' })),
-        A('Justificativa_Lancamento_Posterior.pdf', await docs.docGenerico(ctx, { titulo: 'Justificativa de Lançamento Posterior', subtitulo: ctx.cliente, linhas: [['PEP', ctx.pep || 'PC.008.0004125-B.001'], ['Motivo', 'Lançamento de horas remanescentes']] }))
+        A('Autorizacao_Excepcional_Socio_Reabertura.pdf', await docs.docAprovacao(ctx, { tipo: 'Autorização Excepcional de Reabertura', aprovador: ctx.socio, cargo: 'Sócio Responsável' })),
+        A('Espelho_Status_Encerrado_SAP.pdf', await docs.docGenerico(ctx, { titulo: 'Espelho de Status do PEP (SAP)', subtitulo: ctx.cliente, linhas: [['Projeto', ctx.projeto], ['PEP', ctx.pep], ['Status atual', 'ENCERRADO'], ['Motivo da reabertura', 'Faturamento de parcela residual']] }))
       ];
-    case 13:
+    case 13: // Atualização Cadastral de Cliente (BP)
       return [
-        A('CES_Template_Preenchido.pdf', await docs.docChecklist(ctx, { titulo: 'CES Template', itens: ['Dados cadastrais', 'Hierarquia', 'Documentação fiscal', 'Verification Complete'] })),
-        A('Cartao_CNPJ_Comprovante_Entidade.pdf', await docs.docCartaoCnpj(ctx))
+        A('Cartao_CNPJ_Receita_Federal.pdf', await docs.docCartaoCnpj(ctx)),
+        A('Comprovante_Endereco_Fiscal_Cliente.pdf', await docs.docGenerico(ctx, { titulo: 'Comprovante de Endereço Fiscal', subtitulo: ctx.cliente, linhas: [['Razão Social', ctx.cliente], ['CNPJ', ctx.cnpj], ['BP', ctx.bpCliente], ['Endereço Fiscal', 'Av. Brigadeiro Faria Lima, 3732 - São Paulo/SP'], ['E-mail Contas a Pagar', ctx.apEmail]] }))
       ];
     case 14:
       return [

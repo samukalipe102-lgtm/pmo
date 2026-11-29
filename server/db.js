@@ -146,6 +146,19 @@ function createSchema() {
       chave TEXT PRIMARY KEY,
       valor TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS socios (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome       TEXT UNIQUE NOT NULL,
+      email      TEXT,
+      escritorio TEXT
+    );
+    CREATE TABLE IF NOT EXISTS gerentes (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome       TEXT UNIQUE NOT NULL,
+      email      TEXT,
+      escritorio TEXT
+    );
   `);
 }
 

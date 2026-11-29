@@ -5,8 +5,26 @@ import { CLIENTES, INDUSTRIAS, SOCIOS, GERENTES, PROJETOS_SEED, pick, CENTROS_CU
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
 
+function emailCorp(nome) {
+  return nome.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br';
+}
+
+// Garante SEMPRE que os 20 sócios e 20 gerentes estejam nas tabelas socios/gerentes
+// (idempotente, roda em toda inicialização — catálogo fixo).
+export function seedPessoas() {
+  const db = getDb();
+  const insS = db.prepare('INSERT OR IGNORE INTO socios (nome,email,escritorio) VALUES (?,?,?)');
+  const insG = db.prepare('INSERT OR IGNORE INTO gerentes (nome,email,escritorio) VALUES (?,?,?)');
+  const tx = db.transaction(() => {
+    SOCIOS.forEach(n => insS.run(n, emailCorp(n), 'PWCSC São Paulo'));
+    GERENTES.forEach(n => insG.run(n, emailCorp(n), 'PWCSC São Paulo'));
+  });
+  tx();
+}
+
 export function seedBase() {
   const db = getDb();
+  seedPessoas(); // catálogo fixo de pessoas sempre garantido
   const jaTem = db.prepare('SELECT COUNT(*) c FROM projetos_peps').get().c;
   if (jaTem > 0) return; // já populado (não duplica)
 

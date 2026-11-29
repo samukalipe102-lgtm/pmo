@@ -59,8 +59,16 @@ export async function startServer({ userDataPath } = {}) {
     else if (tipo === 'peps') rows = db.prepare("SELECT * FROM projetos_peps WHERE tipo LIKE 'pep%' ORDER BY codigo").all();
     else if (tipo === 'chamados') rows = db.prepare('SELECT protocolo, servico_nome, titulo, form_data FROM chamados ORDER BY protocolo DESC LIMIT 50').all()
       .map(r => ({ ...r, cliente: safeJson(r.form_data).cliente }));
-    else if (tipo === 'socios') rows = unionNomes([...distinctCol('socio').map(x => x.valor), ...distinctClienteCol('socio'), ...SOCIOS_SEED]).map(n => ({ nome: n, socio: n, valor: n }));
-    else if (tipo === 'gerentes') rows = unionNomes([...distinctCol('gerente').map(x => x.valor), ...distinctClienteCol('gerente'), ...GERENTES_SEED]).map(n => ({ nome: n, gerente: n, valor: n }));
+    else if (tipo === 'socios') {
+      const tbl = db.prepare('SELECT nome,email,escritorio FROM socios ORDER BY nome').all();
+      const extra = unionNomes([...distinctCol('socio').map(x => x.valor), ...distinctClienteCol('socio')]).filter(n => !tbl.some(t => t.nome === n));
+      rows = [...tbl, ...extra.map(n => ({ nome: n }))].map(r => ({ nome: r.nome, socio: r.nome, valor: r.nome, email: r.email || null, escritorio: r.escritorio || null }));
+    }
+    else if (tipo === 'gerentes') {
+      const tbl = db.prepare('SELECT nome,email,escritorio FROM gerentes ORDER BY nome').all();
+      const extra = unionNomes([...distinctCol('gerente').map(x => x.valor), ...distinctClienteCol('gerente')]).filter(n => !tbl.some(t => t.nome === n));
+      rows = [...tbl, ...extra.map(n => ({ nome: n }))].map(r => ({ nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email || null, escritorio: r.escritorio || null }));
+    }
     else if (tipo === 'centrosCusto') rows = unionNomes([...distinctCol('centro_custo').map(x => x.valor), ...CENTROS_SEED]).map(n => ({ nome: n, valor: n }));
     if (q) rows = rows.filter(r => JSON.stringify(r).toLowerCase().includes(q));
     res.json(rows);
@@ -92,8 +100,12 @@ export async function startServer({ userDataPath } = {}) {
       let h = 0; for (let i = 0; i < row.cliente.length; i++) { h = (h << 5) - h + row.cliente.charCodeAt(i); h |= 0; }
       bp = 'BP-' + (Math.abs(h) % 900000 + 100000);
     }
+    // E-mail do gerente (da tabela gerentes, se existir).
+    let emailGerente = null;
+    if (row.gerente) { const g = db.prepare('SELECT email FROM gerentes WHERE nome=?').get(row.gerente); emailGerente = g && g.email; }
     res.json({
       found: true, codigo: row.codigo, cliente: row.cliente, socio: row.socio, gerente: row.gerente, bp,
+      emailGerente, nomeProjeto: row.cliente ? ('Projeto ' + String(row.cliente).split(' ')[0]) : null,
       empresa, empresaRotulo: prest.nome,
       escritorio: row.escritorio || esc?.chave, escritorioRotulo: prest.escritorioRotulo,
       prestador: prest

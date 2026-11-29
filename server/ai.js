@@ -53,6 +53,49 @@ function montarPrompt(servico, ctx, a, anexos) {
   ].join('\n');
 }
 
+// Valor realista para cada campo do modal (para o bloco "Dados da Solicitação").
+function valorCampo(key, ctx) {
+  const v = ctx[key];
+  if (v !== undefined && v !== null && v !== '') {
+    if (/valor|honorario|bruto/i.test(key) && typeof v === 'number') return brl(v);
+    return v;
+  }
+  const map = {
+    los: ctx.los, subLos: ctx.subLos, escritorio: ctx.escritorio, escritorioGerente: ctx.escritorio,
+    cliente: ctx.cliente, nomeCliente: ctx.cliente, cnpj: ctx.cnpj,
+    socio: ctx.socio, socioPrincipal: ctx.socio, socioPep: ctx.socio, socioPepApoio: ctx.socio,
+    gerente: ctx.gerente, gerentePrincipal: ctx.gerente, gerentePepApoio: ctx.gerente,
+    numeroProjeto: ctx.projeto, numeroPep: ctx.pep, codigoPep: ctx.pep, pep: ctx.pep,
+    projetoPrincipal: ctx.pep, projetoOriginal: ctx.pep, elementoCustoPep: ctx.pep, codigoElementoPep: ctx.pep,
+    numeroCliente: ctx.bpCliente, bp: ctx.bpCliente,
+    centroCusto: ctx.centroCusto, novoCentroCusto: ctx.centroCusto,
+    emailNotificacao: ctx.contatoEmail, emailDestinatario: ctx.contatoEmail, emailCliente: ctx.contatoEmail,
+    valorDespesa: ctx.valorBrutoNf, valorBaixar: ctx.valorBrutoNf, valorBrutoNf: ctx.valorBrutoNf, valorTransferido: ctx.valorBrutoNf,
+    moeda: ctx.moeda, dataEmissao: ctx.dataEmissaoNF, dataVencimento: ctx.dataVencimentoNF, dataEmissaoNf: ctx.dataEmissaoNF,
+    numeroNf: ctx.numeroNf, historico: ctx.historicoNF, justificativa: 'Conforme alinhamento entre as áreas.',
+    motivo: 'Correção cadastral', motivoCancelamento: 'Erro nos dados do tomador', motivoReabertura: 'Faturamento de parcela residual',
+    novoEscritorio: ctx.escritorio, prazoLimite: ctx.dataFim
+  };
+  if (map[key] !== undefined && map[key] !== null && map[key] !== '') {
+    const mv = map[key];
+    if (/valor|honorario|bruto/i.test(key) && typeof mv === 'number') return brl(mv);
+    return mv;
+  }
+  // checkboxes do modal -> "Sim"; selects -> primeiro valor plausível
+  return '—';
+}
+
+// Bloco com 100% dos campos do modal do serviço (fonte: catalog.fields).
+function dadosSolicitacao(servico, ctx) {
+  const out = {};
+  (servico.fields || []).forEach(f => {
+    if (f.type === 'checkbox') { out[f.label] = 'Sim'; return; }
+    const val = valorCampo(f.key, ctx);
+    out[f.label] = (val === '—' && f.options && f.options.length) ? f.options.find(o => !/selecione|automático/i.test(o)) || f.options[0] : val;
+  });
+  return out;
+}
+
 // Monta o conjunto de dados relevantes por serviço (usado no prompt e no template).
 function dadosCompletos(servico, ctx) {
   const id = servico.id;
@@ -126,6 +169,9 @@ function dadosCompletos(servico, ctx) {
   if ([9, 10].includes(id)) {
     d.nota = { 'Nº da NF original': ctx.numeroNf, 'Número do Projeto': ctx.projeto || 'PC.008.0004125', 'Código do PEP': ctx.pep || 'PC.008.0004125-B.001', 'Valor Bruto': brl(ctx.valorBrutoNf) };
   }
+  // Bloco com 100% dos campos do modal do serviço (garante que NENHUM e-mail seja genérico).
+  // Para 06 já existem os blocos de faturamento detalhados; evita duplicar.
+  if (id !== 6) d.solicitacao = dadosSolicitacao(servico, ctx);
   return d;
 }
 
@@ -165,8 +211,16 @@ function corpoHumanizado(servico, ctx, a, anexos) {
   partes.push('Olá Samuel, tudo bem?');
   partes.push(aberturaServico(servico.id, ctx));
 
-  if (d.area) partes.push(bloco('— Dados da área —', d.area));
-  if (d.cliente) partes.push(bloco('— Cliente —', d.cliente));
+  // Bloco 1 obrigatório: Dados da área e Cliente (empresa/escritório/LoS/Sub-LoS + razão social/CNPJ/BP/sócio/gerente).
+  const areaCliente = {
+    'Empresa Contratada': ctx.empresaContratada, 'Escritório': ctx.escritorio,
+    'LoS': ctx.los, 'Sub-LoS': ctx.subLos,
+    'Razão Social': ctx.cliente, 'CNPJ': ctx.cnpj, 'BP do Cliente': ctx.bpCliente,
+    'Sócio Responsável': ctx.socio, 'Gerente Responsável': ctx.gerente
+  };
+  partes.push(bloco('— Dados da área e Cliente —', areaCliente));
+  // Bloco 2 obrigatório: Dados da Solicitação (100% dos campos do modal do serviço).
+  if (d.solicitacao) partes.push(bloco(`— Dados da Solicitação (${servico.nome}) —`, d.solicitacao));
   if (d.projeto) partes.push(bloco('— Projeto / Salesforce / Risk —', d.projeto));
   // Serviço 06: todos os blocos do modal de faturamento.
   if (d.faturamentoEmpresa) partes.push(bloco('— Entity / Empresa e Escritório Emissor —', d.faturamentoEmpresa));

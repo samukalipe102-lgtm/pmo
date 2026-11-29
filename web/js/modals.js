@@ -150,6 +150,24 @@
       travaBox = el('div', { class: 'hidden', style: 'background:#FDE8E8; border:1px solid #E57373; color:#b00; padding:6px 8px; margin:6px 0; font-weight:bold;' });
       m.body.appendChild(travaBox);
     }
+    // Cascata geral de auto-preenchimento ao escolher um Projeto/PEP (qualquer modal).
+    async function cascataProjeto(codigo) {
+      if (!codigo) return;
+      try {
+        const o = await API.projetoOrigem(codigo);
+        if (!o.found) return;
+        const set = (keys, val) => { if (val == null || val === '') return; (Array.isArray(keys) ? keys : [keys]).forEach(k => { if (inputs[k] && !inputs[k].value) inputs[k].value = val; }); };
+        set(['cliente', 'nomeCliente'], o.cliente);
+        set(['numeroCliente', 'bp'], o.bp);
+        set(['socio', 'socioPrincipal', 'socioPep', 'socioPepApoio'], o.socio);
+        set(['gerente', 'gerentePrincipal', 'gerentePepApoio'], o.gerente);
+        set(['emailGerente', 'email'], o.emailGerente);
+        set(['nomeProjeto', 'nomeProjetoPrincipal'], o.nomeProjeto);
+        set(['empresaEmissora', 'entity'], o.empresaRotulo || o.empresa);
+        set(['escritorioEmissor', 'escritorio', 'escritorioGerente'], o.escritorioRotulo || o.escritorio);
+      } catch (_) { /* silencioso */ }
+    }
+
     async function herdarEmissor(codigo) {
       if (!codigo) return;
       try {
@@ -264,7 +282,11 @@
           value: '', placeholder: f.placeholder || '', lookupTipo: lt || 'projetos', width: '260px',
           onPick: (item, input) => {
             autofillLinked(item, inputs);
-            // Serviço 06: ao escolher Projeto/PEP, herda Empresa + Escritório emissor.
+            // Cascata GERAL: escolher um Projeto/PEP preenche Nome do Projeto, Cliente+BP,
+            // Sócio, Gerente, E-mail do Gerente, Empresa e Escritório/Filial em QUALQUER modal.
+            const cod = item.codigo || input.value;
+            if (cod && (lt === 'projetos' || lt === 'peps' || /projeto|pep/i.test(f.key))) cascataProjeto(cod);
+            // Serviço 06: herança específica da Empresa + Escritório emissor (trava de filial).
             if (service.id === 6 && (f.key === 'numeroProjeto' || f.key === 'numeroPep')) {
               herdarEmissor(item.codigo || input.value);
             }
