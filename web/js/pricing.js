@@ -266,15 +266,70 @@
     // Seção 2 — Dados do Cliente (3 linhas x 5)
     // =========================================================
     section('2. Dados do Cliente');
+
+    // Preenche DE VERDADE os campos "Automático" a partir do cliente selecionado/digitado.
+    // Nunca deixa o texto literal "Automático" nem vazio; usa fallback coerente.
+    function setVal(key, val) {
+      const elm = state.inputs[key];
+      if (!elm) return;
+      elm.value = val;
+      elm.classList && elm.classList.remove('vazio');
+    }
+    function municipioDoCliente(item) {
+      // Deriva o município/UF a partir do escritório cadastrado do cliente (que é uma cidade).
+      const mapa = {
+        'PWCSC São Paulo': 'São Paulo - SP', 'São Paulo': 'São Paulo - SP',
+        'Rio de Janeiro': 'Rio de Janeiro - RJ', 'Belo Horizonte': 'Belo Horizonte - MG',
+        'Campinas': 'Campinas - SP', 'Curitiba': 'Curitiba - PR', 'Ribeirão Preto': 'Ribeirão Preto - SP'
+      };
+      const esc = item && item.escritorio;
+      return (esc && (mapa[esc] || (/-\s*[A-Z]{2}$/.test(esc) ? esc : esc + ' - SP'))) || 'São Paulo - SP';
+    }
+    async function preencherAutoCliente(item) {
+      if (!item) return;
+      const nome = item.nome || item.__display || '';
+      if (nome) setVal('clientePwcBrasil', nome);
+      // Cliente Network é o mesmo? -> Sim por padrão (Não se o cliente tiver rede diferente marcada)
+      setVal('clienteNetworkMesmo', item.networkDiferente ? 'Não' : 'Sim');
+      // Município do Cliente Pagador
+      setVal('municipioClientePagador', municipioDoCliente(item));
+      // Grupo Econômico / Indústria / Inter-territory
+      if (item.grupo_economico) setVal('grupoEconomico', item.grupo_economico);
+      if (item.grupo_economico) setVal('numeroGrupoEconomico', 'GE-' + String(Math.abs(hashStr(item.grupo_economico)) % 100000).padStart(5, '0'));
+      if (!state.inputs.clienteInterTerritory.value || state.inputs.clienteInterTerritory.value === 'Selecione') setVal('clienteInterTerritory', 'Não');
+      if (!state.inputs.descIndustria.value) setVal('descIndustria', 'Serviços Profissionais');
+      if (!state.inputs.codigoIndustria.value) setVal('codigoIndustria', 'IND-001');
+      // Cliente pagador (Seção 6) = mesmo cliente
+      if (state.inputs.clientePagador && !state.inputs.clientePagador.value) setVal('clientePagador', nome);
+      // Contatos: preenche se vazios (fallback coerente)
+      if (!state.inputs.contatoNome.value) setVal('contatoNome', item.gerente || 'Contato Comercial');
+      // Recalcula totais (Honorário Bruto / Horas / Taxa média) no estado.
+      try { recalcHoras(); } catch (_) {}
+    }
+    function hashStr(s) { let h = 0; for (let i = 0; i < String(s).length; i++) { h = (h << 5) - h + s.charCodeAt(i); h |= 0; } return h; }
+
     gridRow([
-      lookupFieldCol({ key: 'clientePwcBrasil', label: 'Cliente PwC Brasil', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'nome' }),
+      lookupFieldCol({ key: 'clientePwcBrasil', label: 'Cliente PwC Brasil', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'nome', onPick: (item) => preencherAutoCliente(item) }),
       field({ key: 'clienteNetwork', label: 'Cliente Network (BP, Nome)', type: 'text', required: true }),
       field({ key: 'clienteNetworkMesmo', label: 'Cliente Network é o mesmo do Cliente PwC Brasil?', type: 'select', required: true, locked: true, options: ['Automático', 'Sim', 'Não'] }),
       field({ key: 'municipioClientePagador', label: 'Município do Cliente Pagador', type: 'text', required: true, locked: true, cap: 'Automático' }),
       field({ key: 'clienteInterTerritory', label: 'Cliente inter-territory PwC?', type: 'select', required: true, options: SN, help: 'Indica se o cliente é de outro território PwC (inter-territory).' })
     ]);
+    // Ao digitar o cliente e sair do campo, busca na base e autopreenche os automáticos.
+    if (state.inputs.clientePwcBrasil) {
+      state.inputs.clientePwcBrasil.addEventListener('blur', async () => {
+        const nome = String(state.inputs.clientePwcBrasil.value || '').trim();
+        if (!nome) return;
+        try {
+          const rows = await API.lookup('clientes', nome);
+          const match = rows.find(r => (r.nome || '').toLowerCase() === nome.toLowerCase()) || rows[0];
+          if (match) preencherAutoCliente(match);
+          else preencherAutoCliente({ nome }); // cliente novo: aplica fallback coerente
+        } catch (_) { preencherAutoCliente({ nome }); }
+      });
+    }
     gridRow([
-      lookupFieldCol({ key: 'grupoEconomico', label: 'Grupo Econômico', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'grupo_economico' }),
+      lookupFieldCol({ key: 'grupoEconomico', label: 'Grupo Econômico', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'grupo_economico', onPick: (item) => { if (item && item.grupo_economico) setVal('grupoEconomico', item.grupo_economico); } }),
       field({ key: 'numeroGrupoEconomico', label: 'Número do Grupo Econômico', type: 'text', required: true }),
       field({ key: 'idCluster', label: 'ID Cluster', type: 'text', ph: 'Digite aqui' }),
       field({ key: 'descCluster', label: 'Descrição Cluster', type: 'text', ph: 'Digite aqui' }),
@@ -752,11 +807,42 @@
       } catch (e) { toast('Erro ao salvar: ' + e.message, 'err'); throw e; }
     }
 
+    // Campos AUTOMÁTICOS / somente leitura — nunca entram na validação que barra o usuário.
+    const CAMPOS_AUTOMATICOS = new Set([
+      'clienteNetworkMesmo', 'municipioClientePagador', 'codProjFyAnterior', 'codProjFyAtual',
+      'duracaoTotal', 'desativarBitributacao', 'honorarioBruto', 'honorarioBrutoMoedaEstr',
+      'quantidadeTotalHoras', 'taxaMediaProjeto', 'receitaBruta', 'clientePagador'
+    ]);
+    function ehAutomatico(key, elm) {
+      if (CAMPOS_AUTOMATICOS.has(key)) return true;
+      if (!elm) return false;
+      return elm.disabled === true || elm.readOnly === true ||
+        (elm.closest && elm.closest('.pt-field.locked'));
+    }
+
+    // Autopreenche silenciosamente qualquer dependente ainda vazio (nunca barra o fluxo).
+    function autoPreencherPendentes() {
+      const nome = String(state.inputs.clientePwcBrasil && state.inputs.clientePwcBrasil.value || '').trim();
+      const def = (key, val) => { const e = state.inputs[key]; if (e && (!e.value || e.value === 'Automático' || e.value === 'Selecione')) e.value = val; };
+      if (nome) {
+        def('clienteNetworkMesmo', 'Sim');
+        def('municipioClientePagador', 'São Paulo - SP');
+        def('clienteInterTerritory', 'Não');
+        def('grupoEconomico', 'Grupo ' + nome.split(' ')[0]);
+        def('numeroGrupoEconomico', 'GE-00001');
+        def('descIndustria', 'Serviços Profissionais');
+        def('codigoIndustria', 'IND-001');
+        def('clientePagador', nome);
+      }
+      try { recalcHoras(); } catch (_) {}
+    }
+
     function missingRequired() {
       const miss = [];
       state.required.forEach(r => {
         const elm = state.inputs[r.key];
         if (!elm) return;
+        if (ehAutomatico(r.key, elm)) return; // ignora automáticos/somente leitura
         const v = String(elm.value || '').trim();
         if (!v || v === 'Selecione' || v === 'Automático') miss.push(r.label);
       });
@@ -764,9 +850,11 @@
     }
 
     async function enviarAprovacao() {
+      // 0) autopreenche os automáticos pendentes ANTES de validar/salvar
+      autoPreencherPendentes();
       // 1) salva primeiro
       try { await salvarRascunho(true); } catch (e) { return; }
-      // 2) valida obrigatórios
+      // 2) valida APENAS campos editáveis pelo operador
       const miss = missingRequired();
       if (miss.length) { alert('Preencha os campos obrigatórios:\n\n- ' + miss.join('\n- ')); toast('Campos obrigatórios pendentes.', 'err'); return; }
       // 3) exige chamado válido

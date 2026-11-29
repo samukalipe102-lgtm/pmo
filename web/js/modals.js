@@ -359,8 +359,10 @@
       const missing = [];
       (service.fields || []).forEach(f => {
         if (!f.required) return;
+        if (f.locked) return; // campos automáticos/somente leitura nunca barram
         const inp = inputs[f.key];
         if (!inp) return;
+        if (inp.disabled || inp.readOnly) return; // idem para herdados/travados
         if (f.type === 'checkbox') { if (!inp.checked) missing.push(f.label); }
         else if (!String(inp.value || '').trim()) missing.push(f.label);
       });
