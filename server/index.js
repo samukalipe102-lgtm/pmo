@@ -356,7 +356,7 @@ export async function startServer({ userDataPath } = {}) {
       if (!apiKey) return res.json({ ok: false, error: 'Chave vazia.' });
       saveConfig({ gemini: { apiKey } });          // persiste + atualiza o cache em memória (sem reiniciar)
       const r = await testarGemini();              // testa AI Studio (x-goog-api-key) -> Vertex Express
-      if (r.ativo) res.json({ ok: true, model: r.modelo || 'gemini-2.5-flash', mode: r.mode });
+      if (r.ativo) res.json({ ok: true, model: r.modelo || 'gemini-3.8-flash', mode: r.mode });
       // Mostra a mensagem REAL retornada pela API do Google (error.message), não genérica.
       else res.json({ ok: false, error: r.erro || (r.motivo === 'sem_chave' ? 'Chave não reconhecida.' : 'A API do Gemini recusou a chave.') });
     } catch (e) { res.json({ ok: false, error: e.message }); }

@@ -6,7 +6,9 @@ import { getConfig, saveConfig } from './config.js';
 
 const AISTUDIO_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const VERTEX_BASE = 'https://aiplatform.googleapis.com/v1/publishers/google/models';
-const MODELOS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest', 'gemini-1.5-flash'];
+// Ordem de tentativa: 3.8-flash (atual) -> 2.5-flash (fallback) -> flash-latest (segue o atual do Google).
+// O 2.0-flash foi descontinuado pela API; mantido 'gemini-flash-latest' como rede de segurança final.
+const MODELOS = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
 let modeloOk = null;   // memoriza o modelo que funcionou nesta execução
 
 // Lê a chave de TODAS as fontes possíveis (config.json em qualquer caminho + env). SEM validar prefixo:
@@ -74,7 +76,10 @@ async function executar(body, { timeoutMs = 15000, maxModelos = MODELOS.length }
       ultimoErro = `${modelo}: 200 sem texto (${r.json?.candidates?.[0]?.finishReason || 'vazio'})`;
     } else {
       ultimoErro = r.msg || `HTTP ${r.status}`;
-      if (r.status && r.status !== 404) break;   // erro de chave/credencial: não adianta trocar de modelo
+      // Problema de MODELO (404, ou mensagens tipo "no longer available"/"not found"/"not supported"
+      // /"deprecated") -> tenta o PRÓXIMO modelo. Erro de chave/credencial -> para (trocar de modelo não ajuda).
+      const problemaDeModelo = r.status === 404 || /no longer available|not found|not supported|deprecat|does not exist|update your code/i.test(r.msg || '');
+      if (!problemaDeModelo) break;
     }
   }
   return { erro: ultimoErro };
