@@ -38,7 +38,8 @@
         msgLinha.style.color = '#555'; msgLinha.textContent = 'Testando a chave no Gemini…'; btnSalvar.disabled = true;
         try {
           const r = await API.teamsConfig(chave);
-          if (r.ok) { msgLinha.style.color = '#137333'; msgLinha.textContent = '✔ Chave válida! Modelo: ' + (r.model || 'gemini') + '. IA ativada.'; toast('IA Teams ativada com Gemini!', 'ok'); setTimeout(() => { m.close(); atualizarIA(); }, 900); }
+          if (r.ok && r.cota) { msgLinha.style.color = '#B26A00'; msgLinha.textContent = '✔ Chave salva! Porém a cota gratuita de hoje acabou — a IA responde quando renovar.'; toast('Chave salva (cota do dia esgotada).', ''); setTimeout(() => { m.close(); atualizarIA(); }, 1600); }
+          else if (r.ok) { msgLinha.style.color = '#137333'; msgLinha.textContent = '✔ Chave válida! Modelo: ' + (r.model || 'gemini') + '. IA ativada.'; toast('IA Teams ativada com Gemini!', 'ok'); setTimeout(() => { m.close(); atualizarIA(); }, 900); }
           else { msgLinha.style.color = '#C62828'; msgLinha.textContent = '✖ ' + (r.error || 'Chave inválida.'); btnSalvar.disabled = false; }
         } catch (e) { msgLinha.style.color = '#C62828'; msgLinha.textContent = '✖ Erro: ' + e.message; btnSalvar.disabled = false; }
       } });

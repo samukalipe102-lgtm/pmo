@@ -356,9 +356,15 @@ export async function startServer({ userDataPath } = {}) {
       if (!apiKey) return res.json({ ok: false, error: 'Chave vazia.' });
       saveConfig({ gemini: { apiKey } });          // persiste + atualiza o cache em memória (sem reiniciar)
       const r = await testarGemini();              // testa AI Studio (x-goog-api-key) -> Vertex Express
-      if (r.ativo) res.json({ ok: true, model: r.modelo || 'gemini-3.8-flash', mode: r.mode });
-      // Mostra a mensagem REAL retornada pela API do Google (error.message), não genérica.
-      else res.json({ ok: false, error: r.erro || (r.motivo === 'sem_chave' ? 'Chave não reconhecida.' : 'A API do Gemini recusou a chave.') });
+      if (r.ativo && r.cota) {
+        // HTTP 429: a chave É VÁLIDA, só a cota diária do free tier acabou -> salva e ativa mesmo assim.
+        res.json({ ok: true, model: r.modelo || 'gemini-2.5-flash-lite', mode: r.mode, cota: true, aviso: 'Chave válida e salva! A cota gratuita de hoje atingiu o limite — a IA volta a responder quando a cota renovar (ou use outra chave). ' + (r.erro || '') });
+      } else if (r.ativo) {
+        res.json({ ok: true, model: r.modelo || 'gemini-2.5-flash-lite', mode: r.mode });
+      } else {
+        // Mostra a mensagem REAL retornada pela API do Google (error.message), não genérica.
+        res.json({ ok: false, error: r.erro || (r.motivo === 'sem_chave' ? 'Chave não reconhecida.' : 'A API do Gemini recusou a chave.') });
+      }
     } catch (e) { res.json({ ok: false, error: e.message }); }
   });
   app.get('/api/gmail/auth-url', (req, res) => {

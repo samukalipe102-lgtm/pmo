@@ -6,9 +6,9 @@ import { getConfig, saveConfig } from './config.js';
 
 const AISTUDIO_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const VERTEX_BASE = 'https://aiplatform.googleapis.com/v1/publishers/google/models';
-// Ordem de tentativa: 3.8-flash (atual) -> 2.5-flash (fallback) -> flash-latest (segue o atual do Google).
-// O 2.0-flash foi descontinuado pela API; mantido 'gemini-flash-latest' como rede de segurança final.
-const MODELOS = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
+// Ordem de tentativa (otimizada para a cota do FREE TIER): 2.5-flash-lite tem a MAIOR cota gratuita,
+// então vem primeiro; cai para 2.5-flash e depois 3.8-flash se der 429 (cota diária) ou modelo indisponível.
+const MODELOS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
 let modeloOk = null;   // memoriza o modelo que funcionou nesta execução
 
 // Lê a chave de TODAS as fontes possíveis (config.json em qualquer caminho + env). SEM validar prefixo:
@@ -67,7 +67,7 @@ async function chamarModelo(modelo, body, timeoutMs) {
 async function executar(body, { timeoutMs = 15000, maxModelos = MODELOS.length } = {}) {
   if (!geminiApiKey()) return { erro: 'Sem chave Gemini (config.json/GEMINI_API_KEY).' };
   const ordem = (modeloOk ? [modeloOk, ...MODELOS.filter(m => m !== modeloOk)] : MODELOS).slice(0, maxModelos);
-  let ultimoErro = 'desconhecido';
+  let ultimoErro = 'desconhecido', ultimoStatus = 0, viuCota = false;
   for (const modelo of ordem) {
     const r = await chamarModelo(modelo, body, timeoutMs);
     if (r.ok) {
@@ -75,14 +75,15 @@ async function executar(body, { timeoutMs = 15000, maxModelos = MODELOS.length }
       if (t && t.trim()) { modeloOk = modelo; return { texto: t.trim(), modelo }; }
       ultimoErro = `${modelo}: 200 sem texto (${r.json?.candidates?.[0]?.finishReason || 'vazio'})`;
     } else {
-      ultimoErro = r.msg || `HTTP ${r.status}`;
-      // Problema de MODELO (404, ou mensagens tipo "no longer available"/"not found"/"not supported"
-      // /"deprecated") -> tenta o PRÓXIMO modelo. Erro de chave/credencial -> para (trocar de modelo não ajuda).
+      ultimoErro = r.msg || `HTTP ${r.status}`; ultimoStatus = r.status || ultimoStatus;
+      const cota = r.status === 429 || /quota|resource.?exhausted|rate limit|exceeded/i.test(r.msg || '');
+      if (cota) { viuCota = true; modeloOk = null; }   // cota estourada nesse modelo: tenta o próximo e esquece o memorizado
+      // Troca de modelo em: problema de modelo (404/descontinuado) OU cota (429). Erro de credencial -> para.
       const problemaDeModelo = r.status === 404 || /no longer available|not found|not supported|deprecat|does not exist|update your code/i.test(r.msg || '');
-      if (!problemaDeModelo) break;
+      if (!problemaDeModelo && !cota) break;
     }
   }
-  return { erro: ultimoErro };
+  return { erro: ultimoErro, status: ultimoStatus, cotaExcedida: viuCota };
 }
 
 // Gera texto simples (geração de e-mails de demanda). Retorna string ou null.
@@ -115,7 +116,10 @@ export async function gerarRespostaTeams({ systemPrompt, historico = [], mensage
 // Testa a chave de fato (indicador "IA Teams" + modal). Retorna { ativo, modelo } ou { ativo:false, motivo, erro }.
 export async function testarGemini() {
   if (!geminiApiKey()) return { ativo: false, motivo: 'sem_chave' };
-  const r = await executar({ contents: [{ parts: [{ text: 'Responda apenas: OK' }] }], generationConfig: { temperature: 0 } }, { timeoutMs: 6000, maxModelos: 2 });
+  // Healthcheck tenta todos os modelos da lista (cota de um não derruba o outro).
+  const r = await executar({ contents: [{ parts: [{ text: 'Responda apenas: OK' }] }], generationConfig: { temperature: 0 } }, { timeoutMs: 6000 });
   if (r.texto) return { ativo: true, modelo: modeloOk, mode: endpointModeSalvo() || 'aistudio' };
+  // HTTP 429 (cota diária) = a CHAVE É VÁLIDA, só a cota do dia acabou -> considera ATIVO.
+  if (r.cotaExcedida) return { ativo: true, cota: true, modelo: null, mode: endpointModeSalvo() || 'aistudio', erro: r.erro };
   return { ativo: false, motivo: 'erro_api', erro: r.erro };   // 'erro' = mensagem REAL do Google
 }
