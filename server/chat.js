@@ -7,6 +7,60 @@ import { getDb } from './db.js';
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
 const nowBR = () => new Date().toLocaleString('pt-BR');
 
+// ---- Contexto ATIVO da conversa (1 por parceiro): fixa cliente/PEP/processo enquanto o operador
+// não citar outro cliente/PEP. Evita "pular" para outro chamado em respostas curtas ("ok", "preciso dos dados").
+function carregarContexto(parceiro) {
+  try { return getDb().prepare('SELECT cliente, pep, processo FROM chat_contexto WHERE parceiro=?').get(parceiro) || null; }
+  catch (_) { return null; }
+}
+function salvarContexto(parceiro, { cliente, pep, processo }) {
+  if (!parceiro) return;
+  try {
+    getDb().prepare(`INSERT INTO chat_contexto (parceiro,cliente,pep,processo,atualizado_em) VALUES (?,?,?,?,?)
+      ON CONFLICT(parceiro) DO UPDATE SET
+        cliente=COALESCE(excluded.cliente, chat_contexto.cliente),
+        pep=COALESCE(excluded.pep, chat_contexto.pep),
+        processo=COALESCE(excluded.processo, chat_contexto.processo),
+        atualizado_em=excluded.atualizado_em`)
+      .run(parceiro, cliente || null, pep || null, processo || null, nowBR());
+  } catch (_) { /* ignore */ }
+}
+
+// Gera dados COERENTES e COMPLETOS de Write Off (08) a partir do PEP/demanda do interlocutor.
+// Determinístico pelo código do PEP (mesma conversa => mesmos números), nunca inventa cliente.
+function dadosWriteOff(src) {
+  const base = src || {};
+  const seedStr = String(base.pep || base.cliente || 'wo');
+  let h = 0; for (let i = 0; i < seedStr.length; i++) { h = (h << 5) - h + seedStr.charCodeAt(i); h |= 0; }
+  h = Math.abs(h);
+  const categorias = ['Senior Associate', 'Manager', 'Associate', 'Senior Manager'];
+  const categoria = categorias[h % categorias.length];
+  const horas = 8 + (h % 33); // 8 a 40h
+  const taxaHora = [320, 410, 180, 520][h % 4];
+  const valor = Math.round(horas * taxaHora * 100) / 100;
+  const tipoBaixa = (h % 3 === 0) ? 'Despesas não reembolsáveis' : 'Horas não faturáveis';
+  const cc = base.centroCusto || ['CC2357', 'CC6861', 'CC4102', 'CC1090', 'CC2876', 'CC5543'][h % 6];
+  // Período: mês corrente (01 ao último dia).
+  const hoje = new Date();
+  const ini = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+  const fim = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0);
+  const periodo = `${ini.toLocaleDateString('pt-BR')} a ${fim.toLocaleDateString('pt-BR')}`;
+  const ehHoras = tipoBaixa === 'Horas não faturáveis';
+  return {
+    tipoBaixa,
+    periodoRef: periodo,
+    horasWo: ehHoras ? `${horas.toFixed(1)} horas — ${categoria}` : '—',
+    valorWo: valor,
+    centroCusto: cc,
+    justificativaWo: ehHoras
+      ? 'Absorção de horas excedentes de revisão técnica não previstas no escopo fechado com o cliente, autorizada pelo Sócio antes do encerramento do PEP.'
+      : 'Despesas operacionais sem direito a reembolso pelo cliente (fora do escopo contratado), autorizada pelo Sócio antes do encerramento do PEP.',
+    lancamentosWo: ehHoras
+      ? [[`Horas ${categoria}`, periodo, `${horas.toFixed(1)}h`, 'R$ ' + (valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })]]
+      : [['Despesas diversas', periodo, '—', 'R$ ' + (valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })]]
+  };
+}
+
 // Contexto geral do banco (chamados + pricing + PEPs), usado no fallback offline.
 function contextoBanco() {
   const db = getDb();
@@ -20,7 +74,7 @@ function contextoBanco() {
 }
 
 // CONTEXTO OPERACIONAL VIVO filtrado pelo interlocutor (perfil + tudo vinculado a ele).
-function contextoOperacional(parceiro, papel) {
+function contextoOperacional(parceiro, papel, activeCtx) {
   const db = getDb();
   const tabela = papel === 'Sócio' ? 'socios' : 'gerentes';
   const perfilRow = db.prepare(`SELECT nome,email,escritorio FROM ${tabela} WHERE nome=?`).get(parceiro) || { nome: parceiro };
@@ -45,10 +99,10 @@ function contextoOperacional(parceiro, papel) {
     .map(r => { let c = {}, f = {}; try { c = JSON.parse(r.conclusao || '{}'); } catch (_) {} try { f = JSON.parse(r.form_data || '{}'); } catch (_) {} return { protocolo: r.protocolo, numeroNfse: c.numeroNfse || null, canceladaNf: c.canceladaNf || null, cliente: f.cliente || '' }; })
     .filter(n => (n.numeroNfse || n.canceladaNf) && (protos.has(n.protocolo) || clientes.has(n.cliente)));
 
-  // DEMANDA RECEBIDA mais recente do interlocutor (FONTE DA VERDADE: cliente, BP, PEP, contatos reais).
-  const demanda = demandaRecenteDoInterlocutor(parceiro);
+  // DEMANDA RECEBIDA: prioriza o cliente EM PAUTA na conversa; só então a mais recente do interlocutor.
+  const demanda = (activeCtx && activeCtx.cliente && demandaDoCliente(activeCtx.cliente)) || demandaRecenteDoInterlocutor(parceiro);
 
-  return { perfil, demanda, chamados, pricing, peps, nfs };
+  return { perfil, demanda, activeCtx: activeCtx || null, chamados, pricing, peps, nfs };
 }
 
 function acharProtocolo(texto, chamados) {
@@ -60,7 +114,7 @@ function acharProtocolo(texto, chamados) {
 // Resolve o REGISTRO EXATO da conversa (3 níveis), sem nunca misturar clientes/projetos:
 // 1) protocolo citado -> chamado existente; 2) cliente/PEP citado; 3) demanda mais recente do
 // próprio interlocutor (sócio/gerente). Retorna { protocolo|null, cliente, pep, chamadoReal }.
-function resolverRegistro({ mensagem, parceiro, ctx }) {
+function resolverRegistro({ mensagem, parceiro, ctx, activeCtx }) {
   const texto = String(mensagem);
   // Nível 1: protocolo citado E existente no banco.
   const mp = texto.match(/\b(25\d{5})\b/);
@@ -82,6 +136,19 @@ function resolverRegistro({ mensagem, parceiro, ctx }) {
     const chReal = ctx.chamados.find(c => c.cliente === cliCitado);
     return { protocolo: chReal ? chReal.protocolo : null, cliente: cliCitado, pep: chReal ? chReal.pep : '', chamadoReal: !!chReal };
   }
+  // Nível 2.5: CONTEXTO ATIVO da conversa — se o operador não citou nada novo acima, continua
+  // tratando EXATAMENTE do mesmo cliente/PEP que já estava em pauta nesta janela de chat.
+  if (activeCtx && activeCtx.cliente) {
+    const chReal = (activeCtx.pep && ctx.chamados.find(c => c.pep === activeCtx.pep))
+      || ctx.chamados.find(c => c.cliente === activeCtx.cliente);
+    // Dados completos: prioriza a demanda do próprio cliente do contexto (não a mais recente do parceiro).
+    const dem = demandaDoCliente(activeCtx.cliente) || demandaRecenteDoInterlocutor(parceiro);
+    return {
+      protocolo: chReal ? chReal.protocolo : null,
+      cliente: activeCtx.cliente, pep: activeCtx.pep || (chReal && chReal.pep) || (dem && dem.pep) || '',
+      chamadoReal: !!chReal, demanda: dem && dem.cliente === activeCtx.cliente ? dem : null
+    };
+  }
   // Nível 3: demanda mais recente do PRÓPRIO interlocutor na tabela demandas_recebidas
   // (FONTE DA VERDADE — tem cliente, BP, PEP, contatos e e-mails reais da demanda daquele sócio/gerente).
   const dem = demandaRecenteDoInterlocutor(parceiro);
@@ -100,10 +167,7 @@ function resolverRegistro({ mensagem, parceiro, ctx }) {
   return { protocolo: null, cliente: '', pep: '', chamadoReal: false };
 }
 
-// Demanda mais recente do interlocutor na tabela demandas_recebidas (FONTE DA VERDADE).
-function demandaRecenteDoInterlocutor(parceiro) {
-  const db = getDb();
-  const row = db.prepare("SELECT * FROM demandas_recebidas WHERE socio_nome=? OR gerente_nome=? ORDER BY id DESC LIMIT 1").get(parceiro, parceiro);
+function mapDemanda(row) {
   if (!row) return null;
   return {
     cliente: row.cliente_nome || '', bp: row.cliente_bp || '', cnpj: row.cliente_cnpj || '',
@@ -113,6 +177,19 @@ function demandaRecenteDoInterlocutor(parceiro) {
     projeto: row.projeto_numero || '', pep: row.pep_codigo || '', valor: row.valor_bruto || 0,
     opportunityId: row.opportunity_id || '', oppLineItem: row.opp_line_item || ''
   };
+}
+// Demanda mais recente de um CLIENTE específico (usada para fixar o contexto da conversa).
+function demandaDoCliente(cliente) {
+  if (!cliente) return null;
+  try { return mapDemanda(getDb().prepare('SELECT * FROM demandas_recebidas WHERE cliente_nome=? ORDER BY id DESC LIMIT 1').get(cliente)); }
+  catch (_) { return null; }
+}
+
+// Demanda mais recente do interlocutor na tabela demandas_recebidas (FONTE DA VERDADE).
+function demandaRecenteDoInterlocutor(parceiro) {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM demandas_recebidas WHERE socio_nome=? OR gerente_nome=? ORDER BY id DESC LIMIT 1").get(parceiro, parceiro);
+  return mapDemanda(row);
 }
 function brl(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }); }
 function primeiroNome(nome) { return String(nome || '').split(' ')[0]; }
@@ -160,12 +237,24 @@ function detectarFormalizacao(mensagem) {
 }
 
 // Resposta offline (sem Gemini) — humanizada e tecnicamente coerente com as regras PMO.
-function respostaOffline({ mensagem, ctx, formalizar, parceiro }) {
+function respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx }) {
   const msg = String(mensagem).toLowerCase();
   const ch = acharProtocolo(mensagem, ctx.chamados);
   const extra = ch && ch.cliente ? ` (${ch.cliente})` : '';
-  // Demanda mais recente do interlocutor (fonte da verdade de contatos/e-mails/cliente).
-  const dem = parceiro ? demandaRecenteDoInterlocutor(parceiro) : null;
+  // Contexto fixo da conversa: prioriza a demanda do cliente EM PAUTA; só então a mais recente do parceiro.
+  const dem = (activeCtx && activeCtx.cliente && demandaDoCliente(activeCtx.cliente))
+    || (parceiro ? demandaRecenteDoInterlocutor(parceiro) : null);
+
+  // WRITE OFF (08): operador pede os dados -> responde com TODOS os campos (tipo/horas/valor/período) e formaliza.
+  if (/write ?off|\bwo\b/.test(msg) || (/baixa|baixar/.test(msg) && /hora|despesa|wip|saldo/.test(msg)) || (formalizar && formalizar.tipo === 'wo')) {
+    const pep = (dem && dem.pep) || (activeCtx && activeCtx.pep) || (ch && ch.pep) || '';
+    const cli = (dem && dem.cliente) || (activeCtx && activeCtx.cliente) || (ch && ch.cliente) || '';
+    const w = dadosWriteOff({ pep, cliente: cli });
+    const pepTxt = pep ? ` do PEP ${pep}` : '';
+    const cliTxt = cli ? ` (${cli})` : '';
+    const horasTxt = /horas/i.test(w.tipoBaixa) ? `, ${w.horasWo}` : '';
+    return `Opa Samuel! Sobre o Write Off${pepTxt}${cliTxt}: é ${w.tipoBaixa.toLowerCase()}${horasTxt}, valor total de ${brl(w.valorWo)}, no período de ${w.periodoRef}, centro de custo ${w.centroCusto}. Justificativa: ${w.justificativaWo} Já estou te mandando por e-mail a Aprovação do Sócio com o quadro completo + o Extrato de WIP discriminado pra você abrir o chamado. 👍`;
+  }
 
   // Pediu explicitamente para formalizar por e-mail -> confirma a formalização.
   // Operador AVISA que abriu/concluiu o projeto/PEP -> Gerente/Sócio agradece e toma iniciativa.
@@ -280,9 +369,13 @@ function respostaOffline({ mensagem, ctx, formalizar, parceiro }) {
   // Pedido explícito de formalização que não casou acima -> confirma.
   if (formalizar) return `Combinado, Samuel${ch ? ' (chamado ' + ch.protocolo + ')' : ''}! Já vou te mandar a formalização por e-mail agora com o PDF pra você anexar no chamado. 👍`;
 
-  // Fallback contextual (nunca frase fixa): referencia o chamado/cliente mais recente.
-  const ref = ch || ctx.chamados[0];
-  if (ref) return `Entendi, Samuel. Sobre o ${ref.protocolo}${ref.cliente ? ' da ' + ref.cliente : ''} — me dá um detalhe do que precisa (valor, horas, documento, filial?) que eu já te oriento e formalizo por e-mail se precisar.`;
+  // Fallback contextual (nunca frase fixa): mantém o CLIENTE/PEP em pauta na conversa (nunca pula de cliente).
+  if (activeCtx && activeCtx.cliente) {
+    const pepTxt = activeCtx.pep ? ` (PEP ${activeCtx.pep})` : '';
+    return `Entendi, Samuel. Continuo aqui na ${activeCtx.cliente}${pepTxt} — me diz o que falta (valor, horas, documento, filial?) que eu te passo os dados e formalizo por e-mail se precisar.`;
+  }
+  const ref = ch || (dem && { protocolo: null, cliente: dem.cliente });
+  if (ref && (ref.protocolo || ref.cliente)) return `Entendi, Samuel. Sobre ${ref.protocolo ? 'o ' + ref.protocolo : 'a ' + ref.cliente}${ref.protocolo && ref.cliente ? ' da ' + ref.cliente : ''} — me dá um detalhe do que precisa que eu já te oriento e formalizo por e-mail se precisar.`;
   return `Opa Samuel! Me diz o número do chamado ou o cliente que eu puxo os dados aqui e te respondo certinho. 👍`;
 }
 
@@ -292,11 +385,12 @@ export async function responderChat({ mensagem, parceiro, papel }) {
   const ctx = contextoBanco();
   const ch = acharProtocolo(mensagem, ctx.chamados);
   const formalizar = detectarFormalizacao(mensagem);
+  const activeCtx = carregarContexto(parceiro); // contexto fixo da conversa (cliente/PEP/processo)
 
   let resposta = null;
   if (cfg.gemini && cfg.gemini.apiKey) {
     try {
-      const ctxOp = contextoOperacional(parceiro, papel);
+      const ctxOp = contextoOperacional(parceiro, papel, activeCtx);
       ctxOp.__mensagem = mensagem;
       const prompt = montarPrompt(parceiro, papel, ctxOp, formalizar);
       const res = await fetch(`${GEMINI_URL}?key=${cfg.gemini.apiKey}`, {
@@ -310,24 +404,33 @@ export async function responderChat({ mensagem, parceiro, papel }) {
       }
     } catch (_) { /* offline */ }
   }
-  if (!resposta) resposta = respostaOffline({ mensagem, ctx, formalizar, parceiro });
+  if (!resposta) resposta = respostaOffline({ mensagem, ctx, formalizar, parceiro, activeCtx });
+
+  // Resolve o registro EXATO (respeitando o contexto fixo da conversa) e ATUALIZA o contexto ativo.
+  const reg = resolverRegistro({ mensagem, parceiro, ctx, activeCtx });
+  if (reg.cliente) salvarContexto(parceiro, { cliente: reg.cliente, pep: reg.pep, processo: formalizar ? formalizar.tipo : null });
 
   // Monta o pacote de formalização (o route dispara o Gmail + PDF) — contexto EXATO da conversa.
   let formal = null;
   if (formalizar) {
-    const reg = resolverRegistro({ mensagem, parceiro, ctx });
-    const dem = reg.demanda || demandaRecenteDoInterlocutor(parceiro);
+    const dem = reg.demanda || demandaDoCliente(reg.cliente) || demandaRecenteDoInterlocutor(parceiro);
     // SÓ inclui protocolo se existir um chamado REAL vinculado (nunca inventa número antigo).
     const protoReal = reg.chamadoReal ? reg.protocolo : null;
     const pr = protoReal ? ctx.pricing.find(p => p.protocolo === protoReal) : (reg.cliente ? ctx.pricing.find(p => p.cliente === reg.cliente) : null);
+    // Dados do PEP real (empresa/escritório/BP/CNPJ/centro de custo) para processos como Write Off.
+    const pepReal = reg.pep ? pepDaBase(reg.pep) : null;
     formal = {
       ...formalizar,
       protocolo: protoReal,                 // null => e-mail/PDF sem "Chamado XXXXXXX"
-      parceiro, papel,
+      parceiro, papel, parceiroSocio: papel === 'Sócio' ? parceiro : (pepReal && pepReal.socio),
       cliente: reg.cliente || (dem && dem.cliente) || '',
+      projeto: (reg.pep ? String(reg.pep).split('-B.')[0] : '') || (dem && dem.projeto) || '',
       pep: reg.pep || (dem && dem.pep) || '',
       // dados reais da demanda recebida (contatos/e-mails/BP/valores) — nunca inventa.
-      bp: dem && dem.bp, cnpj: dem && dem.cnpj,
+      bp: (dem && dem.bp) || (pepReal && pepReal.bp), cnpj: (dem && dem.cnpj) || (pepReal && pepReal.cnpj),
+      empresa: (pepReal && pepReal.empresa) || (dem && dem.empresa), escritorio: (pepReal && pepReal.escritorio) || (dem && dem.escritorio),
+      socio: (pepReal && pepReal.socio) || (dem && dem.socio), gerente: (pepReal && pepReal.gerente) || (dem && dem.gerente),
+      centroCusto: pepReal && pepReal.centro_custo,
       contatoNome: dem && dem.contatoNome, contatoEmail: dem && dem.contatoEmail, contatoTelefone: dem && dem.contatoTelefone,
       financeiroEmail: dem && dem.financeiroEmail,
       socioEmail: dem && dem.socioEmail, gerenteEmail: dem && dem.gerenteEmail,
@@ -335,8 +438,23 @@ export async function responderChat({ mensagem, parceiro, papel }) {
       honorarioBruto: pr && pr.honorarioBruto, valorProposta: (pr && pr.valorProposta) || (dem && dem.valor),
       resumoConversa: mensagem
     };
+    // Write Off (08): completa 100% dos campos (tipo/período/horas/valor/CC/justificativa) + 2 PDFs.
+    if (formalizar.tipo === 'wo') {
+      Object.assign(formal, dadosWriteOff({ pep: formal.pep, cliente: formal.cliente, centroCusto: formal.centroCusto }));
+      formal.anexosMulti = ['writeoff'];     // sinaliza ao route para anexar os 2 PDFs do WO
+    }
   }
   return { resposta, formalizar: formal };
+}
+
+// Lê os dados cadastrais do PEP real (para preencher processos como Write Off).
+function pepDaBase(codigo) {
+  if (!codigo) return null;
+  try {
+    const db = getDb();
+    const base = String(codigo).split('-B.')[0];
+    return db.prepare("SELECT * FROM projetos_peps WHERE codigo=? OR codigo LIKE ? ORDER BY (codigo=?) DESC LIMIT 1").get(codigo, base + '-B.%', codigo) || null;
+  } catch (_) { return null; }
 }
 
 // Manual completo de governança PMO (base de regras que a IA domina em todos os 14 fluxos).
@@ -373,6 +491,7 @@ function montarPrompt(parceiro, papel, ctxOp, formalizar) {
     '',
     '=== contexto_operacional (dados REAIS — cite protocolos, PEPs, valores exatos) ===',
     'Perfil do interlocutor: ' + JSON.stringify(ctxOp.perfil),
+    ctxOp.activeCtx && ctxOp.activeCtx.cliente ? 'CONTEXTO ATIVO DESTA CONVERSA (OBRIGATÓRIO manter — enquanto o Samuel não citar outro cliente/PEP, continue tratando SÓ deste): ' + JSON.stringify(ctxOp.activeCtx) : 'CONTEXTO ATIVO DESTA CONVERSA: ainda não definido.',
     ctxOp.demanda ? 'DEMANDA RECEBIDA (fonte da verdade — é o SEU caso atual com o Samuel; use estes dados exatos de cliente, BP, CNPJ, PEP, contatos e e-mails): ' + JSON.stringify(ctxOp.demanda) : 'DEMANDA RECEBIDA: nenhuma registrada para você.',
     'Chamados vinculados: ' + JSON.stringify(ctxOp.chamados),
     'Pricing Tools (compare honorarioBruto x valorOPP; diferenca já calculada): ' + JSON.stringify(ctxOp.pricing),
@@ -381,7 +500,9 @@ function montarPrompt(parceiro, papel, ctxOp, formalizar) {
     '===',
     '',
     'REGRAS DE PRECISÃO (obrigatórias):',
-    '- Quando o Samuel NÃO citar um protocolo/cliente específico, assuma que ele fala da DEMANDA RECEBIDA acima; use o cliente, BP, CNPJ, PEP e contatos EXATOS dela.',
+    '- CONTINUIDADE DA CONVERSA: se existir CONTEXTO ATIVO acima, TODA resposta trata exclusivamente daquele mesmo Cliente/PEP, mesmo que a mensagem do Samuel seja curta ("ok", "preciso dos dados", "fico no aguardo"). NUNCA troque de cliente sem o Samuel citar outro explicitamente.',
+    '- Quando o Samuel NÃO citar um protocolo/cliente específico, use o CONTEXTO ATIVO; se não houver, use a DEMANDA RECEBIDA acima. Use o cliente, BP, CNPJ, PEP e contatos EXATOS.',
+    '- WRITE OFF (08): ao solicitar/formalizar, informe SEMPRE o quadro completo (tipo de baixa, período, horas, valor total, centro de custo e justificativa) e diga que vai mandar os 2 PDFs (Aprovação do Sócio + Extrato de WIP).',
     '- Se ele pedir o SEU e-mail, informe o seu e-mail corporativo (socioEmail/gerenteEmail da demanda) e, se útil, o contato e o financeiro do cliente da demanda.',
     '- Se ele pedir a Opportunity ID ou o OPP Line Item (dados confidenciais do Salesforce, que não aparecem nos tamborzinhos), informe os valores EXATOS da demanda (opportunityId / oppLineItem) e diga que já vai formalizar por e-mail.',
     '- NUNCA invente cliente, e-mail, CNPJ, BP ou protocolo. Se um dado não existir no contexto, diga que vai confirmar e mandar por e-mail. Jamais use um cliente genérico/padrão.',
@@ -396,6 +517,22 @@ function pepAtivoAleatorio() {
   const db = getDb();
   return db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' AND codigo LIKE '%-B.%' ORDER BY (protocolo IS NOT NULL) DESC, RANDOM() LIMIT 1").get()
     || db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' ORDER BY RANDOM() LIMIT 1").get();
+}
+
+// REGRA CRONOLÓGICA: um PEP só pode receber Write Off (08) / Encerramento (11) se JÁ teve ao menos
+// uma etapa de faturamento/andamento concluída (Alteração 05, Emissão 06, ND 07). PEP recém-aberto não.
+function pepJaFaturado(pep, cliente) {
+  if (!pep && !cliente) return false;
+  try {
+    const db = getDb();
+    const base = String(pep || '').split('-B.')[0];
+    const row = db.prepare(
+      `SELECT COUNT(*) n FROM chamados
+       WHERE status IN ('Concluído','Concluido','Cancelado') AND servico_id IN (5,6,7)
+         AND (form_data LIKE ? OR form_data LIKE ? OR form_data LIKE ?)`
+    ).get('%' + (pep || '\u0000') + '%', '%' + (base || '\u0000') + '%', '%' + (cliente || '\u0000') + '%');
+    return (row && row.n > 0);
+  } catch (_) { return false; }
 }
 
 // Mensagem PROATIVA de Sócio/Gerente, contextualizada num Projeto/PEP real do operador.
@@ -420,28 +557,39 @@ export function mensagemEspontanea({ parceiro, papel }) {
     return { texto: duvidas[Math.floor(Math.random() * duvidas.length)], tipo: 'duvida', formal: null };
   }
 
-  // ~55%: PEDIDO DE PROCESSO (emissão/alteração/ND/WO/cancelamento/encerramento/reabertura) — FORMALIZA por e-mail.
-  const tipos = [
+  // ~55%: PEDIDO DE PROCESSO — FORMALIZA por e-mail.
+  const cliente = pep.cliente || 'o cliente';
+  const faturado = pepJaFaturado(pep.codigo, pep.cliente);
+  // Etapas sempre permitidas (pré ou pós faturamento).
+  const tiposBase = [
     { k: 'pricing', titulo: 'Formalização de Ajuste da Pricing Tool', arquivo: 'Formalizacao_Ajuste_Pricing_Tool.pdf', frase: (c, cod) => `Oi Samuel, tudo certo? Preciso ajustar a distribuição de horas da Pricing do PEP ${cod} da ${c} mantendo o valor da OPP. Já tô te mandando o e-mail formal com os dados e o PDF agora mesmo!` },
     { k: 'contato', titulo: 'Dados de Contato do Cliente', arquivo: 'Dados_Contato_Cliente.pdf', frase: (c, cod) => `Samuel, te passo o contato certo da ${c} (PEP ${cod}) por e-mail agora pra você usar na Pricing/NF. Já tô formalizando!` },
     { k: 'cnpj', titulo: 'Retificação de CNPJ do Tomador', arquivo: 'Retificacao_CNPJ_Tomador.pdf', frase: (c, cod) => `Oi Samuel! A NF da ${c} (PEP ${cod}) sai contra o CNPJ da filial do contrato. Já te mando o e-mail formal retificando pra você anexar no chamado.` },
-    { k: 'wo', titulo: 'Autorização de Write Off / Transferência', arquivo: 'Autorizacao_WriteOff_Transferencia.pdf', frase: (c, cod) => `Samuel, antes de encerrar o PEP ${cod} da ${c} tem um saldo WIP — já tô te mandando por e-mail a autorização de Write Off com os dados certinhos.` }
+    // Emissão de Honorários (06): próxima etapa lógica de um PEP recém-aberto.
+    { k: 'proxima_etapa', titulo: 'Solicitação de Emissão de Honorários (1ª parcela)', arquivo: 'Solicitacao_Emissao_Honorarios.pdf', frase: (c, cod) => `Oi Samuel! O PEP ${cod} da ${c} já está ativo — pode emitir a 1ª parcela de honorários? Já tô te mandando o e-mail formal com os dados e os documentos.` }
   ];
+  // Write Off (08) só é oferecido para PEP que JÁ teve faturamento/andamento (regra cronológica).
+  const tiposFaturado = faturado ? [
+    { k: 'wo', titulo: 'Autorização de Write Off (Baixa de Horas/Despesas)', arquivo: 'Aprovacao_Socio_WriteOff.pdf', frase: (c, cod) => `Samuel, no PEP ${cod} da ${c} sobrou um saldo de WIP após o faturamento — vou te mandar por e-mail a Aprovação do Sócio do Write Off com o quadro completo (tipo, período, horas, valor e justificativa) + o Extrato de WIP pra você abrir o chamado.` }
+  ] : [];
+  const tipos = [...tiposBase, ...tiposFaturado];
   const t = tipos[Math.floor(Math.random() * tipos.length)];
-  const cliente = pep.cliente || 'o cliente';
   const texto = t.frase(cliente, pep.codigo);
   // Pacote de formalização com os dados EXATOS do PEP real (sem protocolo de chamado — o operador abre o novo).
   const formal = {
     tipo: t.k, titulo: t.titulo, arquivo: t.arquivo,
-    protocolo: null, parceiro, papel,
-    cliente, pep: pep.codigo,
-    bp: pep.bp, cnpj: pep.cnpj, opportunityId: pep.opportunity_id, oppLineItem: pep.opp_line_item,
+    protocolo: null, parceiro, papel, parceiroSocio: papel === 'Sócio' ? parceiro : pep.socio,
+    cliente, projeto: String(pep.codigo).split('-B.')[0], pep: pep.codigo,
+    bp: pep.bp, cnpj: pep.cnpj, empresa: pep.empresa, escritorio: pep.escritorio,
+    socio: pep.socio, gerente: pep.gerente, centroCusto: pep.centro_custo,
+    opportunityId: pep.opportunity_id, oppLineItem: pep.opp_line_item,
     contatoNome: pep.contato_nome, contatoEmail: pep.contato_email, contatoTelefone: pep.contato_telefone,
     financeiroEmail: pep.financeiro_email,
     socioEmail: emailCorp(pep.socio), gerenteEmail: emailCorp(pep.gerente),
     valorProposta: pep.valor_bruto != null ? Number(pep.valor_bruto) : undefined,
     resumoConversa: texto
   };
+  if (t.k === 'wo') { Object.assign(formal, dadosWriteOff({ pep: pep.codigo, cliente, centroCusto: pep.centro_custo })); formal.anexosMulti = ['writeoff']; }
   return { texto, tipo: 'processo', formal };
 }
 function emailCorp(nome) { return nome ? String(nome).toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br' : null; }

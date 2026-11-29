@@ -414,6 +414,14 @@ export async function docFormalizacao(ctx) {
   if (ctx.oppLineItem) linhas.push(['OPP Line Item', ctx.oppLineItem]);
   if (ctx.honorarioBruto != null) linhas.push(['Honorário Bruto (Pricing)', 'R$ ' + brl(ctx.honorarioBruto)]);
   if (ctx.valorProposta != null) linhas.push(['Valor da Proposta (OPP)', 'R$ ' + brl(ctx.valorProposta)]);
+  // Campos completos de Write Off (08) — permitem preencher o formulário do chamado.
+  if (ctx.empresa) linhas.push(['Empresa Contratada', ctx.empresa]);
+  if (ctx.escritorio) linhas.push(['Escritório / Filial', ctx.escritorio]);
+  if (ctx.tipoBaixa) linhas.push(['Tipo de Baixa', ctx.tipoBaixa]);
+  if (ctx.periodoRef) linhas.push(['Período de Referência', ctx.periodoRef]);
+  if (ctx.horasWo) linhas.push(['Quantidade de Horas', ctx.horasWo]);
+  if (ctx.valorWo != null) linhas.push(['Valor Total do Write Off', 'R$ ' + brl(ctx.valorWo)]);
+  if (ctx.centroCusto) linhas.push(['Centro de Custo Impactado', ctx.centroCusto]);
   // Contatos REAIS da demanda recebida (nunca inventa domínio) — úteis para Pricing/NF.
   if (ctx.contatoNome || ctx.contatoEmail) linhas.push(['Contato do Cliente', [ctx.contatoNome, ctx.contatoEmail].filter(Boolean).join(' — ')]);
   if (ctx.contatoTelefone) linhas.push(['Telefone do Contato', ctx.contatoTelefone]);
@@ -460,8 +468,61 @@ function textoFormalizacao(ctx) {
   if (t === 'cancelamento') return `Aprovo formalmente o cancelamento da Nota Fiscal ${ref}, na condição de Tax Controller, conforme alinhado.`;
   if (t === 'risk') return `Segue o Aceite Formal do Cliente / Acceptance Summary (Risk aprovado) referente à solicitação ${ref} para prosseguimento.`;
   if (t === 'parcelas') return `Autorizo o ajuste de parcelas/prazo de pagamento ${ref} conforme o contrato/PO assinado.`;
-  if (t === 'wo') return `Autorizo a solicitação de Write Off / Transferência de lançamentos referente à solicitação ${ref} antes do encerramento.`;
+  if (t === 'wo') {
+    const det = [];
+    if (ctx.tipoBaixa) det.push(ctx.tipoBaixa.toLowerCase());
+    if (ctx.horasWo) det.push(ctx.horasWo);
+    if (ctx.valorWo != null) det.push('R$ ' + brl(ctx.valorWo));
+    if (ctx.periodoRef) det.push('período ' + ctx.periodoRef);
+    const resumo = det.length ? ` (${det.join(', ')})` : '';
+    const just = ctx.justificativaWo ? ` Justificativa: ${ctx.justificativaWo}` : '';
+    return `Autorizo, como Sócio responsável, o Write Off dos lançamentos do PEP ${pep}${resumo} antes do encerramento.${just} Seguem anexos a aprovação com o quadro completo e o extrato de WIP discriminado para abertura do chamado.`;
+  }
   return `Formalizo a decisão alinhada referente à solicitação ${ref}, conforme conversado.`;
+}
+
+// PDF 1/2 do Write Off: quadro completo de aprovação do Sócio (1 página A4).
+export async function docWriteOffAprovacao(ctx) {
+  const d = doc();
+  timbre(d, 'Aprovação de Write Off (Baixa de Horas/Despesas)', `Cliente: ${ctx.cliente || '-'} • PEP: ${ctx.pep || '-'}`);
+  quadroNumerado(d, 1, 'IDENTIFICAÇÃO DO PROJETO/PEP', [
+    ['Número do Projeto', ctx.projeto || (ctx.pep ? String(ctx.pep).split('-B.')[0] : '-')],
+    ['Código do PEP', ctx.pep || '-'],
+    ['Cliente', ctx.cliente || '-'], ['Número do Cliente (BP)', ctx.bp || '-'],
+    ['Empresa Contratada', ctx.empresa || '-'], ['Escritório / Filial', ctx.escritorio || '-'],
+    ['Sócio Responsável', ctx.parceiroSocio || ctx.socio || '-'], ['Gerente', ctx.gerente || '-']
+  ]);
+  quadroNumerado(d, 2, 'DADOS DO WRITE OFF', [
+    ['Tipo de Baixa', ctx.tipoBaixa || '-'],
+    ['Período de Referência', ctx.periodoRef || '-'],
+    ['Quantidade de Horas', ctx.horasWo || '-'],
+    ['Valor Total do Write Off', ctx.valorWo != null ? 'R$ ' + brl(ctx.valorWo) : '-'],
+    ['Centro de Custo Impactado', ctx.centroCusto || '-']
+  ]);
+  quadroNumerado(d, 3, 'JUSTIFICATIVA OPERACIONAL', [
+    ['Justificativa', ctx.justificativaWo || 'Absorção de horas/despesas não previstas no escopo fechado, autorizada pelo Sócio antes do encerramento do PEP.']
+  ]);
+  d.moveDown(0.3);
+  badgeRow(d, [['APROVADO PELO SÓCIO', '#1E8E3E'], ['STATUS: FORMALIZADO POR E-MAIL', '#334155']]);
+  footer(d);
+  return render(d);
+}
+
+// PDF 2/2 do Write Off: extrato de WIP discriminando os lançamentos a baixar (1 página A4).
+export async function docExtratoWip(ctx) {
+  const d = doc();
+  timbre(d, 'Extrato de WIP — Lançamentos a Baixar (Write Off)', `PEP: ${ctx.pep || '-'} • ${ctx.cliente || '-'}`);
+  const linhas = (ctx.lancamentosWo && ctx.lancamentosWo.length) ? ctx.lancamentosWo : [
+    ['Horas Senior Associate', ctx.periodoRef || '-', ctx.horasWo || '-', ctx.valorWo != null ? 'R$ ' + brl(ctx.valorWo) : '-']
+  ];
+  tabela(d, ['Lançamento', 'Período', 'Qtde', 'Valor'], [200, 130, 90, 110], linhas);
+  const total = ctx.valorWo != null ? ctx.valorWo : 0;
+  d.font('Helvetica-Bold').fontSize(9).text('Total a baixar: R$ ' + brl(total), { align: 'right', width: W(d) });
+  d.moveDown(0.4);
+  d.font('Helvetica').fontSize(8.5).fillColor('#444').text('Centro de Custo impactado: ' + (ctx.centroCusto || '-') + '  •  Tipo: ' + (ctx.tipoBaixa || '-'), MARGIN, d.y, { width: W(d) });
+  d.fillColor('#000');
+  footer(d);
+  return render(d);
 }
 
 export async function docGenerico(ctx, { titulo, subtitulo, linhas }) {

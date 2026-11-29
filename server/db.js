@@ -195,6 +195,14 @@ function createSchema() {
       ts        TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS chat_contexto (
+      parceiro         TEXT PRIMARY KEY,     -- nome do Gerente/Sócio (1 contexto ativo por conversa)
+      cliente          TEXT,
+      pep              TEXT,
+      processo         TEXT,                 -- tipo em pauta (wo, pricing, cnpj, emissao, ...)
+      atualizado_em    TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS notificacoes (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       parceiro    TEXT NOT NULL,

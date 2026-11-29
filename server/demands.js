@@ -256,6 +256,36 @@ export async function gerarDemanda(servicoId) {
   };
 }
 
+// Dados COMPLETOS e coerentes de Write Off (08), determinísticos pelo PEP (iguais no e-mail e no PDF).
+function dadosWriteOffCtx(ctx) {
+  const seedStr = String(ctx.pep || ctx.cliente || 'wo');
+  let h = 0; for (let i = 0; i < seedStr.length; i++) { h = (h << 5) - h + seedStr.charCodeAt(i); h |= 0; }
+  h = Math.abs(h);
+  const categoria = ['Senior Associate', 'Manager', 'Associate', 'Senior Manager'][h % 4];
+  const horas = 8 + (h % 33);
+  const taxa = [320, 410, 180, 520][h % 4];
+  const valor = Math.round(horas * taxa * 100) / 100;
+  const tipoBaixa = (h % 3 === 0) ? 'Despesas não reembolsáveis' : 'Horas não faturáveis';
+  const cc = ctx.centroCusto || 'CC2357';
+  const hoje = new Date();
+  const ini = new Date(hoje.getFullYear(), hoje.getMonth(), 1).toLocaleDateString('pt-BR');
+  const fim = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).toLocaleDateString('pt-BR');
+  const periodo = `${ini} a ${fim}`;
+  const ehHoras = tipoBaixa === 'Horas não faturáveis';
+  const valorFmt = 'R$ ' + valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+  return {
+    tipoBaixa, periodoRef: periodo,
+    horasWo: ehHoras ? `${horas.toFixed(1)} horas — ${categoria}` : '—',
+    valorWo: valor, centroCusto: cc,
+    justificativaWo: ehHoras
+      ? 'Absorção de horas excedentes de revisão técnica não previstas no escopo fechado com o cliente, autorizada pelo Sócio antes do encerramento do PEP.'
+      : 'Despesas operacionais sem direito a reembolso pelo cliente (fora do escopo contratado), autorizada pelo Sócio antes do encerramento do PEP.',
+    lancamentosWo: ehHoras
+      ? [[`Horas ${categoria}`, periodo, `${horas.toFixed(1)}h`, valorFmt]]
+      : [['Despesas diversas', periodo, '—', valorFmt]]
+  };
+}
+
 // Mapeamento exato dos anexos por serviço (conforme especificação).
 async function anexosPorServico(id, ctx) {
   const A = (filename, content) => ({ filename, content, mime: 'application/pdf' });
@@ -319,11 +349,14 @@ async function anexosPorServico(id, ctx) {
         A('Comprovantes_Fiscais_Despesas.pdf', await docs.docChecklist(ctx, { titulo: 'Comprovantes Fiscais de Despesas', itens: ['Cupom fiscal táxi', 'NF hospedagem', 'E-ticket aéreo', 'NF alimentação'] })),
         A('Autorizacao_Cliente_Reembolso.pdf', await docs.docAprovacao(ctx, { tipo: 'Autorização de Reembolso', aprovador: 'Representante do Cliente', cargo: 'Cliente' }))
       ];
-    case 8: // Write Off (Baixa de Horas/Despesas)
+    case 8: { // Write Off (Baixa de Horas/Despesas) — quadro completo + extrato de WIP
+      const wo = dadosWriteOffCtx(ctx);
+      const ctxWo = { ...ctx, ...wo, projeto: ctx.projeto, pep: ctx.pep, bp: ctx.bpCliente, empresa: ctx.empresaEmissora, escritorio: ctx.escritorioEmissor };
       return [
-        A('Aprovacao_Socio_WriteOff.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Write Off', aprovador: ctx.socio, cargo: 'Sócio Responsável' })),
-        A('Extrato_WIP_Horas_Despesas.pdf', await docs.docRelatorioDespesas(ctx))
+        A('Aprovacao_Socio_WriteOff.pdf', await docs.docWriteOffAprovacao(ctxWo)),
+        A('Extrato_WIP_Horas_Despesas.pdf', await docs.docExtratoWip(ctxWo))
       ];
+    }
     case 9: // Cancelamento de NF
       return [
         A('NFSe_Original_Emitida.pdf', await nfseOriginal(ctx)),

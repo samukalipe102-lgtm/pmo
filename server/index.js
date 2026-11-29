@@ -462,11 +462,42 @@ export async function startServer({ userDataPath } = {}) {
     res.json(rows);
   });
 
-  // Dispara a formalização (e-mail real + PDF 1 página) e registra. Reutilizado pelo chat e pelas espontâneas.
+  // Corpo do e-mail de formalização com o QUADRO COMPLETO de dados (nunca texto resumido).
+  function corpoFormalizacao(ctxF, parceiro, papel) {
+    const L = [];
+    const add = (k, v) => { if (v !== undefined && v !== null && v !== '') L.push(`• ${k}: ${v}`); };
+    const brl = (v) => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+    add('Cliente', ctxF.cliente); add('Número do Cliente (BP)', ctxF.bp); add('CNPJ', ctxF.cnpj);
+    add('Número do Projeto', ctxF.projeto || (ctxF.pep ? String(ctxF.pep).split('-B.')[0] : ''));
+    add('Código do PEP', ctxF.pep);
+    add('Empresa Contratada', ctxF.empresa); add('Escritório / Filial', ctxF.escritorio);
+    add('Sócio', ctxF.socio); add('Gerente', ctxF.gerente);
+    if (ctxF.tipo === 'wo') {
+      add('Tipo de Baixa', ctxF.tipoBaixa); add('Período de Referência', ctxF.periodoRef);
+      add('Quantidade de Horas', ctxF.horasWo); add('Valor Total do Write Off', ctxF.valorWo != null ? brl(ctxF.valorWo) : '');
+      add('Centro de Custo Impactado', ctxF.centroCusto); add('Justificativa', ctxF.justificativaWo);
+    }
+    if (ctxF.opportunityId) add('Opportunity ID', ctxF.opportunityId);
+    if (ctxF.oppLineItem) add('OPP Line Item', ctxF.oppLineItem);
+    const quadro = L.length ? `\n\nDados para o chamado:\n${L.join('\n')}` : '';
+    const onde = ctxF.protocolo ? 'ao chamado ' + ctxF.protocolo : 'no chamado';
+    return `Olá Samuel,\n\nConforme alinhamos no Teams, segue a formalização para você anexar ${onde}.${quadro}\n\nAbraço,\n${parceiro} • ${papel || ''}`;
+  }
+
+  // Dispara a formalização (e-mail real + PDF(s) 1 página A4) e registra. Reutilizado pelo chat e pelas espontâneas.
   async function dispararFormalizacao(formal, parceiro, papel) {
     const docsMod = await import('./pdf/docs.js');
     const ctxF = { ...formal, dataHora: nowBR() };
-    const pdf = await docsMod.docFormalizacao(ctxF);
+    // Anexos: Write Off manda 2 PDFs (Aprovação do Sócio + Extrato de WIP); demais, 1 PDF.
+    let attachments;
+    if (Array.isArray(ctxF.anexosMulti) && ctxF.anexosMulti.includes('writeoff')) {
+      attachments = [
+        { filename: 'Aprovacao_Socio_WriteOff.pdf', content: await docsMod.docWriteOffAprovacao(ctxF), mime: 'application/pdf' },
+        { filename: 'Extrato_WIP_Horas_Despesas.pdf', content: await docsMod.docExtratoWip(ctxF), mime: 'application/pdf' }
+      ];
+    } else {
+      attachments = [{ filename: ctxF.arquivo, content: await docsMod.docFormalizacao(ctxF), mime: 'application/pdf' }];
+    }
     // Assunto/thread: só usa "Chamado XXXXXXX" se houver chamado REAL vinculado.
     let threadId = null;
     let assuntoBase = ctxF.titulo + (ctxF.cliente ? ' — ' + ctxF.cliente : '');
@@ -477,15 +508,15 @@ export async function startServer({ userDataPath } = {}) {
     const sent = await sendEmail({
       to: getConfig().operador.email,
       subject: `${assuntoBase}${ctxF.protocolo ? ' — Chamado ' + ctxF.protocolo : ''}`,
-      bodyText: `Olá Samuel,\n\nConforme alinhamos no Teams, segue a formalização em anexo para você anexar ${ctxF.protocolo ? 'ao chamado ' + ctxF.protocolo : 'no chamado'}.\n\nAbraço,\n${parceiro} • ${papel || ''}`,
+      bodyText: corpoFormalizacao(ctxF, parceiro, papel),
       threadId: threadId || undefined,
-      attachments: [{ filename: ctxF.arquivo, content: pdf, mime: 'application/pdf' }]
+      attachments
     });
     if (ctxF.protocolo) {
       db.prepare('INSERT INTO emails (protocolo,direcao,de,para,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?,?)')
-        .run(ctxF.protocolo, 'recebido', parceiro, getConfig().operador.email, assuntoBase, 'Formalização via Teams->Gmail', sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify([ctxF.arquivo]), nowBR());
+        .run(ctxF.protocolo, 'recebido', parceiro, getConfig().operador.email, assuntoBase, 'Formalização via Teams->Gmail', sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(attachments.map(a => a.filename)), nowBR());
     }
-    return { arquivo: ctxF.arquivo, mode: sent.mode, protocolo: ctxF.protocolo || null };
+    return { arquivo: attachments.map(a => a.filename).join(' + '), arquivos: attachments.map(a => a.filename), mode: sent.mode, protocolo: ctxF.protocolo || null };
   }
 
   app.post('/api/chat/enviar', async (req, res) => {
