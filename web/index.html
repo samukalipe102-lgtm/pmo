@@ -8,20 +8,30 @@
 <link rel="stylesheet" href="css/pricing.css" />
 </head>
 <body>
-  <!-- Faixa laranja superior -->
+  <!-- Faixa laranja superior (área de arraste da janela + avatar) -->
   <header id="topbar">
+    <div class="topbar-drag"></div>
     <div class="avatar" title="Samuel Filipe"></div>
+    <div class="win-ctrls">
+      <span class="wc wc-min" title="Minimizar" onclick="window.pmoWin&&window.pmoWin.min()">—</span>
+      <span class="wc wc-max" title="Maximizar" onclick="window.pmoWin&&window.pmoWin.max()">▢</span>
+      <span class="wc wc-close" title="Fechar" onclick="window.pmoWin&&window.pmoWin.close()">×</span>
+    </div>
   </header>
 
-  <!-- Barra de menu sub-superior -->
+  <!-- Barra de menu sub-superior (clássica) -->
   <nav id="menubar">
-    <a href="#" data-nav="portal" class="mi"><span class="ico">🏠</span> Principal <span class="caret">▾</span></a>
-    <a href="#" data-nav="kb" class="mi"><span class="ico">📚</span> Base de Conhecimento</a>
-    <a href="#" data-nav="novo" class="mi"><span class="ico">🆕</span> Novo Chamado</a>
-    <a href="#" data-nav="lista" class="mi"><span class="ico">📋</span> Lista de Chamados</a>
-    <a href="#" data-nav="pricing" class="mi"><span class="ico">💲</span> Pricing Tool</a>
-    <a href="#" data-nav="demanda" class="mi"><span class="ico">📩</span> Receber Demanda no Gmail</a>
-    <a href="#" data-nav="gmail" class="mi"><span class="ico">🔑</span> Status Gmail (OAuth)</a>
+    <div class="mi-left">
+      <a href="#" data-nav="portal" class="mi"><span class="ico ico-home">🏠</span> Principal <span class="caret">▾</span></a>
+      <a href="#" data-nav="kb" class="mi"><span class="ico">📚</span> Base de Conhecimento</a>
+      <a href="#" data-nav="novo" class="mi"><span class="ico">🌐</span> Novo Chamado</a>
+      <a href="#" data-nav="lista" class="mi"><span class="ico">📁</span> Lista de Chamados</a>
+    </div>
+    <div class="mi-right">
+      <a href="#" data-nav="pricing" class="mi mi-sec">Pricing Tool</a>
+      <a href="#" data-nav="demanda" class="mi mi-sec">Receber Demanda</a>
+      <a href="#" data-nav="gmail" class="mi mi-sec">Status Gmail</a>
+    </div>
   </nav>
 
   <!-- Área de conteúdo -->
@@ -31,12 +41,6 @@
   <footer id="tabbar">
     <div class="tab active" data-tab="portal">Portal Corporativo</div>
   </footer>
-
-  <!-- Widget de ajuda flutuante -->
-  <div id="help-widget" title="Precisa de ajuda?">
-    <div class="help-icon">💬</div>
-    <div class="help-balloon">Precisa de ajuda?</div>
-  </div>
 
   <!-- Overlay para modais -->
   <div id="overlay" class="hidden"></div>

@@ -1,10 +1,15 @@
 // Processo principal do Electron em CommonJS (carregado síncronamente pelo Electron).
 // O servidor embutido é ESM e é carregado via import() dinâmico — evita a fragilidade
 // de ESM-main + ASAR e garante um .exe estável.
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
+
+// Controles de janela (frameless) acionados pelo topbar laranja.
+ipcMain.on('win:min', () => { if (mainWindow) mainWindow.minimize(); });
+ipcMain.on('win:max', () => { if (mainWindow) mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize(); });
+ipcMain.on('win:close', () => { if (mainWindow) mainWindow.close(); });
 
 let mainWindow = null;
 let serverInfo = null;
@@ -54,7 +59,12 @@ async function createWindow() {
     backgroundColor: '#EAEAEA',
     title: 'Central de Solicitações 0800 - PMO',
     show: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false }
+    frame: false,            // sem barra de janela nativa — começa direto na faixa laranja
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: path.join(__dirname, 'preload.cjs')
+    }
   });
   Menu.setApplicationMenu(null);
   showSplash('Iniciando o sistema...');

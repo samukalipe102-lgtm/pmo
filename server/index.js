@@ -11,7 +11,9 @@ import { initConclude, concluirChamado } from './conclude.js';
 import { SERVICES, getService, buildTree, distinctSelectors } from './catalog.js';
 import { gerarDemanda } from './demands.js';
 import { seedKb } from './kb.js';
+import { seedBase } from './seed.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
+import { SOCIOS as SOCIOS_SEED, GERENTES as GERENTES_SEED, CENTROS_CUSTO as CENTROS_SEED } from './seed-data.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(__dirname, '..', 'web');
@@ -23,6 +25,7 @@ export async function startServer({ userDataPath } = {}) {
   initGmail(userDataPath);
   initConclude(userDataPath);
   seedKb();
+  seedBase();
 
   const app = express();
   app.use(express.json({ limit: '25mb' }));
@@ -56,14 +59,20 @@ export async function startServer({ userDataPath } = {}) {
     else if (tipo === 'peps') rows = db.prepare("SELECT * FROM projetos_peps WHERE tipo LIKE 'pep%' ORDER BY codigo").all();
     else if (tipo === 'chamados') rows = db.prepare('SELECT protocolo, servico_nome, titulo, form_data FROM chamados ORDER BY protocolo DESC LIMIT 50').all()
       .map(r => ({ ...r, cliente: safeJson(r.form_data).cliente }));
-    else if (tipo === 'socios') rows = distinctCol('socio');
-    else if (tipo === 'gerentes') rows = distinctCol('gerente');
-    else if (tipo === 'centrosCusto') rows = distinctCol('centro_custo').map(x => ({ nome: x.valor }));
+    else if (tipo === 'socios') rows = unionNomes([...distinctCol('socio').map(x => x.valor), ...distinctClienteCol('socio'), ...SOCIOS_SEED]).map(n => ({ nome: n, socio: n, valor: n }));
+    else if (tipo === 'gerentes') rows = unionNomes([...distinctCol('gerente').map(x => x.valor), ...distinctClienteCol('gerente'), ...GERENTES_SEED]).map(n => ({ nome: n, gerente: n, valor: n }));
+    else if (tipo === 'centrosCusto') rows = unionNomes([...distinctCol('centro_custo').map(x => x.valor), ...CENTROS_SEED]).map(n => ({ nome: n, valor: n }));
     if (q) rows = rows.filter(r => JSON.stringify(r).toLowerCase().includes(q));
     res.json(rows);
   });
   function distinctCol(col) {
     return db.prepare(`SELECT DISTINCT ${col} AS valor FROM projetos_peps WHERE ${col} IS NOT NULL`).all();
+  }
+  function distinctClienteCol(col) {
+    return db.prepare(`SELECT DISTINCT ${col} AS valor FROM clientes WHERE ${col} IS NOT NULL`).all().map(x => x.valor);
+  }
+  function unionNomes(arr) {
+    return [...new Set(arr.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
   }
 
   // Origem fiscal de um Projeto/PEP: empresa + escritório onde foi aberto (para o

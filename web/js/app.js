@@ -28,7 +28,7 @@
       const tab = el('div', { class: 'tab' + (id === active ? ' active' : ''), 'data-tab': id });
       tab.appendChild(el('span', { text: t.label, onclick: () => activate(id) }));
       if (t.closable) {
-        tab.appendChild(el('span', { class: 'x', text: '✖', onclick: (e) => { e.stopPropagation(); closeTab(id); } }));
+        tab.appendChild(el('span', { class: 'x', text: '⊗', onclick: (e) => { e.stopPropagation(); closeTab(id); } }));
       }
       tab.addEventListener('click', () => activate(id));
       bar.appendChild(tab);

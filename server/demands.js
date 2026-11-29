@@ -1,10 +1,15 @@
 // Monta a demanda (e-mail do Gerente/Sócio) de cada serviço: corpo completo + MÚLTIPLOS
 // anexos PDF reais exigidos por serviço. Conteúdo gerado por IA (Gemini) com fallback offline.
 import { getService } from './catalog.js';
-import { gerarCorpoDemanda, randomActors, pick } from './ai.js';
+import { gerarCorpoDemanda, randomActors } from './ai.js';
 import * as docs from './pdf/docs.js';
 import { gerarNfsePdf } from './pdf/nfse.js';
 import { getDb, nextSequence } from './db.js';
+import { garantirCliente } from './seed.js';
+import {
+  CLIENTES, INDUSTRIAS, SOCIOS, GERENTES, EMPRESAS_SEED, FILIAIS, CENTROS_CUSTO,
+  BUSINESS_UNITS, LOS, SUBLOS, pick, pickSemRepetir
+} from './seed-data.js';
 
 function opp18() {
   const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -12,13 +17,24 @@ function opp18() {
   for (let i = 0; i < 15; i++) s += chars[Math.floor(Math.random() * chars.length)];
   return s.slice(0, 18);
 }
-function cnpj() {
-  const n = () => Math.floor(Math.random() * 10);
-  return `${n()}${n()}.${n()}${n()}${n()}.${n()}${n()}${n()}/0001-${n()}${n()}`;
-}
 function moneyVal() { return 50000 + Math.floor(Math.random() * 400000); }
+function tel() { const n = () => Math.floor(Math.random() * 10); return `(11) 9${n()}${n()}${n()}${n()}-${n()}${n()}${n()}${n()}`; }
+function emailDe(nome, dominio) { return nome.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@' + dominio; }
+function dominioDe(cliente) { return cliente.toLowerCase().normalize('NFD').replace(/[^a-z]/g, '').slice(0, 12) + '.com.br'; }
+function dataFutura(dias) { const d = new Date(Date.now() + dias * 86400000); return d.toLocaleDateString('pt-BR'); }
 
-// Reaproveita projetos/PEPs/clientes já cadastrados quando o serviço depende de um existente.
+// Escopo de horas por categoria (para a Seção 5 da Pricing Tool).
+function escopoHoras() {
+  return {
+    'Partner': 8 + Math.floor(Math.random() * 10),
+    'Director': 15 + Math.floor(Math.random() * 20),
+    'Manager': 30 + Math.floor(Math.random() * 40),
+    'Senior Associate': 80 + Math.floor(Math.random() * 120),
+    'Associate': 120 + Math.floor(Math.random() * 160)
+  };
+}
+
+// Reaproveita projetos/PEPs já cadastrados quando o serviço depende de um existente.
 function pickExistingProjeto() {
   const db = getDb();
   return db.prepare("SELECT * FROM projetos_peps WHERE situacao='Ativo' ORDER BY RANDOM() LIMIT 1").get();
@@ -28,76 +44,67 @@ export async function gerarDemanda(servicoId) {
   const servico = getService(servicoId);
   if (!servico) throw new Error('Serviço inválido');
   const a = randomActors();
+
+  // Sorteio sem repetir os últimos 5 (cliente/sócio/gerente).
+  const cli = pickSemRepetir('cliente', CLIENTES);
+  const socio = pickSemRepetir('socio', SOCIOS);
+  const gerente = pickSemRepetir('gerente', GERENTES);
+  const ind = INDUSTRIAS[cli.ind] || INDUSTRIAS[0];
+  const empresa = pick(EMPRESAS_SEED);
+  const filial = pick(FILIAIS);
   const existente = pickExistingProjeto();
-  const cliente = existente?.cliente || a.cliente;
+  const dominio = dominioDe(cli.nome);
+  const moeda = Math.random() > 0.8 ? 'USD' : 'BRL';
+  const parcelas = pick([1, 2, 3, 6, 12]);
+  const prazoPag = pick([30, 45, 60, 90]);
+  const inicio = new Date(Date.now() + 7 * 86400000);
+  const fim = new Date(inicio.getTime() + (30 + parcelas * 30) * 86400000);
+
   const ctx = {
-    cliente,
-    cnpj: cnpj(),
-    socio: existente?.socio || a.socio,
-    gerente: existente?.gerente || a.gerente,
-    grupoEconomico: `Grupo ${cliente.split(' ')[0]}`,
+    cliente: cli.nome,
+    cnpj: cli.cnpj,
+    grupoEconomico: cli.grupo,
+    industriaCod: ind.cod, industriaDesc: ind.desc,
+    socio, gerente,
+    los: pick(LOS), subLos: pick(SUBLOS), businessUnit: pick(BUSINESS_UNITS),
+    empresaContratada: empresa.rotulo, escritorio: filial,
+    municipioPagador: filial, interTerritory: Math.random() > 0.7 ? 'Sim' : 'Não',
+    clienteNetworkMesmo: Math.random() > 0.5 ? 'Sim' : 'Não',
+    bpNetwork: 'BP-' + (100000 + Math.floor(Math.random() * 899999)),
+    contatoNome: a.gerente, contatoEmail: emailDe(a.gerente, dominio),
+    apNome: 'Financeiro ' + cli.nome.split(' ')[0], apEmail: 'financeiro@' + dominio, apTelefone: tel(),
     opportunityId: opp18(),
     oppLineItem: String(100000 + Math.floor(Math.random() * 899999)),
     valorProposta: moneyVal(),
-    projeto: existente?.codigo,
-    pep: existente?.codigo,
+    projeto: existente?.codigo, pep: existente?.codigo,
     numeroNf: String(140 + Math.floor(Math.random() * 3)).padStart(7, '0'),
     valorBrutoNf: moneyVal(),
-    los: pick(['TAX', 'ASSURANCE', 'ADVISORY']),
-    subLos: 'TAX TAXES',
-    escritorio: 'PWCSC São Paulo',
-    centroCusto: 'CC' + (1000 + Math.floor(Math.random() * 9000)),
+    centroCusto: pick(CENTROS_CUSTO),
+    perfil: 'PC', overrun: Math.random() > 0.5 ? 'Sim' : 'Não',
+    despesasIncluidas: Math.random() > 0.5 ? 'Sim' : 'Não',
+    impostosIncluidos: Math.random() > 0.5 ? 'Sim' : 'Não',
+    moeda, parcelas, ultimaAtreladaEntrega: Math.random() > 0.5 ? 'Sim' : 'Não',
+    prazoPagamento: prazoPag + ' dias',
+    dataInicio: inicio.toLocaleDateString('pt-BR'), dataFim: fim.toLocaleDateString('pt-BR'),
+    horas: escopoHoras(),
     dataHora: new Date().toLocaleString('pt-BR'),
     referencia: `Proposta ${new Date().getFullYear()}/${servicoId}`,
     linkSalesforce: `https://crm.corp/opp/${opp18()}`,
-    linkRisk: `https://risk.corp/proc/${cliente.replace(/\s/g, '')}`
+    linkRisk: `https://risk.corp/proc/${cli.nome.replace(/\s/g, '')}`
   };
 
+  // Auto-cadastro contínuo: grava o cliente desta demanda na base (tamborzinhos).
+  garantirCliente({ nome: cli.nome, cnpj: cli.cnpj, grupo: cli.grupo, socio, gerente, los: ctx.los, escritorio: filial });
+
   const attachments = await anexosPorServico(servicoId, ctx);
-  const dadosBase = dadosCorpo(servicoId, ctx);
-  const corpo = await gerarCorpoDemanda({ servico, dadosBase, actors: a, anexos: attachments.map(x => x.filename) });
+  const corpo = await gerarCorpoDemanda({ servico, ctx, actors: a, anexos: attachments.map(x => x.filename) });
 
   return {
     servico, actors: a, ctx,
-    subject: `[Demanda PMO] ${servico.nome} - ${cliente}`,
+    subject: `${servico.caminhoNome} - ${cli.nome}`,
     body: corpo,
     attachments
   };
-}
-
-function dadosCorpo(id, ctx) {
-  const base = {
-    'Cliente': ctx.cliente, 'CNPJ': ctx.cnpj,
-    'Sócio Responsável': ctx.socio, 'Gerente Responsável': ctx.gerente,
-    'LoS': ctx.los, 'Sub-LoS': ctx.subLos, 'Escritório': ctx.escritorio
-  };
-  if ([2, 3, 4].includes(id)) {
-    Object.assign(base, {
-      'Opportunity ID (18 caracteres)': ctx.opportunityId,
-      'OPP Line Item': ctx.oppLineItem,
-      'Link Salesforce': ctx.linkSalesforce,
-      'Link/Status Risk': ctx.linkRisk + ' (Concluído/Aprovado)',
-      'Grupo Econômico': ctx.grupoEconomico,
-      'Centro de Custo': ctx.centroCusto,
-      'Valor da Proposta': 'R$ ' + ctx.valorProposta.toLocaleString('pt-BR')
-    });
-  }
-  if ([6, 7].includes(id)) {
-    Object.assign(base, {
-      'Número do Projeto': ctx.projeto || 'PC.008.0004125',
-      'Código do PEP': ctx.pep || 'PC.008.0004125-B.001',
-      'Valor Bruto': 'R$ ' + ctx.valorBrutoNf.toLocaleString('pt-BR'),
-      'Histórico da NF': 'Honorários referentes aos serviços prestados.'
-    });
-  }
-  if ([9, 10].includes(id)) {
-    Object.assign(base, {
-      'Nº da NF original': ctx.numeroNf,
-      'Número do Projeto': ctx.projeto || 'PC.008.0004125',
-      'Código do PEP': ctx.pep || 'PC.008.0004125-B.001'
-    });
-  }
-  return base;
 }
 
 // Mapeamento exato dos anexos por serviço (conforme especificação).

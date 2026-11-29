@@ -123,9 +123,65 @@
       col.appendChild(lbl);
       const lf = lookupField({ lookupTipo: f.lookupTipo, placeholder: f.ph || '', onPick: f.onPick });
       reg(f.key, lf.input, f.required, f.label);
+      // datalist opcional: além do tamborzinho, oferece dropdown filtrável sem bloquear digitação.
+      if (f.datalistTipo) attachDatalist(lf.input, f.datalistTipo, f.datalistField);
       col.appendChild(lf.group);
       if (f.after) col.appendChild(f.after);
       return col;
+    }
+
+    // Combobox híbrido: input de texto livre + <datalist> (escolher da lista OU digitar) + tamborzinho.
+    // Não bloqueia validação nem envio: aceita qualquer valor digitado.
+    function comboField(f) {
+      const col = el('div', { class: 'pt-field' });
+      const lbl = el('label', {}, [document.createTextNode(f.label + ' ')]);
+      if (f.required) lbl.appendChild(el('span', { class: 'req', text: '*' }));
+      if (f.help) lbl.appendChild(el('span', { class: 'help-q', 'data-tip': f.help, text: '?' }));
+      col.appendChild(lbl);
+
+      const input = el('input', { type: 'text', placeholder: f.ph || 'Selecione ou digite...', autocomplete: 'off' });
+      const listId = 'dl_' + f.key + '_' + Math.random().toString(36).slice(2, 7);
+      const datalist = el('datalist', { id: listId });
+      input.setAttribute('list', listId);
+      // opções estáticas (ex.: sócios/gerentes do seed)
+      (f.options || []).forEach(o => datalist.appendChild(el('option', { value: o })));
+
+      // tamborzinho para abrir a consulta clássica
+      const group = el('div', { class: 'input-group' }, [input]);
+      if (f.lookupTipo) {
+        group.appendChild(el('div', {
+          class: 'ibtn drum', title: 'Consultar / Pesquisar registro', text: '🛢',
+          onclick: (ev) => UI.openLookupPop(ev.target, f.lookupTipo, (item) => {
+            input.value = item.__display || item.nome || item.codigo || item.valor || '';
+          })
+        }));
+      }
+      group.appendChild(datalist);
+      reg(f.key, input, f.required, f.label);
+      col.appendChild(group);
+
+      // popular o datalist também com registros reais da base (autocomplete dinâmico)
+      if (f.datalistTipo) attachDatalist(input, f.datalistTipo, f.datalistField, datalist);
+      return col;
+    }
+
+    // Preenche um datalist com registros reais vindos do lookup da API.
+    async function attachDatalist(input, tipo, campo, datalistEl) {
+      try {
+        const rows = await API.lookup(tipo, '');
+        let dl = datalistEl;
+        if (!dl) {
+          const listId = 'dl_auto_' + Math.random().toString(36).slice(2, 7);
+          dl = el('datalist', { id: listId });
+          input.setAttribute('list', listId);
+          input.parentElement.appendChild(dl);
+        }
+        const vistos = new Set([...dl.querySelectorAll('option')].map(o => o.value));
+        rows.forEach(r => {
+          const v = (campo && r[campo]) || r.nome || r.codigo || r.valor || r.socio || r.gerente;
+          if (v && !vistos.has(v)) { vistos.add(v); dl.appendChild(el('option', { value: v })); }
+        });
+      } catch (_) { /* silencioso */ }
     }
 
     function section(title) { main.appendChild(el('h3', { class: 'pt-section', text: title })); }
@@ -148,14 +204,14 @@
     // =========================================================
     section('2. Dados do Cliente');
     gridRow([
-      lookupFieldCol({ key: 'clientePwcBrasil', label: 'Cliente PwC Brasil', type: 'lookup', required: true, lookupTipo: 'clientes' }),
+      lookupFieldCol({ key: 'clientePwcBrasil', label: 'Cliente PwC Brasil', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'nome' }),
       field({ key: 'clienteNetwork', label: 'Cliente Network (BP, Nome)', type: 'text', required: true }),
       field({ key: 'clienteNetworkMesmo', label: 'Cliente Network é o mesmo do Cliente PwC Brasil?', type: 'select', required: true, locked: true, options: ['Automático', 'Sim', 'Não'] }),
       field({ key: 'municipioClientePagador', label: 'Município do Cliente Pagador', type: 'text', required: true, locked: true, cap: 'Automático' }),
       field({ key: 'clienteInterTerritory', label: 'Cliente inter-territory PwC?', type: 'select', required: true, options: SN, help: 'Indica se o cliente é de outro território PwC (inter-territory).' })
     ]);
     gridRow([
-      lookupFieldCol({ key: 'grupoEconomico', label: 'Grupo Econômico', type: 'lookup', required: true, lookupTipo: 'clientes' }),
+      lookupFieldCol({ key: 'grupoEconomico', label: 'Grupo Econômico', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'grupo_economico' }),
       field({ key: 'numeroGrupoEconomico', label: 'Número do Grupo Econômico', type: 'text', required: true }),
       field({ key: 'idCluster', label: 'ID Cluster', type: 'text', ph: 'Digite aqui' }),
       field({ key: 'descCluster', label: 'Descrição Cluster', type: 'text', ph: 'Digite aqui' }),
@@ -238,8 +294,8 @@
     ]);
     gridRow([
       field({ key: 'aberturaPreProjeto', label: 'Abertura de pré-projeto?', type: 'select', required: true, options: SN }),
-      field({ key: 'socioProjeto', label: 'Sócio do projeto', type: 'select', required: true, options: ['Selecione', 'João Silva', 'Maria Souza', 'Carlos Lima'] }),
-      field({ key: 'gerenteProjeto', label: 'Gerente do projeto', type: 'select', required: true, options: ['Selecione', 'Ana Paula', 'Pedro Santos', 'Rafael Costa'] }),
+      comboField({ key: 'socioProjeto', label: 'Sócio do projeto', required: true, lookupTipo: 'socios', datalistTipo: 'socios', datalistField: 'socio', help: 'Escolha da lista/tamborzinho ou digite um novo nome.' }),
+      comboField({ key: 'gerenteProjeto', label: 'Gerente do projeto', required: true, lookupTipo: 'gerentes', datalistTipo: 'gerentes', datalistField: 'gerente', help: 'Escolha da lista/tamborzinho ou digite um novo nome.' }),
       field({ key: 'dadosNotaFiscal', label: 'Dados da nota fiscal', type: 'text', required: true }),
       field({ key: 'despesasIncluidas', label: 'Despesas incluídas?', type: 'select', required: true, options: SN })
     ]);
@@ -305,7 +361,7 @@
         pepField({ key: 'codPepFyAtual', label: 'Código PEP FY Atual', type: 'text', locked: true }),
         pepField({ key: 'servicoReferido', label: 'Serviço Referido?', type: 'select', options: SN }),
         pepField({ key: 'entidadeRefere', label: 'Entidade que refere', type: 'text' }),
-        pepLookup({ key: 'centroCusto', label: 'Centro de custo', type: 'lookup', lookupTipo: 'centrosCusto' }),
+        pepLookup({ key: 'centroCusto', label: 'Centro de custo', type: 'lookup', lookupTipo: 'centrosCusto', datalistTipo: 'centrosCusto', datalistField: 'nome' }),
         pepField({ key: 'nomePep', label: 'Nome do PEP', type: 'text' })
       ]));
       const proBonoField = pepField({ key: 'percentualProBono', label: 'Percentual pro bono', type: 'number', ph: '0-100' });

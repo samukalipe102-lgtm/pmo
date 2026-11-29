@@ -60,6 +60,53 @@ function badge(d, texto, cor = '#1E8E3E') {
   d.fillColor('#000').y = y + 22;
 }
 
+// Vários badges na mesma linha (status de sistema).
+function badgeRow(d, itens) {
+  let x = MARGIN;
+  const y = d.y;
+  itens.forEach(([texto, cor]) => {
+    const w = d.widthOfString(texto) + 16;
+    d.roundedRect(x, y, w, 16, 8).fill(cor || '#1E8E3E');
+    d.fillColor('#fff').font('Helvetica-Bold').fontSize(8).text(texto, x + 8, y + 4);
+    x += w + 8;
+  });
+  d.fillColor('#000').y = y + 24;
+}
+
+// Grid de 2 colunas de pares rótulo/valor (IDs alinhados).
+function grid2(d, pares) {
+  const colW = (W(d) - 12) / 2;
+  let i = 0;
+  let yRow = d.y;
+  for (const [k, v] of pares) {
+    const col = i % 2;
+    const x = MARGIN + col * (colW + 12);
+    if (col === 0) yRow = d.y;
+    d.font('Helvetica-Bold').fontSize(7.5).fillColor('#555').text(k, x, yRow, { width: colW });
+    d.font('Helvetica').fontSize(9).fillColor('#111').text(String(v ?? '-'), x, yRow + 10, { width: colW });
+    if (col === 1 || i === pares.length - 1) d.y = yRow + 26;
+    i++;
+  }
+  d.fillColor('#000');
+}
+
+// Cabeçalho estilo e-mail corporativo auditável.
+function cabecalhoEmail(d, { de, para, data, assunto }) {
+  const h = 58;
+  const y0 = d.y;
+  d.rect(MARGIN, y0, W(d), h).fillAndStroke('#F7F7F7', '#ccc');
+  d.fillColor('#000');
+  const row = (lbl, val, yy) => {
+    d.font('Helvetica-Bold').fontSize(8).fillColor('#444').text(lbl, MARGIN + 8, yy, { width: 60 });
+    d.font('Helvetica').fontSize(8.5).fillColor('#111').text(String(val || '-'), MARGIN + 70, yy, { width: W(d) - 80 });
+  };
+  row('De:', de, y0 + 6);
+  row('Para:', para, y0 + 19);
+  row('Data/Hora:', data, y0 + 32);
+  row('Assunto:', assunto, y0 + 45);
+  d.fillColor('#000').y = y0 + h + 8;
+}
+
 // Tabela com cabeçalho cinza-escuro, zebra striping e word-wrap.
 function tabela(d, colunas, larguras, linhas) {
   let y = d.y;
@@ -108,84 +155,149 @@ export async function docCartaoCnpj(ctx) {
 
 export async function docPropostaComercial(ctx) {
   const d = doc();
-  timbre(d, 'Proposta Comercial de Prestação de Serviços', `Ref.: ${ctx.referencia || ctx.cliente}`);
-  quadroNumerado(d, 1, 'PARTES', [
-    ['Contratante', ctx.cliente], ['CNPJ Contratante', ctx.cnpj || '12.345.678/0001-90'],
-    ['Sócio Responsável', ctx.socio], ['Gerente Responsável', ctx.gerente]
+  const valor = Number(ctx.valorProposta || ctx.honorarios || 85000);
+  timbre(d, 'Proposta Comercial de Prestação de Serviços', `${ctx.referencia || 'Proposta'} — Cliente: ${ctx.cliente}`);
+
+  // Identificação das Partes (Contratada x Contratante)
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Identificação das Partes', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  grid2(d, [
+    ['CONTRATADA', 'Serviços Profissionais Ltda'],
+    ['CONTRATANTE', ctx.cliente],
+    ['CNPJ (Contratada)', '12.345.678/0001-99'],
+    ['CNPJ (Contratante)', ctx.cnpj || '12.345.678/0001-90'],
+    ['Escritório Contratado', ctx.escritorio || 'São Paulo'],
+    ['Grupo Econômico', ctx.grupoEconomico || '-'],
+    ['Sócio Responsável', ctx.socio || '-'],
+    ['Gerente Responsável', ctx.gerente || '-']
   ]);
-  d.font('Helvetica-Bold').fontSize(9).text('Escopo e Entregáveis', { underline: false });
-  d.moveDown(0.2);
-  tabela(d, ['Item', 'Descrição', 'Entregável'], [40, 280, 170], [
-    [1, ctx.escopo || 'Assessoria tributária', 'Relatório técnico'],
-    [2, 'Reuniões de acompanhamento', 'Atas mensais'],
-    [3, ctx.premissas || 'Revisão de documentação', 'Parecer final']
+
+  // Escopo dos Serviços
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Escopo dos Serviços', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  tabela(d, ['Item', 'Descrição do Serviço', 'Entregável'], [36, 304, 170], [
+    [1, 'Diagnóstico e planejamento do engagement', 'Plano de trabalho'],
+    [2, 'Execução técnica e reuniões de acompanhamento', 'Relatórios parciais'],
+    [3, 'Consolidação e emissão do parecer final', 'Parecer / Relatório final']
   ]);
-  quadroNumerado(d, 2, 'HONORÁRIOS', [
-    ['Valor dos Honorários', 'R$ ' + brl(ctx.honorarios || ctx.valorProposta || 85000)],
-    ['Condição', 'Conforme cronograma de parcelas'], ['Validade da Proposta', '30 dias']
-  ]);
+
+  // Equipe e Honorários
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Equipe e Honorários', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  const horas = ctx.horas || { Partner: 10, Director: 20, Manager: 40, 'Senior Associate': 120, Associate: 160 };
+  const totalH = Object.values(horas).reduce((a, b) => a + Number(b), 0);
+  const linhasEquipe = Object.entries(horas).map(([cat, h]) => [cat, `${h}h`, '—']);
+  linhasEquipe.push(['Total estimado', `${totalH}h`, 'R$ ' + brl(valor)]);
+  tabela(d, ['Categoria Profissional', 'Horas', 'Honorário'], [280, 110, 120], linhasEquipe);
+
+  // Cronograma de Faturamento
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Cronograma de Faturamento', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  const parcelas = Number(ctx.parcelas || 1);
+  const porParcela = valor / parcelas;
+  const linhasParc = [];
+  for (let i = 1; i <= Math.min(parcelas, 6); i++) {
+    linhasParc.push([`${i}/${parcelas}`, ctx.moeda || 'BRL', 'R$ ' + brl(porParcela)]);
+  }
+  tabela(d, ['Parcela', 'Moeda', 'Valor'], [120, 110, 150], linhasParc);
+  d.font('Helvetica').fontSize(8).fillColor('#555')
+    .text(`Prazo de pagamento: ${ctx.prazoPagamento || '30 dias'}. Vigência: ${ctx.dataInicio || '-'} a ${ctx.dataFim || '-'}.`, MARGIN, d.y, { width: W(d) });
+  d.fillColor('#000').moveDown(0.6);
+
+  // Aceite Formal
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Aceite Formal', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  d.font('Helvetica').fontSize(8.5).text(`O CONTRATANTE declara ciência e concordância com o escopo, honorários e condições acima, registrando o aceite formal em ${ctx.dataHora || new Date().toLocaleString('pt-BR')}.`, { width: W(d) });
   d.moveDown(0.5);
-  d.font('Helvetica').fontSize(8).text(`Aceite formal registrado em ${ctx.dataHora || new Date().toLocaleString('pt-BR')}.`);
-  d.moveDown(0.5);
-  badge(d, 'ACEITE FORMAL DO CLIENTE: APROVADO');
+  badgeRow(d, [['ACEITE FORMAL DO CLIENTE', '#1E8E3E']]);
+  d.font('Helvetica').fontSize(8).fillColor('#444').text(`Assinatura eletrônica: Representante Legal — ${ctx.cliente}`, MARGIN, d.y);
+  d.fillColor('#000');
   footer(d);
   return render(d);
 }
 
 export async function docAprovacao(ctx, { tipo = 'Aprovação', aprovador, cargo = 'Sócio Responsável' }) {
   const d = doc();
-  timbre(d, 'Registro Formal de Aprovação', 'Comunicação Corporativa Auditável');
-  quadroNumerado(d, 1, 'CABEÇALHO DA MENSAGEM', [
-    ['De', `${aprovador || ctx.socio} (${cargo})`], ['Para', 'PMO - Central de Solicitações'],
-    ['Data/Hora', ctx.dataHora || new Date().toLocaleString('pt-BR')], ['Assunto', `${tipo} - ${ctx.cliente}`]
+  timbre(d, 'Registro Formal de Aprovação', 'Comunicação corporativa auditável');
+  cabecalhoEmail(d, {
+    de: `${aprovador || ctx.socio} <${(aprovador || ctx.socio || 'aprovador').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(/\s+/g, '.')}@corp.com.br> (${cargo})`,
+    para: 'PMO — Central de Solicitações <pmo@corp.com.br>',
+    data: ctx.dataHora || new Date().toLocaleString('pt-BR'),
+    assunto: `${tipo} — ${ctx.cliente}`
+  });
+
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Resumo do objeto', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  grid2(d, [
+    ['Cliente', ctx.cliente],
+    ['Projeto / PEP', ctx.pep || ctx.projeto || '-'],
+    ['Nota Fiscal', ctx.numeroNf || '-'],
+    ['Valor', ctx.valorBrutoNf ? 'R$ ' + brl(ctx.valorBrutoNf) : (ctx.valorProposta ? 'R$ ' + brl(ctx.valorProposta) : '-')],
+    ['Centro de Custo', ctx.centroCusto || '-'],
+    ['Escritório', ctx.escritorio || '-']
   ]);
-  quadroNumerado(d, 2, 'RESUMO DO OBJETO', [
-    ['Cliente', ctx.cliente], ['Projeto/PEP', ctx.projeto || ctx.pep || '-'],
-    ['Nota Fiscal', ctx.numeroNf || '-'], ['Valor', ctx.valorBrutoNf ? 'R$ ' + brl(ctx.valorBrutoNf) : '-']
-  ]);
-  d.font('Helvetica').fontSize(9).text(
-    `Declaro, para os devidos fins, que ${tipo.toLowerCase()} está formalmente concedida conforme as políticas internas vigentes.`,
-    { width: W(d) });
-  d.moveDown(0.6);
-  badge(d, 'STATUS: APROVADO');
+
+  d.moveDown(0.2);
+  d.font('Helvetica').fontSize(9.5).fillColor('#111').text(
+    `Prezados, aprovo formalmente ${tipo.toLowerCase()} referente ao objeto acima, em conformidade com as políticas internas vigentes. Podem seguir com o atendimento do chamado.`,
+    MARGIN, d.y, { width: W(d) });
+  d.fillColor('#000').moveDown(0.8);
+  badgeRow(d, [['STATUS: APROVADO', '#1E8E3E']]);
   d.moveDown(0.4);
-  d.font('Helvetica').fontSize(8).text(`Assinatura eletrônica: ${aprovador || ctx.socio} — ${cargo}`);
+  d.font('Helvetica').fontSize(8.5).fillColor('#444')
+    .text(`____________________________\nAssinatura eletrônica\n${aprovador || ctx.socio} — ${cargo}\nValidado em ${ctx.dataHora || new Date().toLocaleString('pt-BR')}`, MARGIN, d.y, { width: 280 });
+  d.fillColor('#000');
   footer(d);
   return render(d);
 }
 
 export async function docSalesforce(ctx) {
   const d = doc();
-  timbre(d, 'Salesforce — Ficha da Oportunidade', 'Extração do CRM corporativo');
-  quadroNumerado(d, 1, 'DADOS DA OPORTUNIDADE', [
-    ['Link Salesforce', ctx.linkSalesforce || `https://crm.corp/opp/${ctx.opportunityId}`],
-    ['Opportunity ID', ctx.opportunityId],
+  timbre(d, 'Salesforce — Ficha da Oportunidade', 'CRM corporativo');
+  badgeRow(d, [['CLOSED WON', '#1E8E3E'], ['PROPOSAL APPROVED', '#1E8E3E']]);
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Identificadores', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  grid2(d, [
+    ['Opportunity ID (18 dígitos)', ctx.opportunityId],
     ['OPP Line Item', ctx.oppLineItem],
-    ['Nome da Oportunidade', `Serviços - ${ctx.cliente}`],
-    ['Cliente', ctx.cliente], ['Grupo Econômico', ctx.grupoEconomico || ctx.cliente],
-    ['Sócio', ctx.socio], ['Gerente', ctx.gerente],
-    ['Valor da Proposta', 'R$ ' + brl(ctx.valorProposta || 85000)], ['Moeda', 'BRL']
+    ['Link Salesforce', ctx.linkSalesforce || `https://crm.corp/opp/${ctx.opportunityId}`],
+    ['Stage', 'Closed Won'],
+    ['Nome da Oportunidade', `Engagement — ${ctx.cliente}`],
+    ['Close Date', ctx.dataInicio || new Date().toLocaleDateString('pt-BR')]
   ]);
-  d.moveDown(0.3);
-  badge(d, 'VERIFIED', '#1E8E3E');
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Conta e valores', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  grid2(d, [
+    ['Cliente', ctx.cliente],
+    ['Grupo Econômico', ctx.grupoEconomico || ctx.cliente],
+    ['Sócio', ctx.socio], ['Gerente', ctx.gerente],
+    ['Valor da Proposta', 'R$ ' + brl(ctx.valorProposta || 85000)],
+    ['Moeda', ctx.moeda || 'BRL']
+  ]);
   footer(d);
   return render(d);
 }
 
 export async function docRisk(ctx) {
   const d = doc();
-  timbre(d, 'Acceptance Summary — Processo de Risk', 'Tela do sistema corporativo de Risk');
-  quadroNumerado(d, 1, 'PROCESSO DE RISK', [
+  timbre(d, 'Acceptance Summary — Processo de Risk', 'Sistema corporativo de Risk & Independence');
+  badgeRow(d, [['RISK APPROVED', '#1E8E3E'], ['ACCEPTANCE SUMMARY VERIFIED', '#1E8E3E']]);
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Identificadores do processo', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
+  grid2(d, [
     ['Link do Processo', ctx.linkRisk || `https://risk.corp/proc/${ctx.cliente?.replace(/\s/g, '')}`],
-    ['Cliente', ctx.cliente], ['Data de Aprovação', ctx.dataHora || new Date().toLocaleString('pt-BR')],
-    ['Aprovador', ctx.socio]
+    ['Cliente', ctx.cliente],
+    ['Opportunity ID', ctx.opportunityId || '-'],
+    ['Data de Aprovação', ctx.dataHora || new Date().toLocaleString('pt-BR')],
+    ['Aprovador', ctx.socio || '-'],
+    ['Grupo Econômico', ctx.grupoEconomico || '-']
   ]);
-  d.font('Helvetica-Bold').fontSize(9).text('Etapas:');
+  d.font('Helvetica-Bold').fontSize(9).fillColor('#2F3337').text('Etapas verificadas', MARGIN, d.y);
+  d.fillColor('#000').moveDown(0.2);
   tabela(d, ['Etapa', 'Status'], [360, 170], [
-    ['Independence Check', 'CONCLUÍDO'], ['AML / KYC', 'CONCLUÍDO'],
-    ['Conflict Check', 'APROVADO'], ['Acceptance Summary', 'APROVADO']
+    ['Independence Check', 'VERIFIED'], ['AML / KYC', 'VERIFIED'],
+    ['Conflict Check', 'APPROVED'], ['Acceptance Summary', 'APPROVED']
   ]);
-  badge(d, 'STATUS GERAL: CONCLUÍDO / APROVADO');
   footer(d);
   return render(d);
 }

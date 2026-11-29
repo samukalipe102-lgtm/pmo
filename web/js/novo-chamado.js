@@ -185,8 +185,8 @@
       });
     }
 
-    const confirmar = el('button', { class: 'btn primary', text: '✔ Confirmar', onclick: openServiceForm });
-    const cancelar = el('button', { class: 'btn', text: '✖ Cancelar', onclick: () => App.navigate('portal') });
+    const confirmar = el('button', { class: 'btn-flat ok', text: '✔ Confirmar', onclick: openServiceForm });
+    const cancelar = el('button', { class: 'btn-flat cancel', text: '✖ Cancelar', onclick: () => App.navigate('portal') });
     const footRow = el('div', { class: 'btn-row' }, [confirmar, cancelar]);
 
     root.appendChild(panel1);

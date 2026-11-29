@@ -8,52 +8,69 @@ html, body {
   color: #222;
   height: 100%;
 }
-body { padding-top: 60px; padding-bottom: 26px; }
+body { padding-top: 60px; padding-bottom: 24px; background: #E5E5E5; }
 
-/* Faixa laranja */
+/* Faixa laranja sólida (36px) — começa direto aqui, sem barra de janela nativa */
 #topbar {
-  position: fixed; top: 0; left: 0; right: 0; height: 32px; z-index: 50;
-  background: linear-gradient(#E87722, #D04A02);
+  position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 50;
+  background: #E87722;
   display: flex; align-items: center; justify-content: flex-end;
-  padding: 0 10px;
+  padding: 0;
+  -webkit-app-region: drag;   /* arrasta a janela frameless */
 }
+#topbar .topbar-drag { flex: 1; height: 100%; -webkit-app-region: drag; }
 #topbar .avatar {
-  width: 20px; height: 20px; border-radius: 50%;
-  background: radial-gradient(#fff, #cfcfcf);
-  border: 1px solid #fff;
+  width: 22px; height: 22px; border-radius: 50%; margin-right: 10px;
+  background: radial-gradient(circle at 35% 30%, #fff, #c9c9c9);
+  border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.08);
+  -webkit-app-region: no-drag;
 }
+#topbar .win-ctrls { display: flex; height: 100%; -webkit-app-region: no-drag; }
+#topbar .win-ctrls .wc {
+  width: 42px; height: 36px; display: flex; align-items: center; justify-content: center;
+  color: #fff; cursor: pointer; font-size: 13px; user-select: none;
+}
+#topbar .win-ctrls .wc:hover { background: rgba(255,255,255,.18); }
+#topbar .win-ctrls .wc-close:hover { background: #C62828; }
 
-/* Menu sub-superior */
+/* Menu sub-superior clássico (24px, cinza claro) */
 #menubar {
-  position: fixed; top: 32px; left: 0; right: 0; height: 28px; z-index: 49;
-  background: #F5F5F5; border-bottom: 1px solid #CCCCCC;
-  display: flex; align-items: center; padding: 0 6px; gap: 2px; overflow-x: auto;
+  position: fixed; top: 36px; left: 0; right: 0; height: 24px; z-index: 49;
+  background: #F4F4F4; border-bottom: 1px solid #CCCCCC;
+  display: flex; align-items: center; justify-content: space-between; padding: 0 4px; overflow-x: auto;
 }
+#menubar .mi-left, #menubar .mi-right { display: flex; align-items: center; gap: 0; }
 #menubar .mi {
   display: inline-flex; align-items: center; gap: 4px;
   text-decoration: none; color: #1a3d6e; font-size: 11px;
-  padding: 3px 8px; white-space: nowrap; border: 1px solid transparent;
+  padding: 2px 8px; white-space: nowrap; border-right: 1px solid #E0E0E0; height: 24px; line-height: 20px;
 }
-#menubar .mi:hover { background: #E3E9EF; border: 1px solid #C8D2DC; }
-#menubar .mi .ico { font-size: 11px; }
+#menubar .mi:hover { background: #E3E9EF; }
+#menubar .mi .ico { font-size: 12px; }
 #menubar .caret { color: #888; }
+#menubar .mi-sec { color: #555; border-right: none; border-left: 1px solid #E0E0E0; font-size: 10px; }
 
 /* Conteúdo */
-#content { padding: 8px; min-height: calc(100vh - 86px); }
+#content { padding: 6px; min-height: calc(100vh - 84px); }
 
-/* Barra de abas inferior */
+/* Barra de abas inferior (abas compactas, ⊗ cinza) */
 #tabbar {
-  position: fixed; bottom: 0; left: 0; right: 0; height: 26px; z-index: 48;
+  position: fixed; bottom: 0; left: 0; right: 0; height: 24px; z-index: 48;
   background: #D7D7D7; border-top: 1px solid #AEAEAE;
   display: flex; align-items: flex-end; gap: 2px; padding: 0 4px; overflow-x: auto;
 }
 #tabbar .tab {
   background: #ECECEC; border: 1px solid #AEAEAE; border-bottom: none;
-  padding: 4px 10px; font-size: 11px; cursor: pointer; white-space: nowrap;
-  border-radius: 3px 3px 0 0; color: #333; display: flex; align-items: center; gap: 6px;
+  padding: 3px 10px; font-size: 11px; cursor: pointer; white-space: nowrap;
+  border-radius: 2px 2px 0 0; color: #333; display: flex; align-items: center; gap: 6px;
 }
 #tabbar .tab.active { background: #fff; font-weight: bold; }
-#tabbar .tab .x { color: #a00; font-weight: bold; cursor: pointer; }
+#tabbar .tab .x {
+  color: #777; font-weight: bold; cursor: pointer; font-size: 11px;
+  width: 13px; height: 13px; line-height: 12px; text-align: center;
+  border: 1px solid #aaa; border-radius: 50%; background: #e0e0e0;
+}
+#tabbar .tab .x:hover { background: #ccc; color: #333; }
 
 /* Portal inicial */
 .goldbar {
@@ -74,38 +91,46 @@ body { padding-top: 60px; padding-bottom: 26px; }
 .portal-hero .illus { text-align: center; color: #bbb; }
 .portal-hero .illus .big { font-size: 56px; color: #E87722; }
 
-/* Painéis colapsáveis (Novo Chamado) */
-.panel { border: 1px solid #C5C5C5; background: #EDEDED; margin-bottom: 6px; }
+/* Painéis colapsáveis ultra-compactos (Novo Chamado) */
+.panel { border: 1px solid #BDBDBD; background: #EDEDED; margin-bottom: 4px; }
 .panel > .panel-head {
-  height: 22px; background: linear-gradient(#D9E1E8, #C8D2DC);
+  height: 20px; background: linear-gradient(#EAEAEA, #D5D5D5);
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 6px; cursor: pointer; border-bottom: 1px solid #B8C2CC; font-weight: bold; color: #2a4059;
+  padding: 0 6px; cursor: pointer; border-bottom: 1px solid #BDBDBD; font-weight: bold; color: #333;
 }
-.panel > .panel-head .arrow { color: #456; }
-.panel > .panel-body { padding: 8px; background: #F3F3F3; }
+.panel > .panel-head .arrow { color: #555; }
+.panel > .panel-body { padding: 6px 8px; background: #F3F3F3; }
 .panel.collapsed > .panel-body { display: none; }
 
-/* Linhas e campos compactos */
-.row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+/* Linhas e campos ultra-compactos: label alinhado à direita em coluna fixa */
+.row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; flex-wrap: wrap; }
 .field { display: flex; align-items: center; gap: 4px; }
-.field > label { min-width: 70px; text-align: right; color: #333; }
-.req { color: #c00; font-weight: bold; }
+.field > label { min-width: 90px; text-align: right; color: #333; }
+.req { color: #c00; font-weight: bold; margin-left: 2px; vertical-align: top; }
 input[type=text], input[type=date], input[type=number], select, textarea {
-  height: 22px; border: 1px solid #A8A8A8; padding: 1px 4px; font-family: inherit; font-size: 11px; background: #fff;
+  height: 20px; border: 1px solid #ABADB3; padding: 1px 4px; font-family: Tahoma, Arial, sans-serif; font-size: 11px; background: #fff;
 }
 textarea { height: auto; }
-select { height: 22px; }
+select { height: 20px; }
 input:disabled, select:disabled, .locked { background: #EAEAEA; color: #666; }
 
 /* Botões clássicos */
 .btn {
   border: 1px solid #9a9a9a; background: linear-gradient(#fafafa, #e4e4e4);
-  padding: 3px 12px; font-size: 11px; cursor: pointer; font-family: inherit; border-radius: 2px;
+  padding: 2px 12px; font-size: 11px; cursor: pointer; font-family: inherit; border-radius: 2px;
 }
 .btn:hover { background: linear-gradient(#fff, #ececec); }
 .btn.primary { border-color: #2e7d32; }
 .btn.danger { border-color: #b00; }
 .btn-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+/* Rodapé Novo Chamado: botões sem borda (apenas texto com ícone) */
+.btn-flat {
+  border: none; background: none; padding: 3px 10px; font-size: 11px; cursor: pointer;
+  font-family: inherit; color: #333;
+}
+.btn-flat:hover { text-decoration: underline; }
+.btn-flat.ok { color: #1E6B34; }
+.btn-flat.cancel { color: #b00; }
 
 /* Input com botões embutidos (caminho / lookup) */
 .input-group { display: inline-flex; align-items: stretch; }
