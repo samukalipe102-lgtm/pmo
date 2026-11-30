@@ -66,14 +66,16 @@ export async function startServer({ userDataPath } = {}) {
     else if (tipo === 'chamados') rows = db.prepare('SELECT protocolo, servico_nome, titulo, form_data FROM chamados ORDER BY protocolo DESC LIMIT 50').all()
       .map(r => ({ ...r, cliente: safeJson(r.form_data).cliente }));
     else if (tipo === 'socios') {
-      const tbl = db.prepare('SELECT nome,email,escritorio FROM socios ORDER BY nome').all();
+      const tbl = db.prepare(`SELECT s.nome AS nome, s.email AS email, s.escritorio AS escritorio, l.centro_custo AS centro_custo, l.los AS los, l.sub_los AS sub_los
+        FROM socios s LEFT JOIN colaboradores_lideranca l ON l.nome = s.nome ORDER BY s.nome`).all();
       const extra = unionNomes([...distinctCol('socio').map(x => x.valor), ...distinctClienteCol('socio')]).filter(n => !tbl.some(t => t.nome === n));
-      rows = [...tbl, ...extra.map(n => ({ nome: n }))].map(r => ({ nome: r.nome, socio: r.nome, valor: r.nome, email: r.email || null, escritorio: r.escritorio || null }));
+      rows = [...tbl, ...extra.map(n => ({ nome: n }))].map(r => ({ nome: r.nome, socio: r.nome, valor: r.nome, email: r.email || null, escritorio: r.escritorio || null, centro_custo: r.centro_custo || null, los: r.los || null, sub_los: r.sub_los || null }));
     }
     else if (tipo === 'gerentes') {
-      const tbl = db.prepare('SELECT nome,email,escritorio FROM gerentes ORDER BY nome').all();
+      const tbl = db.prepare(`SELECT g.nome AS nome, g.email AS email, g.escritorio AS escritorio, l.centro_custo AS centro_custo, l.los AS los, l.sub_los AS sub_los
+        FROM gerentes g LEFT JOIN colaboradores_lideranca l ON l.nome = g.nome ORDER BY g.nome`).all();
       const extra = unionNomes([...distinctCol('gerente').map(x => x.valor), ...distinctClienteCol('gerente')]).filter(n => !tbl.some(t => t.nome === n));
-      rows = [...tbl, ...extra.map(n => ({ nome: n }))].map(r => ({ nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email || null, escritorio: r.escritorio || null }));
+      rows = [...tbl, ...extra.map(n => ({ nome: n }))].map(r => ({ nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email || null, escritorio: r.escritorio || null, centro_custo: r.centro_custo || null, los: r.los || null, sub_los: r.sub_los || null }));
     }
     else if (tipo === 'centrosCusto') rows = CENTROS_CATALOGO.map(c => ({ nome: c.codigo, valor: c.codigo, descricao: c.desc, __display: c.codigo }));
     else if (tipo === 'escritorios') rows = ESCRITORIOS_OFICIAIS.map(e => ({
@@ -196,6 +198,53 @@ export async function startServer({ userDataPath } = {}) {
       empresa, empresaRotulo: prest.nome,
       escritorio: row.escritorio || esc?.chave, escritorioRotulo: prest.escritorioRotulo,
       prestador: prest
+    });
+  });
+
+  // Verifica se já existe um Projeto/PEP ATIVO no banco para um dado cliente (por nome).
+  // A Pricing Tool usa isto para decidir se pode autopreencher em cascata (só quando JÁ EXISTE
+  // projeto aberto) — em projeto NOVO, o formulário fica em branco.
+  app.get('/api/cliente-projeto-ativo', (req, res) => {
+    const nome = String(req.query.nome || '').trim();
+    if (!nome) return res.json({ found: false });
+    // Projeto/PEP ativo do cliente (prioriza o PEP principal mais recente).
+    const row = db.prepare(`SELECT * FROM projetos_peps WHERE lower(cliente)=lower(?) AND situacao='Ativo'
+      ORDER BY (tipo LIKE 'pep%') DESC, (codigo LIKE '%-B.001') DESC, id DESC LIMIT 1`).get(nome);
+    if (!row) return res.json({ found: false });
+    const cli = db.prepare('SELECT * FROM clientes WHERE lower(nome)=lower(?)').get(nome) || {};
+    // BP: prefere o salvo no cliente; senão deriva estável do nome (5 dígitos).
+    let bp = cli.bp || row.bp || null;
+    if (!bp && row.cliente) { let h = 0; for (let i = 0; i < row.cliente.length; i++) { h = (h << 5) - h + row.cliente.charCodeAt(i); h |= 0; } bp = String(Math.abs(h) % 90000 + 10000); }
+    const esc = resolveEscritorio(row.escritorio);
+    res.json({
+      found: true,
+      codigoPep: row.codigo,
+      nomeProjeto: row.nome_projeto || null,
+      pricingToolId: row.pricing_tool_id || null,
+      cliente: row.cliente,
+      cnpj: cli.cnpj || row.cnpj || null,
+      clienteNetwork: cli.cliente_network || null,
+      grupoEconomico: cli.grupo_economico || row.grupo_economico || null,
+      numeroGrupoEconomico: cli.numero_grupo_economico || null,
+      industriaCod: cli.industria_cod || null,
+      industriaDesc: cli.industria_desc || null,
+      municipioPagador: cli.municipio_pagador || null,
+      contatoNome: cli.contato_nome || null,
+      contatoEmail: cli.contato_email || null,
+      apEmail: cli.ap_email || null,
+      apTelefone: cli.ap_telefone || null,
+      socio: row.socio || cli.socio || null,
+      gerente: row.gerente || cli.gerente || null,
+      socioEmail: row.socio ? emailLideranca(row.socio) : null,
+      gerenteEmail: row.gerente ? emailLideranca(row.gerente) : null,
+      empresa: row.empresa || null,
+      escritorio: row.escritorio || null,
+      escritorioRotulo: esc ? esc.chave : (row.escritorio || null),
+      los: row.los || cli.los || null,
+      centroCusto: row.centro_custo || null,
+      opportunityId: row.opportunity_id || null,
+      oppLineItem: row.opp_line_item || null,
+      bp
     });
   });
 
@@ -495,6 +544,16 @@ export async function startServer({ userDataPath } = {}) {
       const b = req.body || {};
       const ch = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
       if (!ch) return res.status(404).json({ error: 'not found' });
+      // VALIDAÇÃO (05 Redistribuição de Horas): exige que a planilha .xlsx (3 abas) e o PDF da
+      // Pricing Tool atualizada já tenham sido GERADOS pelo app antes de enviar a resposta.
+      if (ch.servico_id === 5 && /redistribui/i.test(String(ch.form_data || ''))) {
+        const ger = db.prepare("SELECT nome FROM anexos WHERE protocolo=? AND origem='gerado'").all(ch.protocolo).map(r => r.nome);
+        const temXlsx = ger.some(n => /\.xlsx$/i.test(n));
+        const temPdf = ger.some(n => /Pricing_Tool_Atualizada.*\.pdf$/i.test(n));
+        if (!temXlsx || !temPdf) {
+          return res.status(400).json({ error: 'Gere as evidências da Redistribuição (planilha .xlsx e PDF da Pricing Tool atualizada) antes de enviar a resposta. Use os botões "Gerar Planilha de Redistribuição (.xlsx)" e "Gerar Pricing Tool Atualizada (.pdf)" no chamado.' });
+        }
+      }
       // anexa arquivos já gerados selecionados (PDF, XLSX, etc. — mime derivado da extensão)
       const anexos = [];
       for (const rel of (b.anexosSelecionados || [])) {

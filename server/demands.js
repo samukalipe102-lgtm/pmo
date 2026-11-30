@@ -64,6 +64,17 @@ function escritorioOficial(f, empresa) {
   return norm || (ESCRITORIOS_OFICIAIS[0] && ESCRITORIOS_OFICIAIS[0].escritorio) || 'PWCSC SP';
 }
 
+// PAR EXATO empresa × escritório: dado o código/rótulo da Empresa Contratada, sorteia um escritório
+// oficial do MESMO prefixo da entidade (0008->PWCSC, 0001->PWCAI, 0005->PWCAC, 0010->PWCRV, 0002->PWCCP).
+// Nunca mistura prefixos de entidades diferentes.
+function escritorioCoerente(empresaCodOuRotulo) {
+  const ent = entidadeDaEmpresa(empresaCodOuRotulo);
+  const prefixo = ent ? ent.prefixo : 'PWCSC';
+  const daEntidade = ESCRITORIOS_OFICIAIS.filter(e => e.prefixo === prefixo);
+  const lista = daEntidade.length ? daEntidade : ESCRITORIOS_OFICIAIS;
+  return lista[Math.floor(Math.random() * lista.length)].escritorio;
+}
+
 // Horas atuais (por macro-categoria) a partir do horas_json de uma Pricing Tool do mesmo cliente/PEP.
 // Devolve null quando não há Pricing com grade de horas (o plano usa então valores de referência).
 function horasDoPricingDoPep(pep, cliente) {
@@ -180,7 +191,7 @@ export async function gerarDemanda(servicoId) {
     gerente = pickGerenteDb();
     ind = INDUSTRIAS[cli.ind] || INDUSTRIAS[0];
     empresa = pick(EMPRESAS_SEED);
-    filial = pick(FILIAIS);
+    filial = escritorioCoerente(empresa.codigo || empresa.rotulo); // PAR EXATO entidade x escritorio
     existente = null;
     projetoBase = null;      // o número só nasce na CONCLUSÃO da abertura (sequencial único)
     pepCompleto = null;
@@ -192,7 +203,7 @@ export async function gerarDemanda(servicoId) {
     gerente = pickGerenteDb();
     ind = INDUSTRIAS[cli.ind] || INDUSTRIAS[0];
     empresa = pick(EMPRESAS_SEED);
-    filial = pick(FILIAIS);
+    filial = escritorioCoerente(empresa.codigo || empresa.rotulo); // PAR EXATO entidade x escritorio
     existente = pickExistingProjeto();
     projetoBase = existente?.codigo ? String(existente.codigo).split(/-[BI]\./)[0] : null;
     pepCompleto = existente?.codigo || null;
@@ -234,6 +245,13 @@ export async function gerarDemanda(servicoId) {
     perfil: 'PC', overrun: Math.random() > 0.5 ? 'Sim' : 'Não',
     despesasIncluidas: Math.random() > 0.5 ? 'Sim' : 'Não',
     impostosIncluidos: Math.random() > 0.5 ? 'Sim' : 'Não',
+    // Campos da Seção 3 da Pricing Tool (completam o e-mail Perfil A).
+    nomeProjeto: `Projeto ${String(cli.nome).split(' ')[0]} ${new Date().getFullYear()}`,
+    numeroGrupoEconomico: 'GE-' + String(Math.abs((function(s){let h=0;for(let i=0;i<s.length;i++){h=(h<<5)-h+s.charCodeAt(i);h|=0;}return h;})(cli.grupo || cli.nome)) % 100000).padStart(5, '0'),
+    recorrente: Math.random() > 0.5 ? 'Sim' : 'Não',
+    sigiloso: Math.random() > 0.7 ? 'Sim' : 'Não',
+    possuiAceite: 'Sim',
+    aberturaPreProjeto: Math.random() > 0.6 ? 'Sim' : 'Não',
     moeda, parcelas, ultimaAtreladaEntrega: Math.random() > 0.5 ? 'Sim' : 'Não',
     prazoPagamento: prazoPag + ' dias',
     dataInicio: inicio.toLocaleDateString('pt-BR'), dataFim: fim.toLocaleDateString('pt-BR'),

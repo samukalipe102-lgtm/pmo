@@ -39,6 +39,49 @@ function salvarCliente(f) {
       f.gerente || null, f.los || null, f.escritorio || null, nowBR());
   }
 }
+// BP de 5 dígitos estável a partir do nome do cliente (coerente com o resto do app).
+function bpDe(nome) {
+  if (!nome) return null;
+  let h = 0; for (let i = 0; i < String(nome).length; i++) { h = (h << 5) - h + String(nome).charCodeAt(i); h |= 0; }
+  return String(Math.abs(h) % 90000 + 10000);
+}
+// GRAVAÇÃO OFICIAL do Cliente completo na abertura (todos os campos cadastrais da Pricing Tool).
+// Faz upsert: cria se novo, ou completa os campos vazios de um cliente já existente.
+function persistirClienteCompleto(f, pep) {
+  const db = getDb();
+  if (!f.cliente) return;
+  const bp = (f.bp && String(f.bp).replace(/\D/g, '').slice(-5)) || bpDe(f.cliente);
+  const campos = {
+    cnpj: f.cnpj || null,
+    grupo_economico: f.grupoEconomico || null,
+    socio: f.socio || f.socioPrincipal || null,
+    gerente: f.gerente || f.gerentePrincipal || null,
+    los: f.los || null,
+    escritorio: f.escritorioGerente || f.escritorio || null,
+    bp,
+    cliente_network: f.clienteNetwork || null,
+    numero_grupo_economico: f.numeroGrupoEconomico || null,
+    industria_cod: f.industriaCod || f.codigoIndustria || null,
+    industria_desc: f.industriaDesc || f.descIndustria || null,
+    municipio_pagador: f.municipioPagador || f.municipioClientePagador || null,
+    contato_nome: f.contatoNome || null,
+    contato_email: f.contatoEmail || null,
+    ap_email: f.apEmail || f.financeiroEmail || f.emailContasPagar || null,
+    ap_telefone: f.apTelefone || f.telContasPagar || null
+  };
+  const ex = db.prepare('SELECT * FROM clientes WHERE nome = ?').get(f.cliente);
+  if (!ex) {
+    db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,criado_em)
+      VALUES (@nome,@cnpj,@grupo_economico,@socio,@gerente,@los,@escritorio,@bp,@cliente_network,@numero_grupo_economico,@industria_cod,@industria_desc,@municipio_pagador,@contato_nome,@contato_email,@ap_email,@ap_telefone,@criado_em)`)
+      .run({ nome: f.cliente, ...campos, criado_em: nowBR() });
+  } else {
+    // completa apenas o que está vazio no registro existente (não sobrescreve dado bom).
+    const sets = []; const vals = {};
+    for (const [k, v] of Object.entries(campos)) { if (v != null && v !== '' && (ex[k] == null || ex[k] === '')) { sets.push(`${k}=@${k}`); vals[k] = v; } }
+    if (sets.length) db.prepare(`UPDATE clientes SET ${sets.join(',')} WHERE id=@id`).run({ ...vals, id: ex.id });
+  }
+}
+
 function salvarProjetoPep(codigo, tipo, f, protocolo, pai) {
   const db = getDb();
   const ex = db.prepare('SELECT id FROM projetos_peps WHERE codigo = ?').get(codigo);
@@ -219,8 +262,10 @@ export async function concluirChamado(protocolo) {
     salvarProjetoPep(pep, 'pep_principal', f, protocolo, proj);
     // Cria/vincula a Pricing Tool do PEP com as 14 categorias e horas iniciais (De) preenchidas,
     // para que a seção 5 abra com dados (e a redistribuição tenha base), nunca zerada.
-    garantirPricingDoPep({ ...f, numeroProjeto: proj, codigoPep: pep, protocolo });
-    anexos.push({ filename: `Confirmacao_Cadastro_PEP_${pep}.pdf`, mime: 'application/pdf',
+    const pricingId = garantirPricingDoPep({ ...f, numeroProjeto: proj, codigoPep: pep, protocolo });
+    // PDF oficial do PEP.
+    const pdfFilename = `Confirmacao_Cadastro_PEP_${pep}.pdf`;
+    anexos.push({ filename: pdfFilename, mime: 'application/pdf',
       content: await docs.docConfirmacaoPep({
         ...f, protocolo, dataHora: resultado.dataHora, numeroProjeto: proj, codigoPep: pep,
         empresa: f.empresaEmissora || empresaDeCodigo(proj),
@@ -229,6 +274,16 @@ export async function concluirChamado(protocolo) {
         opportunityId: f.opportunityId, oppLineItem: f.oppLineItem,
         socio: f.socio, gerente: f.gerente, valorProposta: f.valorBruto
       }) });
+    // GRAVAÇÃO AUTOMÁTICA (fonte oficial do projeto): cliente completo + vínculo
+    // pricing_tool_id + caminho do PDF do PEP + dados do projeto nas linhas projeto/PEP.
+    persistirClienteCompleto(f, pep);
+    const pdfRel = path.join('pdfs', `${protocolo}_${pdfFilename}`);
+    const nomeProjeto = f.nomeProjeto || f.nomeProjetoPrincipal || ('Projeto ' + String(f.cliente || '').split(' ')[0]);
+    db.prepare(`UPDATE projetos_peps SET pricing_tool_id=?, pdf_path=?, nome_projeto=?, vigencia_inicio=?, vigencia_fim=? WHERE codigo IN (?, ?)`)
+      .run(pricingId || null, pdfRel, nomeProjeto, f.dataInicio || f.vigenciaInicio || null, f.dataFim || f.vigenciaFim || null, proj, pep);
+    resultado.pricingToolId = pricingId || null;
+    resultado.pdfPep = pdfRel;
+    resultado.situacao = 'Ativo';
   }
 
   // ---- Encerramento de Projeto/PEP (11): Ativo -> Encerrado ----
@@ -498,12 +553,19 @@ async function montarEvidencias({ ctx, plano, pricing, horasJsonAtual }, { atual
   const db = getDb();
   const out = { pricingAtualizada: false, pricingId: null };
   if (atualizarPricing && pricing) {
+    const totalAntes = (horasJsonAtual || []).reduce((s, r) => s + (Number(r.horas) || 0), 0);
     const novoHorasJson = aplicarNoHorasJson(horasJsonAtual, plano);
     const totalHoras = novoHorasJson.reduce((s, r) => s + (Number(r.horas) || 0), 0);
     const honorarioBruto = novoHorasJson.reduce((s, r) => s + (Number(r.honorario_linha) || 0), 0);
-    const novaData = { ...pricing.data, horas_json: novoHorasJson, totalHoras, honorarioBruto, taxaMedia: totalHoras > 0 ? honorarioBruto / totalHoras : 0 };
+    // HISTÓRICO DE REVISÕES (v1, v2...): registra data, chamado e total de horas antes/depois.
+    const revisoes = Array.isArray(pricing.data.revisoes) ? pricing.data.revisoes.slice() : [];
+    const rowStatus = db.prepare('SELECT status FROM pricing WHERE id=?').get(pricing.id);
+    if (rowStatus && rowStatus.status === 'Aprovada') {
+      revisoes.push({ versao: 'v' + (revisoes.length + 1), data: nowBR(), chamado: ctx.protocolo || null, horasAntes: totalAntes, horasDepois: totalHoras, honorarioDepois: Math.round(honorarioBruto * 100) / 100 });
+    }
+    const novaData = { ...pricing.data, horas_json: novoHorasJson, totalHoras, honorarioBruto, taxaMedia: totalHoras > 0 ? honorarioBruto / totalHoras : 0, revisoes };
     db.prepare('UPDATE pricing SET data=?, atualizado_em=? WHERE id=?').run(JSON.stringify(novaData), nowBR(), pricing.id);
-    out.pricingAtualizada = true; out.pricingId = pricing.id;
+    out.pricingAtualizada = true; out.pricingId = pricing.id; out.revisoes = revisoes;
     ctx.valorProposta = ctx.valorProposta || honorarioBruto;
   }
   const bp = String(ctx.bpCliente || '').replace(/\D/g, '').slice(-5) || '00000';

@@ -32,7 +32,16 @@ function migrate() {
     ['empresa', 'TEXT'], ['cnpj', 'TEXT'], ['bp', 'TEXT'], ['grupo_economico', 'TEXT'],
     ['opportunity_id', 'TEXT'], ['opp_line_item', 'TEXT'], ['valor_bruto', 'REAL'], ['sub_los', 'TEXT'],
     ['contato_nome', 'TEXT'], ['contato_email', 'TEXT'], ['contato_telefone', 'TEXT'], ['financeiro_email', 'TEXT'],
-    ['encerrado_em', 'TEXT'], ['reaberto_em', 'TEXT']
+    ['encerrado_em', 'TEXT'], ['reaberto_em', 'TEXT'],
+    // Vínculo oficial com a Pricing Tool + PDF do PEP + dados do projeto (gravados na abertura).
+    ['nome_projeto', 'TEXT'], ['pricing_tool_id', 'INTEGER'], ['pdf_path', 'TEXT'],
+    ['vigencia_inicio', 'TEXT'], ['vigencia_fim', 'TEXT']
+  ]);
+  // clientes: cadastro COMPLETO persistido na abertura (fonte dos tamborzinhos e da cascata).
+  addCols('clientes', [
+    ['bp', 'TEXT'], ['cliente_network', 'TEXT'], ['numero_grupo_economico', 'TEXT'],
+    ['industria_cod', 'TEXT'], ['industria_desc', 'TEXT'], ['municipio_pagador', 'TEXT'],
+    ['contato_nome', 'TEXT'], ['contato_email', 'TEXT'], ['ap_email', 'TEXT'], ['ap_telefone', 'TEXT']
   ]);
   // demandas_recebidas: guarda o OPP Line Item e o vínculo numérico ao Projeto/PEP real.
   addCols('demandas_recebidas', [['opp_line_item', 'TEXT'], ['projeto_pep_id', 'INTEGER']]);

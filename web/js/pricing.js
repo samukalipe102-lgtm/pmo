@@ -183,6 +183,14 @@
     main.appendChild(savedLine);
     function setSavedLine(txt) { savedLine.textContent = txt || ''; }
 
+    // Aviso (apenas para projeto JÁ EXISTENTE): "Dados carregados do projeto ativo existente: [PEP]".
+    const bannerProjeto = el('div', { style: 'display:none; background:#E6F4EA; border:1px solid #93c7a5; color:#1E6B34; padding:6px 10px; border-radius:4px; font-size:12px; margin:2px 0 8px;' });
+    main.appendChild(bannerProjeto);
+    function setBannerProjeto(codigoPep) {
+      if (codigoPep) { bannerProjeto.textContent = '✔ Dados carregados do projeto ativo existente: ' + codigoPep; bannerProjeto.style.display = 'block'; }
+      else { bannerProjeto.textContent = ''; bannerProjeto.style.display = 'none'; }
+    }
+
     function setStatus(s) {
       state.status = s;
       statusBadge.textContent = s;
@@ -270,6 +278,7 @@
           class: 'ibtn drum', title: 'Consultar / Pesquisar registro', text: '🛢',
           onclick: (ev) => UI.openLookupPop(ev.target, f.lookupTipo, (item) => {
             input.value = item.__display || item.nome || item.codigo || item.valor || '';
+            if (f.onPick) f.onPick(item, input);
           })
         }));
       }
@@ -443,46 +452,97 @@
       }
       return 'São Paulo - SP';
     }
-    // fromPick=true quando o operador escolhe no tamborzinho (pode trocar o nome do cliente);
-    // nos demais campos derivados, SÓ preenche se estiverem vazios (modo manual).
+    // REGRA ESTRITA DO AUTOPREENCHIMENTO EM CASCATA:
+    // - PROJETO NOVO (nenhum Projeto/PEP ativo no banco para o cliente): só registra o NOME do
+    //   cliente; TODOS os demais campos ficam em branco para preenchimento manual (dados do e-mail).
+    // - PROJETO JÁ EXISTENTE/ATIVO: carrega em cascata os dados cadastrais do projeto ativo e
+    //   exibe o aviso "Dados carregados do projeto ativo existente: [PEP]".
+    // fromPick=true => o operador escolheu no tamborzinho (pode trocar o nome do cliente).
     async function preencherAutoCliente(item, fromPick) {
       if (!item) return;
       const nome = item.nome || item.__display || '';
       if (nome) setValSoftOuForce('clientePwcBrasil', nome, !!fromPick);
-      // Campos automáticos/derivados: nunca sobrescrevem o que já foi digitado à mão.
-      setValSoftOuForce('clienteNetworkMesmo', item.networkDiferente ? 'Não' : 'Sim');
-      setValSoftOuForce('municipioClientePagador', municipioDoCliente(item));
-      if (item.grupo_economico) setValSoftOuForce('grupoEconomico', item.grupo_economico);
-      if (item.grupo_economico) setValSoftOuForce('numeroGrupoEconomico', 'GE-' + String(Math.abs(hashStr(item.grupo_economico)) % 100000).padStart(5, '0'));
+      if (!nome) return;
+      // Só autopreenche em cascata quando JÁ EXISTE projeto/PEP ativo no banco para este cliente.
+      let ativo = null;
+      try { ativo = await API.clienteProjetoAtivo(nome); } catch (_) { ativo = null; }
+      if (!ativo || !ativo.found) { setBannerProjeto(null); return; } // projeto NOVO -> formulário limpo
+      // Projeto existente/ativo: carrega os dados cadastrais vinculados.
+      setBannerProjeto(ativo.codigoPep);
+      setValSoftOuForce('clienteNetworkMesmo', 'Sim');
+      if (ativo.escritorio) setValSoftOuForce('municipioClientePagador', municipioDoCliente({ escritorio: ativo.escritorio }));
+      if (ativo.grupoEconomico) {
+        setValSoftOuForce('grupoEconomico', ativo.grupoEconomico);
+        setValSoftOuForce('numeroGrupoEconomico', 'GE-' + String(Math.abs(hashStr(ativo.grupoEconomico)) % 100000).padStart(5, '0'));
+      }
       setValSoftOuForce('clienteInterTerritory', 'Não');
-      setValSoftOuForce('descIndustria', 'Serviços Profissionais');
-      setValSoftOuForce('codigoIndustria', 'IND-001');
+      if (ativo.numeroGrupoEconomico) setValSoftOuForce('numeroGrupoEconomico', ativo.numeroGrupoEconomico);
+      if (ativo.industriaCod) setValSoftOuForce('codigoIndustria', ativo.industriaCod);
+      if (ativo.industriaDesc) setValSoftOuForce('descIndustria', ativo.industriaDesc);
+      if (ativo.municipioPagador) setValSoftOuForce('municipioClientePagador', ativo.municipioPagador);
+      if (ativo.contatoNome) setValSoftOuForce('contatoNome', ativo.contatoNome);
+      if (ativo.contatoEmail) setValSoftOuForce('contatoEmail', ativo.contatoEmail);
+      if (ativo.apEmail) setValSoftOuForce('emailContasPagar', ativo.apEmail);
+      if (ativo.apTelefone) setValSoftOuForce('telContasPagar', ativo.apTelefone);
+      if (ativo.opportunityId) setValSoftOuForce('opportunityId', ativo.opportunityId);
+      if (ativo.empresa && state.inputs.empresaContratada) { setSelectTolerante(state.inputs.empresaContratada, ativo.empresa); popularEscritorios(state.inputs.empresaContratada.value, ativo.escritorioRotulo || ativo.escritorio); }
+      else if (ativo.escritorio && state.inputs.escritorioContratado) { setSelectTolerante(state.inputs.escritorioContratado, ativo.escritorioRotulo || ativo.escritorio); onEscritorioChange(state.inputs.escritorioContratado); }
+      if (ativo.los && state.inputs.los) { setSelectTolerante(state.inputs.los, ativo.los); cascataLos(ativo.los); }
+      if (state.inputs.socioProjeto && ativo.socio) setValSoftOuForce('socioProjeto', ativo.socio);
+      if (state.inputs.gerenteProjeto && ativo.gerente) setValSoftOuForce('gerenteProjeto', ativo.gerente);
+      if (state.inputs.nomeProjetoPrincipal && ativo.nomeProjeto) setValSoftOuForce('nomeProjetoPrincipal', ativo.nomeProjeto);
       if (state.inputs.clientePagador) setValSoftOuForce('clientePagador', nome);
-      if (state.inputs.contatoNome) setValSoftOuForce('contatoNome', item.gerente || 'Contato Comercial');
       try { recalcHoras(); } catch (_) {}
     }
     function hashStr(s) { let h = 0; for (let i = 0; i < String(s).length; i++) { h = (h << 5) - h + s.charCodeAt(i); h |= 0; } return h; }
 
+    // Ao escolher Sócio/Gerente no tamborzinho, puxa o Centro de Custo oficial da base
+    // colaboradores_lideranca (campo continua editável — só preenche onde estiver vazio).
+    // O Centro de Custo é um campo por Elemento PEP (pepN_centroCusto) na Pricing Tool.
+    function aplicarCentroCustoLideranca(item) {
+      if (!item) return;
+      const cc = item.centro_custo || item.centroCusto;
+      if (cc) {
+        if (state.inputs.centroCusto) setValSoftOuForce('centroCusto', cc);
+        Object.keys(state.inputs).forEach(k => { if (/_centroCusto$/.test(k) && state.inputs[k]) setValSoftOuForce(k, cc); });
+      }
+      // LoS/Sub-LoS coerentes da liderança (também só se vazios).
+      if (item.los && state.inputs.los) setValSoftOuForce('los', item.los);
+      if (item.sub_los && state.inputs.subLos) setValSoftOuForce('subLos', item.sub_los);
+    }
+
     gridRow([
       lookupFieldCol({ key: 'clientePwcBrasil', label: 'Cliente PwC Brasil', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'nome', onPick: (item) => preencherAutoCliente(item, true) }),
       field({ key: 'clienteNetwork', label: 'Cliente Network (BP, Nome)', type: 'text', required: true }),
-      field({ key: 'clienteNetworkMesmo', label: 'Cliente Network é o mesmo do Cliente PwC Brasil?', type: 'select', required: true, locked: true, options: ['Automático', 'Sim', 'Não'] }),
+      field({ key: 'clienteNetworkMesmo', label: 'Cliente Network é o mesmo do Cliente PwC Brasil?', type: 'select', required: true, options: ['Sim', 'Não'], onChange: () => aplicarClienteNetworkMesmo() }),
       field({ key: 'municipioClientePagador', label: 'Município do Cliente Pagador', type: 'text', required: true, locked: true, cap: 'Automático' }),
       field({ key: 'clienteInterTerritory', label: 'Cliente inter-territory PwC?', type: 'select', required: true, options: SN, help: 'Indica se o cliente é de outro território PwC (inter-territory).' })
     ]);
-    // Ao digitar o cliente e sair do campo, busca na base e autopreenche os automáticos.
+    // Campo condicional: "Cliente Network é o mesmo do Cliente PwC Brasil?".
+    // Sim -> copia o Cliente PwC Brasil para o Cliente Network e BLOQUEIA a edição; Não -> libera.
+    function aplicarClienteNetworkMesmo() {
+      const mesmo = String(state.inputs.clienteNetworkMesmo && state.inputs.clienteNetworkMesmo.value || '');
+      const net = state.inputs.clienteNetwork;
+      if (!net) return;
+      if (mesmo === 'Sim') {
+        net.value = String(state.inputs.clientePwcBrasil && state.inputs.clientePwcBrasil.value || '');
+        net.disabled = true; net.classList && net.classList.add('locked');
+      } else {
+        net.disabled = false; net.classList && net.classList.remove('locked');
+      }
+    }
+
+    // Ao digitar o cliente e sair do campo: decide (via banco) se há projeto ativo.
+    // A cascata só dispara para projeto JÁ EXISTENTE; projeto novo mantém o formulário em branco.
     if (state.inputs.clientePwcBrasil) {
       state.inputs.clientePwcBrasil.addEventListener('blur', async () => {
         const nome = String(state.inputs.clientePwcBrasil.value || '').trim();
-        if (!nome) return;
-        try {
-          const rows = await API.lookup('clientes', nome);
-          const match = rows.find(r => (r.nome || '').toLowerCase() === nome.toLowerCase()) || rows[0];
-          if (match) preencherAutoCliente(match);
-          else preencherAutoCliente({ nome }); // cliente novo: aplica fallback coerente
-        } catch (_) { preencherAutoCliente({ nome }); }
+        if (!nome) { setBannerProjeto(null); return; }
+        preencherAutoCliente({ nome });
+        aplicarClienteNetworkMesmo(); // reflete o nome no Cliente Network quando for "Sim"
       });
     }
+    aplicarClienteNetworkMesmo(); // estado inicial
     gridRow([
       lookupFieldCol({ key: 'grupoEconomico', label: 'Grupo Econômico', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'grupo_economico', onPick: (item) => { if (item && item.grupo_economico) setVal('grupoEconomico', item.grupo_economico); } }),
       field({ key: 'numeroGrupoEconomico', label: 'Número do Grupo Econômico', type: 'text', required: true }),
@@ -503,10 +563,18 @@
     // =========================================================
     section('3. Dados do Projeto');
 
-    const codProjPrincipal = field({ key: 'codigoProjetoPrincipal', label: 'Código do projeto principal', type: 'text', ph: 'Ex: PC.001.000XXXX', locked: true });
+    // Código do projeto principal: tamborzinho que lista PEPs PRINCIPAIS ATIVOS do banco.
+    // Só é habilitado quando "PEP apoio negociado posterior ao principal ativo? = Sim".
+    const codProjPrincipal = lookupFieldCol({ key: 'codigoProjetoPrincipal', label: 'Código do projeto principal', type: 'lookup', lookupTipo: 'projetos', datalistTipo: 'projetos', datalistField: 'codigo', ph: 'Ex: PC.001.000XXXX-B.001' });
+    function setCodProjPrincipalHabilitado(on) {
+      const inp = codProjPrincipal.querySelector('input'); if (inp) inp.disabled = !on;
+      const drum = codProjPrincipal.querySelector('.ibtn.drum'); if (drum) drum.style.pointerEvents = on ? 'auto' : 'none';
+      codProjPrincipal.classList.toggle('locked', !on);
+      if (!on && inp) inp.value = '';
+    }
     const pepPosteriorSel = field({
       key: 'pepPosteriorAtivo', label: 'PEP apoio negociado posterior ao principal ativo?', type: 'select', required: true, options: SN,
-      onChange: (c) => { const inp = codProjPrincipal.querySelector('input'); inp.disabled = c.value !== 'Sim'; codProjPrincipal.classList.toggle('locked', c.value !== 'Sim'); }
+      onChange: (c) => setCodProjPrincipalHabilitado(c.value === 'Sim')
     });
     gridRow([
       pepPosteriorSel,
@@ -515,6 +583,7 @@
       field({ key: 'recorrente', label: 'Recorrente', type: 'select', required: true, options: SN }),
       field({ key: 'codProjFyAnterior', label: 'Código do Projeto FY Anterior', type: 'text', locked: true })
     ]);
+    setCodProjPrincipalHabilitado(false); // inicia bloqueado (habilita só quando pepPosterior=Sim)
 
     // Opportunity ID com contador 18
     const oppCap = el('div', { class: 'cap', text: '✓ 0/18 caracteres' });
@@ -567,8 +636,8 @@
     ]);
     gridRow([
       field({ key: 'aberturaPreProjeto', label: 'Abertura de pré-projeto?', type: 'select', required: true, options: SN }),
-      comboField({ key: 'socioProjeto', label: 'Sócio do projeto', required: true, lookupTipo: 'socios', datalistTipo: 'socios', datalistField: 'socio', help: 'Escolha da lista/tamborzinho ou digite um novo nome.' }),
-      comboField({ key: 'gerenteProjeto', label: 'Gerente do projeto', required: true, lookupTipo: 'gerentes', datalistTipo: 'gerentes', datalistField: 'gerente', help: 'Escolha da lista/tamborzinho ou digite um novo nome.' }),
+      comboField({ key: 'socioProjeto', label: 'Sócio do projeto', required: true, lookupTipo: 'socios', datalistTipo: 'socios', datalistField: 'socio', help: 'Escolha da lista/tamborzinho ou digite um novo nome.', onPick: aplicarCentroCustoLideranca }),
+      comboField({ key: 'gerenteProjeto', label: 'Gerente do projeto', required: true, lookupTipo: 'gerentes', datalistTipo: 'gerentes', datalistField: 'gerente', help: 'Escolha da lista/tamborzinho ou digite um novo nome.', onPick: aplicarCentroCustoLideranca }),
       field({ key: 'dadosNotaFiscal', label: 'Dados da nota fiscal', type: 'text', required: true }),
       field({ key: 'despesasIncluidas', label: 'Despesas incluídas?', type: 'select', required: true, options: SN })
     ]);
@@ -587,7 +656,8 @@
       if (ini && fim) {
         const d1 = new Date(ini), d2 = new Date(fim);
         const m = Math.max(0, (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth()));
-        state.inputs.duracaoTotal.value = m;
+        const dias = Math.max(0, Math.round((d2 - d1) / 86400000));
+        state.inputs.duracaoTotal.value = `${m} ${m === 1 ? 'mês' : 'meses'} (${dias} dias)`;
       }
     }
     gridRow([
@@ -673,14 +743,14 @@
         pepLookup({ key: 'centroCusto', label: 'Centro de custo', type: 'lookup', lookupTipo: 'centrosCusto', datalistTipo: 'centrosCusto', datalistField: 'nome' }),
         pepField({ key: 'nomePep', label: 'Nome do PEP', type: 'text' })
       ]));
-      const proBonoField = pepField({ key: 'percentualProBono', label: 'Percentual pro bono', type: 'number', ph: '0-100' });
+      const proBonoField = pepField({ key: 'percentualProBono', label: 'Percentual pro bono', type: 'number', ph: '1-100', cap: 'N/A (apenas se Sub type job = Pro Bono)' });
       const proBonoInput = proBonoField.querySelector('input');
-      proBonoInput.disabled = true;
+      proBonoInput.disabled = true; proBonoInput.min = '1'; proBonoInput.max = '100'; // só habilita quando Sub type job = Pro Bono
       block.appendChild(el('div', { class: 'pt-grid5' }, [
         pepField({ key: 'produto', label: 'Produto', type: 'text' }),
         pepField({
           key: 'subTypeJob', label: 'Sub type job', type: 'select', options: ['Standard', 'Pro Bono', 'Fixed Fee'],
-          onChange: (c) => { proBonoInput.disabled = c.value !== 'Pro Bono'; }
+          onChange: (c) => { const pb = c.value === 'Pro Bono'; proBonoInput.disabled = !pb; if (!pb) proBonoInput.value = ''; }
         }),
         proBonoField,
         pepField({ key: 'cpi', label: 'É trabalho de CP&I?', type: 'select', options: SN }),
@@ -779,6 +849,8 @@
       if (state.inputs.honorarioBrutoFat) state.inputs.honorarioBrutoFat.value = fmtBRL(totP);
       if (state.inputs.qtdTotalHoras) state.inputs.qtdTotalHoras.value = totH;
       if (state.inputs.taxaMediaProjeto) state.inputs.taxaMediaProjeto.value = fmtBRL(state.taxaMedia);
+      // Receita Bruta (por elemento PEP) em TEMPO REAL = total do Preço sugerido das 14 categorias.
+      Object.keys(state.inputs).forEach(k => { if (/_receitaBruta$/.test(k) && state.inputs[k]) state.inputs[k].value = fmtBRL(totP); });
       recalcParcelasTotal();
     }
 
@@ -1092,8 +1164,33 @@
         setStatus('Em revisão');
         await API.aprovarPricing(state.id);
         setStatus('Aprovada');
+        await exibirPepFyAtual();
         toast('Pricing Tool aprovada', 'ok');
       } catch (e) { toast('Erro ao aprovar: ' + e.message, 'err'); }
+    }
+
+    // Exibe o "Código PEP FY Atual" (PC.[COD].000XXXX-B.001) após salvar/aprovar:
+    // usa o PEP REAL do chamado vinculado (se já concluído) ou gera um preview coerente com a
+    // Empresa Contratada selecionada. Preenche o campo do projeto e dos elementos PEP.
+    async function exibirPepFyAtual() {
+      let pep = null;
+      // 1) PEP real do projeto ativo deste cliente (gravado na abertura do chamado 02).
+      try {
+        const nome = String(state.inputs.clientePwcBrasil && state.inputs.clientePwcBrasil.value || '').trim();
+        if (nome) { const a = await API.clienteProjetoAtivo(nome); if (a && a.found && a.codigoPep) pep = a.codigoPep; }
+      } catch (_) {}
+      // 2) preview coerente com a Empresa Contratada (prefixo do código) quando ainda não há PEP real.
+      if (!pep) {
+        const emp = String(state.inputs.empresaContratada && state.inputs.empresaContratada.value || '');
+        const cod = (emp.match(/\b(\d{4})\b/) || [])[1] || '0008';
+        const pref = cod.replace(/^0+/, '').padStart(3, '0').slice(-3);
+        const perfil = /PI/i.test(String(state.inputs.perfilProjeto && state.inputs.perfilProjeto.value || 'PC')) ? 'PI' : 'PC';
+        const rand = 1000 + Math.floor(Math.random() * 9000);
+        pep = `${perfil}.${pref}.000${rand}-B.001`;
+      }
+      if (state.inputs.codProjFyAtual) state.inputs.codProjFyAtual.value = pep;
+      Object.keys(state.inputs).forEach(k => { if (/_codPepFyAtual$/.test(k) && state.inputs[k]) state.inputs[k].value = pep; });
+      return pep;
     }
 
     // Salva + Aprova direto no banco (status 'Aprovada'), SEM exigir chamado nem cliente pré-existente.
@@ -1106,8 +1203,9 @@
         const out = await API.savePricing({ id: state.id || undefined, protocolo: state.protocolo || null, status: 'Aprovada', data: collectData() });
         if (out.id) state.id = out.id;
         setStatus('Aprovada');
-        setSavedLine('Pricing Tool salva e APROVADA em ' + new Date().toLocaleString('pt-BR') + ' (#' + state.id + ').');
-        toast('Pricing Tool salva e aprovada com sucesso! (#' + state.id + ')', 'ok');
+        const pepFy = await exibirPepFyAtual();
+        setSavedLine('Pricing Tool salva e APROVADA em ' + new Date().toLocaleString('pt-BR') + ' (#' + state.id + ')' + (pepFy ? ' — Código PEP FY Atual: ' + pepFy : '') + '.');
+        toast('Pricing Tool salva e aprovada! (#' + state.id + ')' + (pepFy ? ' PEP FY: ' + pepFy : ''), 'ok');
       } catch (e) { toast('Erro ao salvar: ' + e.message, 'err'); }
     }
 
@@ -1130,6 +1228,7 @@
         const horasPara = {};
         (state.hoursRows || []).forEach(r => { horasPara[r.cat] = Number(r.horasInput.value) || 0; });
         const out = await API.redistribuirPricing(id, { horasPara, protocolo: state.protocolo || null });
+        await exibirPepFyAtual();
         setSavedLine('Horas atualizadas e comprovantes gerados em ' + new Date().toLocaleString('pt-BR') + ' (#' + id + ').');
         const nomes = (out.anexos || []).map(a => a.filename).join(' e ');
         toast('Horas salvas. Comprovantes gerados: ' + (nomes || '2 arquivos') + '.', 'ok');

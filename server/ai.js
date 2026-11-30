@@ -268,30 +268,72 @@ function secaoResponsaveis(ctx) {
   });
 }
 
+// Número do Grupo Econômico determinístico (GE-XXXXX) a partir do nome do grupo.
+function numeroGE(grupo) {
+  if (!grupo) return null;
+  let h = 0; for (let i = 0; i < String(grupo).length; i++) { h = (h << 5) - h + String(grupo).charCodeAt(i); h |= 0; }
+  return 'GE-' + String(Math.abs(h) % 100000).padStart(5, '0');
+}
+
 // ---- Perfil A: abertura/complexo (01,02,03,04,13) — blocos estruturados completos ----
+// Traz TODOS os campos exigidos pela Engagement Pricing Tool (Seção 2 Cliente + Seção 3 Projeto),
+// para o operador preencher o formulário manualmente a partir do e-mail (projeto novo abre em branco).
 function emailHtmlPerfilA(servico, ctx, actors, anexos) {
   const r = remetente(ctx, actors);
   const d = dadosCompletos(servico, ctx);
   const secoes = [];
-  secoes.push(secaoHtml('Dados da Área e Cliente', {
+
+  // Área / PwC
+  secoes.push(secaoHtml('Dados da Área (PwC)', {
     'Empresa Contratada': ctx.empresaContratada, 'Escritório Contratado': ctx.escritorio,
     'LoS / Sub-LoS': [ctx.los, ctx.subLos].filter(Boolean).join(' / '),
-    'Razão Social': ctx.cliente, 'CNPJ': ctx.cnpj, 'Código do Cliente (BP)': formatBP(ctx.bpCliente, ctx.cliente),
-    'Sócio Responsável': ctx.socio, 'Gerente Responsável': ctx.gerente
+    'Business Unit': ctx.businessUnit, 'Centro de Custo': ctx.centroCusto
   }));
+
+  // Seção 2 da Pricing Tool — Dados do Cliente (todos os campos da tela).
+  secoes.push(secaoHtml('Dados do Cliente (Seção 2 da Pricing Tool)', {
+    'Cliente PwC Brasil (BP, Razão Social)': formatBP(ctx.bpCliente, ctx.cliente),
+    'CNPJ': ctx.cnpj,
+    'Cliente Network é o mesmo do Cliente PwC Brasil?': ctx.clienteNetworkMesmo || 'Sim',
+    'Grupo Econômico': ctx.grupoEconomico,
+    'Número do Grupo Econômico': ctx.numeroGrupoEconomico || numeroGE(ctx.grupoEconomico),
+    'Código da Indústria': ctx.industriaCod,
+    'Descrição da Indústria': ctx.industriaDesc,
+    'Indústria (Código • Descrição)': (ctx.industriaCod || ctx.industriaDesc) ? `${ctx.industriaCod || ''}${ctx.industriaCod && ctx.industriaDesc ? ' • ' : ''}${ctx.industriaDesc || ''}` : '',
+    'Município do Cliente Pagador / Local de Prestação': ctx.municipioPagador,
+    'Nome do Contato Principal do Cliente': ctx.contatoNome,
+    'E-mail do Contato': ctx.contatoEmail,
+    'E-mail Contas a Pagar': ctx.apEmail,
+    'Telefone do Contas a Pagar': ctx.apTelefone
+  }));
+
+  // Serviço-específico (campos do modal), quando houver.
   if (d.solicitacao) secoes.push(secaoHtml('Dados da Solicitação (' + servico.nome + ')', d.solicitacao));
-  if (d.projeto) {
-    // Garante consistência: o Link Salesforce referencia o MESMO Opportunity ID informado.
-    const proj = { ...d.projeto };
-    if (ctx.opportunityId) proj['Link Salesforce'] = `https://crm.corp/opp/${ctx.opportunityId}`;
-    secoes.push(secaoHtml('Projeto / Salesforce / Risk', proj));
-  }
+
+  // Seção 3 da Pricing Tool — Dados do Projeto / Salesforce / Risk (todos os campos da tela).
+  secoes.push(secaoHtml('Dados do Projeto / Salesforce / Risk (Seção 3 da Pricing Tool)', {
+    'Nome do Projeto Principal': ctx.nomeProjeto || (ctx.cliente ? ('Projeto ' + String(ctx.cliente).split(' ')[0]) : ''),
+    'Opportunity ID (18)': ctx.opportunityId,
+    'OPP Line Item': ctx.oppLineItem,
+    'Link Salesforce': ctx.opportunityId ? `https://crm.corp/opp/${ctx.opportunityId}` : ctx.linkSalesforce,
+    'Link/Status Risk': ctx.linkRisk ? (ctx.linkRisk + ' (Concluído/Aprovado)') : 'Concluído/Aprovado',
+    'Recorrente?': ctx.recorrente || 'Não',
+    'Sigiloso?': ctx.sigiloso || 'Não',
+    'Possui aceite do cliente?': ctx.possuiAceite || 'Sim',
+    'Abertura de pré-projeto?': ctx.aberturaPreProjeto || 'Não',
+    'Despesas incluídas?': ctx.despesasIncluidas,
+    'Perfil (PC/PI)': ctx.perfil || 'PC',
+    'Vigência (Início → Término)': [ctx.dataInicio, ctx.dataFim].filter(Boolean).join(' → '),
+    'Sócio Responsável': ctx.socio ? `${ctx.socio} <${emailLideranca(ctx.socio)}>` : '',
+    'Gerente Responsável': ctx.gerente ? `${ctx.gerente} <${emailLideranca(ctx.gerente)}>` : '',
+    'Projeto/PEP de referência': (ctx.pep || ctx.projeto) || ''
+  }));
+
   if (d.horas) {
     const h = {}; Object.entries(d.horas).forEach(([cat, hrs]) => { h[cat] = hrs + 'h'; });
-    secoes.push(secaoHtml('Equipe e Horas Estimadas (para a Pricing Tool)', h));
+    secoes.push(secaoHtml('Equipe e Horas Estimadas (para a Seção 5 da Pricing Tool)', h));
   }
   if (d.faturamento) {
-    // Sem divergência: o valor da proposta é o mesmo valor base do faturamento.
     secoes.push(secaoHtml('Condições de Faturamento (para a Pricing Tool)', d.faturamento));
   }
   secoes.push(secaoResponsaveis(ctx));   // e-mails do Sócio + Gerente + contato/financeiro do cliente

@@ -19,6 +19,7 @@ const API = {
   lookup: (tipo, q = '') => API.get('/api/lookup/' + tipo + (q ? '?q=' + encodeURIComponent(q) : '')),
   estruturaEscritorios: () => API.get('/api/estrutura-escritorios'),
   projetoOrigem: (codigo) => API.get('/api/projeto-origem/' + encodeURIComponent(String(codigo).trim())),
+  clienteProjetoAtivo: (nome) => API.get('/api/cliente-projeto-ativo?nome=' + encodeURIComponent(String(nome || '').trim())),
   criarChamado: (b) => API.post('/api/chamados', b),
   chamados: () => API.get('/api/chamados'),
   chamado: (p) => API.get('/api/chamados/' + p),
