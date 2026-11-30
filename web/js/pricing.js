@@ -701,6 +701,33 @@
     // Seção 5 — Distribuição de Horas
     // =========================================================
     section('5. Distribuição de Horas');
+
+    // Barra de atalho: importar as horas "Para" de um chamado de Redistribuição do PEP.
+    const importBar = el('div', { class: 'pt-auto-bar', style: 'margin:2px 0 8px;' }, [
+      el('span', { style: 'color:#6B7280; font-size:12px;', text: 'Redistribuição:' }),
+      el('input', { type: 'text', id: 'pt-import-chamado', placeholder: 'Protocolo do chamado 05 (7 dígitos)', style: 'height:30px; border:1px solid #D1D5DB; border-radius:4px; padding:0 8px; width:240px;' }),
+      el('button', { class: 'pt-btn-gray', text: '📥 Importar Horas de Chamado / Redistribuição', onclick: () => importarHorasChamado() })
+    ]);
+    main.appendChild(importBar);
+
+    // Importa a coluna "Para" (14 níveis) do chamado de Redistribuição e recalcula na hora.
+    async function importarHorasChamado() {
+      const inp = importBar.querySelector('#pt-import-chamado');
+      const prot = String((inp && inp.value || state.protocolo || '').toString()).trim();
+      if (!prot) { toast('Informe o protocolo do chamado de Redistribuição.', 'err'); return; }
+      try {
+        const plano = await API.redistribuicaoChamado(prot);
+        if (!plano || !Array.isArray(plano.linhas)) { toast('Chamado sem plano de redistribuição.', 'err'); return; }
+        let aplicadas = 0;
+        plano.linhas.forEach(l => {
+          const row = (state.hoursRows || []).find(r => r.cat === l.categoria);
+          if (row && l.para != null) { row.horasInput.value = l.para; aplicadas++; }
+        });
+        recalcHoras();
+        toast(`Horas importadas do chamado #${prot} (${aplicadas} categorias). Revise e clique em Salvar.`, 'ok');
+      } catch (e) { toast('Erro ao importar: ' + e.message, 'err'); }
+    }
+
     const hoursTable = el('table', { class: 'pt-hours' });
     hoursTable.appendChild(el('thead', {}, [el('tr', {}, ['Categoria do profissional', 'Horas', 'Taxa de custo', 'Taxa de venda', 'Custo CEM (R$)', 'Preço sugerido (R$)'].map(h => el('th', { text: h })))]));
     const hoursBody = el('tbody');
@@ -1092,8 +1119,28 @@
       });
     }
 
+    // Salva as horas atuais (mesmo com a Pricing APROVADA) e gera os 2 comprovantes atualizados
+    // (.xlsx de redistribuição + PDF espelho da Pricing). Registra a revisão sem travar a edição.
+    async function salvarAlteracoesHoras() {
+      try {
+        // 1) persiste a Pricing com o horas_json atual (preserva o status, inclusive Aprovada).
+        const id = await salvarRascunho(true);
+        if (!id) { toast('Não foi possível salvar a Pricing Tool.', 'err'); return; }
+        // 2) gera os 2 comprovantes a partir das horas salvas (horas "Para" = horas na tela).
+        const horasPara = {};
+        (state.hoursRows || []).forEach(r => { horasPara[r.cat] = Number(r.horasInput.value) || 0; });
+        const out = await API.redistribuirPricing(id, { horasPara, protocolo: state.protocolo || null });
+        setSavedLine('Horas atualizadas e comprovantes gerados em ' + new Date().toLocaleString('pt-BR') + ' (#' + id + ').');
+        const nomes = (out.anexos || []).map(a => a.filename).join(' e ');
+        toast('Horas salvas. Comprovantes gerados: ' + (nomes || '2 arquivos') + '.', 'ok');
+        // 3) oferece download imediato dos arquivos gerados.
+        (out.anexos || []).forEach(a => { if (a.caminho_rel) window.open('/api/pdf/' + a.caminho_rel, '_blank'); });
+      } catch (e) { toast('Erro ao salvar alterações: ' + e.message, 'err'); }
+    }
+
     main.appendChild(el('div', { class: 'pt-auto-bar' }, [
       el('button', { class: 'pt-btn-gray', text: 'Salvar Rascunho', onclick: () => salvarRascunho(false) }),
+      el('button', { class: 'pt-btn-orange', text: '💾 Salvar Alterações / Atualizar Horas', onclick: salvarAlteracoesHoras }),
       el('button', { class: 'pt-btn-orange', text: 'Salvar / Aprovar Pricing Tool', onclick: salvarAprovar }),
       el('button', { class: 'pt-btn-orange pt-btn-send', text: 'Enviar para aprovação (e-mail)', onclick: enviarAprovacao }),
       el('button', { class: 'pt-btn-white', text: 'Excluir', onclick: excluir })

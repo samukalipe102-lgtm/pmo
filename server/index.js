@@ -7,7 +7,7 @@ import http from 'node:http';
 import { initDb, getDb, nextSequence, peekSequence } from './db.js';
 import { initConfig, getConfig, saveConfig } from './config.js';
 import { initGmail, isConnected, getAuthUrl, exchangeCode, sendEmail, connectInteractive } from './gmail.js';
-import { initConclude, concluirChamado } from './conclude.js';
+import { initConclude, concluirChamado, planoRedistribuicaoDoChamado, gerarEvidenciasRedistribuicao, redistribuirPricing } from './conclude.js';
 import { SERVICES, getService, buildTree, distinctSelectors } from './catalog.js';
 import { gerarDemanda } from './demands.js';
 import { seedKb } from './kb.js';
@@ -343,6 +343,17 @@ export async function startServer({ userDataPath } = {}) {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // Redistribuição de Horas aplicada DIRETO na Pricing Tool: atualiza o horas_json com as horas
+  // "Para" por categoria (mesmo em Pricing Aprovada) e gera os 2 comprovantes (.xlsx + PDF).
+  // Body: { horasPara: {categoria: horas, ...}, motivo?, protocolo? }
+  app.post('/api/pricing/:id/redistribuir', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const out = await redistribuirPricing(req.params.id, { horasPara: b.horasPara || {}, motivo: b.motivo, protocolo: b.protocolo });
+      res.json(out);
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // ---------- Gmail OAuth ----------
   app.get('/api/gmail/status', (req, res) => {
     const c = getConfig();
@@ -455,6 +466,26 @@ export async function startServer({ userDataPath } = {}) {
         c.oppLineItem || null, projetoPepId, sent.gmail_thread_id || null, nowBR());
 
       res.json({ mode: sent.mode, subject: demanda.subject, anexos: demanda.attachments.map(a => a.filename), servico: demanda.servico.nome, threadId: sent.gmail_thread_id, file: sent.file });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ---------- Redistribuição de Horas (serviço 05) ----------
+  // Plano De/Para do chamado (para o botão "Importar Horas de Chamado" na Pricing Tool).
+  app.get('/api/chamados/:protocolo/redistribuicao', (req, res) => {
+    try {
+      const plano = planoRedistribuicaoDoChamado(req.params.protocolo);
+      if (!plano) return res.status(404).json({ error: 'Chamado não encontrado' });
+      res.json(plano);
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // Gera as evidências (.xlsx + Pricing PDF) sob demanda, DENTRO do app, e registra na auditoria.
+  // Body opcional: { atualizarPricing: boolean }
+  app.post('/api/chamados/:protocolo/gerar-evidencias', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const out = await gerarEvidenciasRedistribuicao(req.params.protocolo, { atualizarPricing: b.atualizarPricing !== false });
+      res.json(out);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 

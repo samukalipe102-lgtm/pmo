@@ -239,6 +239,27 @@
     const actionWrap = el('div', { style: 'margin-top:8px;' });
     root.appendChild(actionWrap);
 
+    // Serviço 05 — Redistribuição de Horas: geração dos comprovantes DENTRO do app (operador).
+    const ehRedistribuicao = ch.servico_id === 5 && /redistribui/i.test(JSON.stringify(ch.form_data || {}));
+    if (ehRedistribuicao) {
+      const box = el('fieldset', {}, [el('legend', { text: 'Redistribuição de Horas — Evidências' })]);
+      box.appendChild(el('div', { style: 'color:#555; margin-bottom:6px; font-size:12px;', text: 'Gere a planilha oficial (.xlsx) e o PDF da Pricing Tool atualizada com as novas horas. Os arquivos ficam disponíveis para download e já entram no envio da resposta.' }));
+      async function gerar(msg) {
+        try {
+          const out = await API.gerarEvidencias(protocolo, { atualizarPricing: true });
+          const nomes = (out.anexos || []).map(a => a.filename);
+          toast(msg + ' ' + (out.pricingAtualizada ? '(Pricing Tool atualizada)' : '(Pricing não localizada)'), 'ok');
+          (out.anexos || []).forEach(a => { if (a.caminho_rel) window.open('/api/pdf/' + a.caminho_rel, '_blank'); });
+          renderDetail(root, protocolo); // anexos 'gerado' aparecem no checklist de resposta
+        } catch (e) { toast('Erro ao gerar evidências: ' + e.message, 'err'); }
+      }
+      box.appendChild(el('div', { class: 'btn-row' }, [
+        el('button', { class: 'btn primary', text: '📊 Gerar Planilha de Redistribuição (.xlsx)', onclick: () => gerar('Planilha gerada.') }),
+        el('button', { class: 'btn', text: '📄 Gerar Pricing Tool Atualizada (.pdf)', onclick: () => gerar('Pricing Tool atualizada gerada.') })
+      ]));
+      actionWrap.appendChild(box);
+    }
+
     if (ch.status === 'Aberto') {
       actionWrap.appendChild(el('button', {
         class: 'btn primary', text: '✔ Confirmar Conclusão', onclick: async () => {

@@ -6,8 +6,7 @@ import * as docs from './pdf/docs.js';
 import { gerarNfsePdf } from './pdf/nfse.js';
 import { prestadorPara } from './empresas.js';
 import { normalizarEscritorio, parseEscritorio, ESCRITORIOS_OFICIAIS, entidadeDaEmpresa } from './escritorios-oficiais.js';
-import { planejarRedistribuicao, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME, CATEGORIAS_REDIST } from './redistribuicao.js';
-import { gerarPricingPdf } from './pdf/pricing.js';
+import { planejarRedistribuicao, horasAtuaisDoPricing } from './redistribuicao.js';
 import { getDb, nextSequence } from './db.js';
 import { garantirCliente } from './seed.js';
 import {
@@ -332,25 +331,6 @@ function dadosWriteOffCtx(ctx) {
   };
 }
 
-// Monta um objeto `data` de Pricing Tool refletindo as NOVAS horas da redistribuição
-// (para o PDF espelho da Pricing já atualizada). Preserva o valor total contratado.
-function pricingDataDaRedistribuicao(ctx, plano) {
-  const horas_json = plano.linhas.map(l => ({
-    categoria: l.categoria, horas: l.para, rate_custo: l.custo, rate_venda: l.venda,
-    custo_total: l.custoCemPara, honorario_linha: l.precoPara
-  }));
-  const totalHoras = plano.totais.totalPara;
-  const honorarioBruto = Number(ctx.valorProposta) || plano.totais.precoPara;
-  return {
-    los: ctx.los, subLos: ctx.subLos, businessUnit: ctx.businessUnit,
-    empresaContratada: ctx.empresaContratada, escritorioContratado: ctx.escritorio,
-    clientePwc: ctx.cliente, grupoEconomico: ctx.grupoEconomico, municipioPagador: ctx.municipioPagador,
-    opportunityId: ctx.opportunityId, perfil: ctx.perfil || 'PC', valorProposta: honorarioBruto,
-    totalHoras, honorarioBruto, taxaMedia: totalHoras > 0 ? honorarioBruto / totalHoras : 0,
-    horas_json, moeda: ctx.moeda || 'BRL', parcelas: [], somaPercentual: 100
-  };
-}
-
 // Mapeamento exato dos anexos por serviço (conforme especificação).
 async function anexosPorServico(id, ctx) {
   const A = (filename, content) => ({ filename, content, mime: 'application/pdf' });
@@ -378,20 +358,13 @@ async function anexosPorServico(id, ctx) {
         A('Justificativa_Aprovacao_PEP_Espelho.pdf', await docs.docAprovacao(ctx, { tipo: 'Justificativa e Aprovação de PEP Espelho', aprovador: ctx.socio, cargo: 'Sócio Responsável' })),
         A('Espelho_PEP_Original_SAP.pdf', await docs.docGenerico(ctx, { titulo: 'Espelho do PEP Original (SAP)', subtitulo: ctx.cliente, linhas: [['PEP Original', ctx.pep], ['Motivo da substituição', 'Correção de Escritório/Filial'], ['Nova Empresa', ctx.empresaEmissora], ['Novo Escritório', ctx.escritorioEmissor], ['Cliente', ctx.cliente]] }))
       ];
-    case 5: {
-      // Redistribuição de Horas: planilha .xlsx oficial (prova do De/Para) + PDF da Pricing Tool
-      // já atualizada com as novas horas, além da aprovação formal.
-      const plano = ctx.redistribuicao || planejarRedistribuicao(ctx);
-      const bp = String(ctx.bpCliente || '').replace(/\D/g, '').slice(-5);
-      const pepTag = String(ctx.pep || ctx.projeto || 'PEP').replace(/[^\w.-]/g, '');
-      const xlsx = await gerarXlsxRedistribuicao(ctx, plano);
-      const pricingPdf = await gerarPricingPdf(pricingDataDaRedistribuicao(ctx, plano), { status: 'APROVADA', protocolo: ctx.protocolo });
+    case 5:
+      // Redistribuição de Horas: o e-mail de ENTRADA traz apenas o texto estruturado (De/Para) e, no
+      // máximo, a autorização do Sócio/Gerente. A planilha .xlsx e o PDF da Pricing atualizada são
+      // gerados DENTRO do app pelo operador ao atender o chamado (nunca no e-mail de entrada).
       return [
-        { filename: `Redistribuicao_Horas_${pepTag}_${bp}.xlsx`, content: xlsx, mime: XLSX_MIME },
-        { filename: `Pricing_Tool_Atualizada_${pepTag}_${bp}.pdf`, content: pricingPdf, mime: 'application/pdf' },
         A('Aprovacao_Redistribuicao_Horas.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Redistribuição de Horas', aprovador: ctx.socio, cargo: 'Sócio Responsável' }))
       ];
-    }
     case 6:
       return [
         A('Autorizacao_Faturamento_Gerente.pdf', await docs.docGenerico(ctx, { titulo: 'Autorização de Faturamento (Nota de Honorários)', subtitulo: `Cliente: ${ctx.cliente}`, linhas: [

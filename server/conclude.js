@@ -9,7 +9,7 @@ import { gerarNfsePdf } from './pdf/nfse.js';
 import { gerarPricingPdf } from './pdf/pricing.js';
 import * as docs from './pdf/docs.js';
 import { prestadorPara } from './empresas.js';
-import { planejarRedistribuicao, aplicarNoHorasJson, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME } from './redistribuicao.js';
+import { planejarRedistribuicao, aplicarNoHorasJson, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME, CATEGORIAS_PRICING } from './redistribuicao.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
@@ -187,6 +187,9 @@ export async function concluirChamado(protocolo) {
     f.empresaEmissora = f.empresaEmissora || empresaCod;
     salvarProjetoPep(proj, 'projeto', f, protocolo, null);
     salvarProjetoPep(pep, 'pep_principal', f, protocolo, proj);
+    // Cria/vincula a Pricing Tool do PEP com as 14 categorias e horas iniciais (De) preenchidas,
+    // para que a seção 5 abra com dados (e a redistribuição tenha base), nunca zerada.
+    garantirPricingDoPep({ ...f, numeroProjeto: proj, codigoPep: pep, protocolo });
     anexos.push({ filename: `Confirmacao_Cadastro_PEP_${pep}.pdf`, mime: 'application/pdf',
       content: await docs.docConfirmacaoPep({
         ...f, protocolo, dataHora: resultado.dataHora, numeroProjeto: proj, codigoPep: pep,
@@ -378,18 +381,46 @@ function acharPricing(f, protocolo) {
   return null;
 }
 
-// Executa a redistribuição: atualiza horas_json na Pricing, gera .xlsx + PDF espelho, registra histórico.
-async function processarRedistribuicao(protocolo, f, resultado) {
+// Horas iniciais (De) de referência por categoria, para uma Pricing recém-criada na abertura do PEP.
+const HORAS_INICIAIS = { 'Partner': 4, 'Associate Partner': 6, 'Director 2': 8, 'Director 1': 10, 'Senior Manager 2': 12, 'Senior Manager 1': 16, 'Manager 2': 24, 'Manager 1': 30, 'Senior Associate 2': 50, 'Senior Associate 1': 60, 'Associate 2': 80, 'Associate 1': 90, 'Administrativo/Specialist': 20, 'Intern/Aprendiz': 40 };
+
+// Garante que o PEP tenha um registro de Pricing Tool com o horas_json das 14 categorias preenchido.
+// Não duplica: se já existir uma pricing para o PEP/cliente, não cria outra.
+export function garantirPricingDoPep(f) {
   const db = getDb();
+  const pep = f.codigoPep || f.numeroPep || f.pep;
+  if (!pep) return null;
+  const existente = acharPricing({ pep, cliente: f.cliente }, f.protocolo);
+  if (existente) return existente.id;
+  const horas_json = CATEGORIAS_PRICING.map(c => {
+    const h = HORAS_INICIAIS[c.categoria] || 0;
+    return { categoria: c.categoria, horas: h, rate_custo: c.custo, rate_venda: c.venda, custo_total: Math.round(h * c.custo * 100) / 100, honorario_linha: Math.round(h * c.venda * 100) / 100 };
+  });
+  const totalHoras = horas_json.reduce((s, r) => s + r.horas, 0);
+  const honorarioBruto = horas_json.reduce((s, r) => s + r.honorario_linha, 0);
+  const data = {
+    clientePwcBrasil: f.cliente, codigoProjetoPrincipal: pep,
+    empresaContratada: f.empresaEmissora || f.empresaContratada || null, escritorioContratado: f.escritorioGerente || f.escritorio || null,
+    los: f.los || 'TAX', subLos: f.subLos || null, opportunityId: f.opportunityId || null,
+    perfil: 'PC', valorProposta: Number(f.valorBruto) || honorarioBruto,
+    socioProjeto: f.socio || null, gerenteProjeto: f.gerente || null,
+    expectativaInicio: f.dataInicio || null, expectativaTermino: f.dataFim || null,
+    horas_json, totalHoras, honorarioBruto, taxaMedia: totalHoras > 0 ? honorarioBruto / totalHoras : 0,
+    parcelas: [], somaPercentual: 0
+  };
+  const info = db.prepare('INSERT INTO pricing (protocolo,status,data,criado_em,atualizado_em) VALUES (?,?,?,?,?)')
+    .run(f.protocolo || null, 'Rascunho', JSON.stringify(data), nowBR(), nowBR());
+  return info.lastInsertRowid;
+}
+
+// Monta o ctx + o plano De/Para de redistribuição a partir do form_data do chamado 05 e da Pricing.
+function montarContextoRedistribuicao(f, protocolo) {
   const pep = pepDoChamado(f) || 'PC.008.0004125-B.001';
   const pricing = acharPricing(f, protocolo);
   const horasJsonAtual = pricing && Array.isArray(pricing.data.horas_json) ? pricing.data.horas_json : [];
   const horasDe = horasJsonAtual.length ? horasAtuaisDoPricing(horasJsonAtual) : (f.horasDe || null);
-
-  // Sócio/gerente: do form_data ou da base única de liderança.
-  const socio = f.socio || f.socioAtual || resultado.socio || '—';
+  const socio = f.socio || f.socioAtual || '—';
   const gerente = f.gerente || f.gerenteAtual || '—';
-
   const ctx = {
     cliente: f.cliente, bpCliente: f.bp || f.numeroCliente, cnpj: f.cnpj,
     grupoEconomico: f.grupoEconomico, industriaDesc: f.industriaDesc, industriaCod: f.industriaCod,
@@ -405,36 +436,52 @@ async function processarRedistribuicao(protocolo, f, resultado) {
     dataInicio: f.dataInicio || (pricing && pricing.data.expectativaInicio),
     dataFim: f.dataFim || (pricing && pricing.data.expectativaTermino),
     valorProposta: (pricing && Number(pricing.data.valorProposta)) || Number(f.valorBruto) || 0,
-    moeda: 'BRL',
+    moeda: 'BRL', municipioPagador: f.municipioPagador,
     motivoRedistribuicao: f.motivoRedistribuicao || f.justificativa,
     horasDe
   };
-
-  // Usa o plano já informado no chamado (se houver) ou gera um determinístico.
   const plano = (f.redistribuicao && Array.isArray(f.redistribuicao.linhas)) ? f.redistribuicao : planejarRedistribuicao(ctx);
+  return { ctx, plano, pricing, horasJsonAtual };
+}
 
-  // 1) Atualiza o horas_json da Pricing Tool (preservando taxas e demais categorias).
-  if (pricing) {
+// Devolve só o plano De/Para (para o botão "Importar Horas de Chamado" e o GET).
+export function planoRedistribuicaoDoChamado(protocolo) {
+  const db = getDb();
+  const ch = db.prepare('SELECT * FROM chamados WHERE protocolo = ?').get(protocolo);
+  if (!ch) return null;
+  // Se já concluído, usa o De/Para oficial gravado na conclusão.
+  const conc = ch.conclusao ? JSON.parse(ch.conclusao) : null;
+  if (conc && conc.redistribuicao && Array.isArray(conc.redistribuicao.para)) {
+    return {
+      pep: conc.redistribuicao.pep,
+      linhas: conc.redistribuicao.para.map((p, i) => ({ categoria: p.categoria, de: (conc.redistribuicao.de[i] || {}).horas, para: p.horas })),
+      equilibrado: conc.redistribuicao.equilibrado, fonte: 'conclusao'
+    };
+  }
+  const f = JSON.parse(ch.form_data || '{}');
+  const { plano } = montarContextoRedistribuicao(f, protocolo);
+  return { pep: pepDoChamado(f), linhas: plano.linhas.map(l => ({ categoria: l.categoria, de: l.de, para: l.para })), equilibrado: plano.equilibrado, fonte: 'plano' };
+}
+
+// Gera as DUAS evidências (.xlsx + Pricing PDF) para um ctx+plano. Opcionalmente atualiza o horas_json.
+async function montarEvidencias({ ctx, plano, pricing, horasJsonAtual }, { atualizarPricing = true } = {}) {
+  const db = getDb();
+  const out = { pricingAtualizada: false, pricingId: null };
+  if (atualizarPricing && pricing) {
     const novoHorasJson = aplicarNoHorasJson(horasJsonAtual, plano);
     const totalHoras = novoHorasJson.reduce((s, r) => s + (Number(r.horas) || 0), 0);
     const honorarioBruto = novoHorasJson.reduce((s, r) => s + (Number(r.honorario_linha) || 0), 0);
     const novaData = { ...pricing.data, horas_json: novoHorasJson, totalHoras, honorarioBruto, taxaMedia: totalHoras > 0 ? honorarioBruto / totalHoras : 0 };
     db.prepare('UPDATE pricing SET data=?, atualizado_em=? WHERE id=?').run(JSON.stringify(novaData), nowBR(), pricing.id);
-    resultado.pricingId = pricing.id;
-    resultado.pricingAtualizada = true;
+    out.pricingAtualizada = true; out.pricingId = pricing.id;
     ctx.valorProposta = ctx.valorProposta || honorarioBruto;
-  } else {
-    resultado.pricingAtualizada = false;
-    resultado.aviso = 'Pricing Tool do PEP não localizada — planilha gerada, mas horas_json não foi atualizado.';
   }
-
-  // 2) Planilha .xlsx oficial (prova) + 3) PDF espelho da Pricing atualizada.
   const bp = String(ctx.bpCliente || '').replace(/\D/g, '').slice(-5) || '00000';
-  const pepTag = String(pep).replace(/[^\w.-]/g, '');
+  const pepTag = String(ctx.pep || 'PEP').replace(/[^\w.-]/g, '');
   const xlsx = await gerarXlsxRedistribuicao(ctx, plano);
   const pricingData = (pricing && pricing.data) ? { ...pricing.data } : {
     los: ctx.los, subLos: ctx.subLos, empresaContratada: ctx.empresaContratada, escritorioContratado: ctx.escritorio,
-    clientePwc: ctx.cliente, grupoEconomico: ctx.grupoEconomico, municipioPagador: f.municipioPagador,
+    clientePwc: ctx.cliente, grupoEconomico: ctx.grupoEconomico, municipioPagador: ctx.municipioPagador,
     opportunityId: ctx.opportunityId, perfil: 'PC', valorProposta: ctx.valorProposta,
     horas_json: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.para, rate_custo: l.custo, rate_venda: l.venda, custo_total: l.custoCemPara, honorario_linha: l.precoPara })),
     totalHoras: plano.totais.totalPara, honorarioBruto: plano.totais.precoPara,
@@ -442,26 +489,109 @@ async function processarRedistribuicao(protocolo, f, resultado) {
     moeda: 'BRL', parcelas: [], somaPercentual: 100
   };
   pricingData.clientePwc = pricingData.clientePwc || pricingData.clientePwcBrasil || ctx.cliente;
-  const pricingPdf = await gerarPricingPdf(pricingData, { status: 'APROVADA', protocolo });
-
-  // Histórico da alteração no próprio chamado (resultado -> conclusao).
-  resultado.redistribuicao = {
-    pep, de: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.de })),
+  const pricingPdf = await gerarPricingPdf(pricingData, { status: 'APROVADA', protocolo: ctx.protocolo });
+  out.anexos = [
+    { filename: `Redistribuicao_Horas_${pepTag}_${bp}.xlsx`, content: xlsx, mime: XLSX_MIME },
+    { filename: `Pricing_Tool_Atualizada_${pepTag}_${bp}.pdf`, content: pricingPdf, mime: 'application/pdf' }
+  ];
+  out.historico = {
+    pep: ctx.pep, de: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.de })),
     para: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.para })),
     variacaoHoras: plano.totais.variacaoHoras, equilibrado: plano.equilibrado,
-    valorContratado: plano.totais.precoPara, motivo: plano.motivo,
-    aprovacao: `${plano.socio} / ${plano.gerente}`
+    valorContratado: plano.totais.precoPara, motivo: plano.motivo, aprovacao: `${plano.socio} / ${plano.gerente}`
   };
-
-  return {
-    anexos: [
-      { filename: `Redistribuicao_Horas_${pepTag}_${bp}.xlsx`, content: xlsx, mime: XLSX_MIME },
-      { filename: `Pricing_Tool_Atualizada_${pepTag}_${bp}.pdf`, content: pricingPdf, mime: 'application/pdf' }
-    ]
-  };
+  return out;
 }
 
-async function persistAnexo(protocolo, a) {
+// Executa a redistribuição na conclusão: atualiza horas_json, gera .xlsx + PDF espelho, registra histórico.
+async function processarRedistribuicao(protocolo, f, resultado) {
+  const contexto = montarContextoRedistribuicao(f, protocolo);
+  contexto.ctx.protocolo = protocolo;
+  const ev = await montarEvidencias(contexto, { atualizarPricing: true });
+  resultado.pricingId = ev.pricingId;
+  resultado.pricingAtualizada = ev.pricingAtualizada;
+  if (!ev.pricingAtualizada) resultado.aviso = 'Pricing Tool do PEP não localizada — planilha gerada, mas horas_json não foi atualizado.';
+  resultado.redistribuicao = ev.historico;
+  return { anexos: ev.anexos };
+}
+
+// Aplica a redistribuição a partir da própria Pricing Tool (id), com as horas "Para" por categoria.
+// Atualiza o horas_json, gera e persiste os 2 comprovantes e devolve os registros + totais.
+// Usado por POST /api/pricing/:id/redistribuir.
+export async function redistribuirPricing(pricingId, { horasPara = {}, motivo, protocolo } = {}) {
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM pricing WHERE id=?').get(pricingId);
+  if (!row) throw new Error('Pricing Tool não encontrada');
+  const data = JSON.parse(row.data || '{}');
+  const horasJsonAtual = Array.isArray(data.horas_json) ? data.horas_json : [];
+  const horasDe = horasAtuaisDoPricing(horasJsonAtual);
+
+  // Plano a partir das horas "Para" informadas (fallback: mantém De quando a categoria não vier).
+  const planoLinhas = CATEGORIAS_PRICING.map(c => {
+    const de = Math.round(Number(horasDe[c.categoria]) || 0);
+    const paraInf = horasPara[c.categoria];
+    const para = Math.max(0, Math.round(paraInf != null && paraInf !== '' ? Number(paraInf) : de));
+    const r2 = n => Math.round(n * 100) / 100;
+    return { categoria: c.categoria, custo: c.custo, venda: c.venda, de, para, variacao: para - de, custoCemDe: r2(de * c.custo), custoCemPara: r2(para * c.custo), precoDe: r2(de * c.venda), precoPara: r2(para * c.venda), variacaoValor: r2((para - de) * c.venda) };
+  });
+  const r2 = n => Math.round(n * 100) / 100;
+  const totais = {
+    totalDe: planoLinhas.reduce((s, l) => s + l.de, 0), totalPara: planoLinhas.reduce((s, l) => s + l.para, 0),
+    custoCemDe: r2(planoLinhas.reduce((s, l) => s + l.custoCemDe, 0)), custoCemPara: r2(planoLinhas.reduce((s, l) => s + l.custoCemPara, 0)),
+    precoDe: r2(planoLinhas.reduce((s, l) => s + l.precoDe, 0)), precoPara: r2(planoLinhas.reduce((s, l) => s + l.precoPara, 0))
+  };
+  totais.variacaoHoras = totais.totalPara - totais.totalDe;
+  totais.deltaValor = r2(totais.precoPara - totais.precoDe);
+  const equilibrado = Math.abs(totais.deltaValor) <= Math.max(1, totais.precoDe * 0.02);
+  const socio = data.socioProjeto || data.socio || '—', gerente = data.gerenteProjeto || data.gerente || '—';
+  const plano = {
+    linhas: planoLinhas, totais, equilibrado,
+    motivo: motivo || 'Redistribuição de horas aplicada diretamente na Engagement Pricing Tool.',
+    impactoFaturamento: equilibrado ? 'Sem impacto no faturamento total (remanejamento neutro).' : 'Variação líquida de valor — revisar.',
+    socio, gerente, socioEmail: emailLideranca(socio), gerenteEmail: emailLideranca(gerente)
+  };
+
+  const pep = data.codigoProjetoPrincipal || data.pep || data.chamadoBsFinancas || 'PEP';
+  const ctx = {
+    cliente: data.clientePwcBrasil || data.clientePwc, bpCliente: data.clienteNetwork || data.bp, cnpj: data.cnpj,
+    grupoEconomico: data.grupoEconomico, pep, projeto: String(pep).split('-B.')[0],
+    nomeProjeto: data.nomeProjetoPrincipal, perfil: data.perfil || 'PC',
+    empresaContratada: data.empresaContratada, escritorio: data.escritorioContratado,
+    los: data.los, subLos: data.subLos, centroCusto: data.centroCusto,
+    socio, gerente, socioEmail: emailLideranca(socio), gerenteEmail: emailLideranca(gerente),
+    opportunityId: data.opportunityId, dataInicio: data.expectativaInicio, dataFim: data.expectativaTermino,
+    valorProposta: Number(data.valorProposta) || totais.precoPara, moeda: data.moedaFaturamento || 'BRL', protocolo: protocolo || row.protocolo
+  };
+  const ev = await montarEvidencias({ ctx, plano, pricing: { id: pricingId, data }, horasJsonAtual }, { atualizarPricing: true });
+  // Persiste os comprovantes sob o protocolo do chamado (se houver) ou sob a tag da pricing.
+  const tag = protocolo || row.protocolo || ('PRICING' + pricingId);
+  const saved = [];
+  for (const a of ev.anexos) saved.push(await persistAnexo(tag, a));
+  return { pricingId, anexos: saved, totais, equilibrado, historico: ev.historico };
+}
+
+// Gera as evidências sob demanda (botão no chamado), persiste em disco+auditoria e devolve os registros.
+// Usado por POST /api/chamados/:protocolo/gerar-evidencias.
+export async function gerarEvidenciasRedistribuicao(protocolo, { atualizarPricing = true } = {}) {
+  const db = getDb();
+  const ch = db.prepare('SELECT * FROM chamados WHERE protocolo = ?').get(protocolo);
+  if (!ch) throw new Error('Chamado não encontrado');
+  const f = JSON.parse(ch.form_data || '{}');
+  const contexto = montarContextoRedistribuicao(f, protocolo);
+  contexto.ctx.protocolo = protocolo;
+  const ev = await montarEvidencias(contexto, { atualizarPricing });
+  const saved = [];
+  for (const a of ev.anexos) saved.push(await persistAnexo(protocolo, a));
+  // Registra na timeline e guarda o histórico no chamado (merge com a conclusão existente).
+  let conc = {}; try { conc = JSON.parse(ch.conclusao || '{}'); } catch {}
+  conc.redistribuicao = ev.historico; conc.pricingAtualizada = ev.pricingAtualizada; conc.pricingId = ev.pricingId;
+  db.prepare('UPDATE chamados SET conclusao=? WHERE protocolo=?').run(JSON.stringify(conc), protocolo);
+  db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao,meta) VALUES (?,?,?,?,?)')
+    .run(protocolo, nowBR(), 'evidencias', 'Evidências de Redistribuição geradas no app', JSON.stringify({ pricingAtualizada: ev.pricingAtualizada, anexos: saved.map(s => s.filename) }));
+  return { anexos: saved, pricingAtualizada: ev.pricingAtualizada, pricingId: ev.pricingId, historico: ev.historico };
+}
+
+export async function persistAnexo(protocolo, a) {
   const db = getDb();
   const rel = path.join('pdfs', `${protocolo}_${a.filename}`);
   fs.writeFileSync(path.join(dataDir, rel), a.content);
