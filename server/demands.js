@@ -51,7 +51,7 @@ function tel() { const n = () => Math.floor(Math.random() * 10); return `(11) 9$
 function emailDe(nome, dominio) { return nome.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@' + dominio; }
 function dominioDe(cliente) { return cliente.toLowerCase().normalize('NFD').replace(/[^a-z]/g, '').slice(0, 12) + '.com.br'; }
 function dataFutura(dias) { const d = new Date(Date.now() + dias * 86400000); return d.toLocaleDateString('pt-BR'); }
-function empresaDoCodigo(codigo) { const m = String(codigo || '').match(/^PC\.(\d{3})\./); return m ? '0' + m[1] : null; }
+function empresaDoCodigo(codigo) { const m = String(codigo || '').match(/^(?:PC|PI)\.(\d{3})\./); return m ? '0' + m[1] : null; }
 // Cidade - UF real de um escritório (reconhece o formato oficial "PWCRV SP" e os legados).
 function filialComUf(f) {
   const p = parseEscritorio(f);
@@ -157,8 +157,8 @@ export async function gerarDemanda(servicoId) {
   if (fonte && fonte.pep) {
     // TODOS os dados vêm do MESMO registro persistido (vínculo 1-para-1, sem sortear nada).
     const p = fonte.pep;
-    projetoBase = String(p.codigo).split('-B.')[0];
-    pepCompleto = String(p.codigo).includes('-B.') ? p.codigo : `${projetoBase}-B.001`;
+    projetoBase = String(p.codigo).split(/-[BI]\./)[0];
+    pepCompleto = /-[BI]\./.test(String(p.codigo)) ? p.codigo : `${projetoBase}-B.001`;
     cli = { nome: p.cliente, cnpj: p.cnpj || (fonte.cliente && fonte.cliente.cnpj) || '', grupo: p.grupo_economico || (fonte.cliente && fonte.cliente.grupo_economico) || ('Grupo ' + String(p.cliente || '').split(' ')[0]), ind: 0 };
     const cm = CLIENTES.find(c => c.nome === p.cliente); if (cm) { cli.ind = cm.ind; cli.cnpj = cli.cnpj || cm.cnpj; cli.grupo = cli.grupo || cm.grupo; }
     socio = p.socio || pickSocioDb();
@@ -194,7 +194,7 @@ export async function gerarDemanda(servicoId) {
     empresa = pick(EMPRESAS_SEED);
     filial = pick(FILIAIS);
     existente = pickExistingProjeto();
-    projetoBase = existente?.codigo ? String(existente.codigo).split('-B.')[0] : null;
+    projetoBase = existente?.codigo ? String(existente.codigo).split(/-[BI]\./)[0] : null;
     pepCompleto = existente?.codigo || null;
     bpCliente = bpDe(cli.nome);
   }

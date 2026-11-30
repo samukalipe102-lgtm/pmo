@@ -174,11 +174,11 @@ export async function startServer({ userDataPath } = {}) {
   // faturamento herdar e travar a NF na filial correta).
   app.get('/api/projeto-origem/:codigo', (req, res) => {
     const codigo = String(req.params.codigo).trim();
-    const base = codigo.split('-B.')[0];
+    const base = codigo.split(/-[BI]\./)[0];
     const row = db.prepare("SELECT codigo,tipo,cliente,socio,gerente,escritorio,empresa FROM projetos_peps WHERE codigo=? OR codigo=? OR codigo LIKE ? ORDER BY (tipo='projeto') DESC LIMIT 1")
-      .get(codigo, base, base + '-B.%');
+      .get(codigo, base, base + '-%');
     if (!row) return res.json({ found: false });
-    const empresa = row.empresa || ('0' + (base.match(/^PC\.(\d{3})\./)?.[1] || '008'));
+    const empresa = row.empresa || ('0' + (base.match(/^(?:PC|PI)\.(\d{3})\./)?.[1] || '008'));
     const esc = resolveEscritorio(row.escritorio) || resolveEscritorio('São Paulo');
     const prest = prestadorPara(empresa, row.escritorio);
     // BP do cliente (derivado de forma estável do nome, para o modal de faturamento).

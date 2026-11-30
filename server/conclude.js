@@ -9,6 +9,7 @@ import { gerarNfsePdf } from './pdf/nfse.js';
 import { gerarPricingPdf } from './pdf/pricing.js';
 import * as docs from './pdf/docs.js';
 import { prestadorPara } from './empresas.js';
+import { parseEscritorio, entidadeDaEmpresa } from './escritorios-oficiais.js';
 import { planejarRedistribuicao, aplicarNoHorasJson, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME, CATEGORIAS_PRICING } from './redistribuicao.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 
@@ -18,12 +19,12 @@ const nowBR = () => new Date().toLocaleString('pt-BR');
 function origemProjetoPep(codigo) {
   if (!codigo) return null;
   const db = getDb();
-  const base = String(codigo).split('-B.')[0];
+  const base = String(codigo).split(/-[BI]\./)[0];
   // Prioriza o match EXATO do código informado; só então cai para o projeto base.
   const exato = db.prepare("SELECT escritorio, empresa, los, cliente, socio, gerente FROM projetos_peps WHERE codigo = ?").get(codigo);
   if (exato) return exato;
   const row = db.prepare("SELECT escritorio, empresa, los, cliente, socio, gerente FROM projetos_peps WHERE codigo = ? OR codigo LIKE ? ORDER BY (tipo='projeto') DESC LIMIT 1")
-    .get(base, base + '-B.%');
+    .get(base, base + '-%');
   return row || null;
 }
 
@@ -53,7 +54,7 @@ function salvarProjetoPep(codigo, tipo, f, protocolo, pai) {
   let contatoNome = f.contatoNome || null, contatoEmail = f.contatoEmail || null, contatoTel = f.contatoTelefone || f.apTelefone || null, finEmail = f.apEmail || f.financeiroEmail || null;
   if (pai) {
     // PEP apoio/espelho herda do pai os campos que não vieram no form (vínculo 1-para-1).
-    const orig = db.prepare('SELECT * FROM projetos_peps WHERE codigo = ? OR codigo LIKE ? ORDER BY (tipo=\'projeto\') DESC LIMIT 1').get(pai, pai + '-B.%');
+    const orig = db.prepare('SELECT * FROM projetos_peps WHERE codigo = ? OR codigo LIKE ? ORDER BY (tipo=\'projeto\') DESC LIMIT 1').get(pai, pai + '-%');
     if (orig) {
       escritorio = escritorio || orig.escritorio; empresa = empresa || orig.empresa;
       cnpj = cnpj || orig.cnpj; bp = bp || orig.bp; opp = opp || orig.opportunity_id; oppLine = oppLine || orig.opp_line_item;
@@ -75,22 +76,36 @@ function salvarProjetoPep(codigo, tipo, f, protocolo, pai) {
 
 // A parte "0XX" do código PC.0XX.xxxxxxx é o código da empresa contratada.
 function empresaDeCodigo(codigo) {
-  const m = String(codigo || '').match(/^PC\.(\d{3})\./);
+  const m = String(codigo || '').match(/^(?:PC|PI)\.(\d{3})\./);
   if (!m) return '0008';
   return '0' + m[1]; // PC.008 -> 0008
 }
 
-function novoNumeroProjeto(empresaCod) {
-  const seq = nextSequence('projeto'); // sequencial único (começa em 9000)
-  const pref = String(empresaCod || '0008').replace(/^0/, ''); // '0008' -> '008'
-  return `PC.${pref.padStart(3, '0')}.${String(seq).padStart(7, '0')}`;
+// Gera o NÚMERO-BASE do Projeto/PEP no padrão oficial:
+//   [PERFIL].[COD_EMPRESA].000[4 dígitos aleatórios 1000-9999]
+// Ex.: PC.008.0007394 — com 4 dígitos TOTALMENTE aleatórios (nunca sequência fixa),
+// verificando no SQLite que o número-base ainda não existe (jamais repete um PEP cadastrado).
+function novoNumeroProjeto(empresaCod, perfil = 'PC') {
+  const db = getDb();
+  const pref = String(empresaCod || '0008').replace(/^0+/, '').padStart(3, '0').slice(-3); // '0008' -> '008'
+  const perf = /^PI$/i.test(perfil) ? 'PI' : 'PC';
+  for (let tent = 0; tent < 500; tent++) {
+    const rand = 1000 + Math.floor(Math.random() * 9000);      // 1000..9999 (4 dígitos)
+    const base = `${perf}.${pref}.000${rand}`;                  // ...000XXXX (7 dígitos após o ponto)
+    const existe = db.prepare("SELECT 1 FROM projetos_peps WHERE codigo = ? OR codigo LIKE ? LIMIT 1").get(base, base + '-%');
+    if (!existe) return base;
+  }
+  // Fallback improvável (todas as 9000 combinações usadas para a entidade): amplia o espaço.
+  return `${perf}.${pref}.000${1000 + Math.floor(Math.random() * 9000)}-${Date.now().toString().slice(-3)}`;
 }
 
-// Mapeia o escritório/filial escolhido no form para o código de empresa contratada.
+// Mapeia o escritório/filial escolhido no form para o código de empresa contratada (5 entidades oficiais).
+// O escritório oficial "PWCSC SP"/"PWCRV PR"... carrega a entidade legal no prefixo.
 function empresaDoEscritorio(escritorio) {
-  const e = String(escritorio || '').toLowerCase();
-  if (e.includes('curitiba')) return '0001';
-  if (e.includes('belo horizonte')) return '0012';
+  const p = parseEscritorio(escritorio);
+  if (p) return p.empresaCodigo;
+  const ent = entidadeDaEmpresa(escritorio);
+  if (ent) return ent.codigo;
   return '0008';
 }
 
@@ -142,25 +157,40 @@ function resolverPepAlvo(codigo, situacao) {
   if (codigo) {
     const exato = db.prepare('SELECT * FROM projetos_peps WHERE codigo=? AND situacao=?').get(String(codigo).trim(), situacao);
     if (exato) return exato;
-    const base = String(codigo).split('-B.')[0];
-    const porBase = db.prepare("SELECT * FROM projetos_peps WHERE (codigo=? OR codigo LIKE ?) AND situacao=? ORDER BY (codigo LIKE '%-B.%') DESC LIMIT 1").get(base, base + '-B.%', situacao);
+    const base = String(codigo).split(/-[BI]\./)[0];
+    const porBase = db.prepare("SELECT * FROM projetos_peps WHERE (codigo=? OR codigo LIKE ?) AND situacao=? ORDER BY (codigo LIKE '%-B.%') DESC LIMIT 1").get(base, base + '-%', situacao);
     if (porBase) return porBase;
   }
   // Prioriza PEP do próprio operador (protocolo != null) e mais recente, na situação exigida.
   return db.prepare("SELECT * FROM projetos_peps WHERE situacao=? AND codigo LIKE '%-B.%' ORDER BY (protocolo IS NOT NULL) DESC, id DESC LIMIT 1").get(situacao)
     || db.prepare('SELECT * FROM projetos_peps WHERE situacao=? ORDER BY (protocolo IS NOT NULL) DESC, id DESC LIMIT 1').get(situacao);
 }
+// Número-base (sem sufixo) de um Projeto/PEP: "PC.008.0007394-B.001" -> "PC.008.0007394".
+function baseDoPep(codigo) { return String(codigo || '').split(/-[BI]\./)[0]; }
+
+// Próximo PEP Apoio/Espelho: MESMO número-base do Principal, só o sufixo B.00X incrementa.
+// Sufixos permitidos: B.001 (Principal), B.002/B.003... (Apoio/Espelho), I.001 (Despesas).
 function proximoPepApoio(projetoPrincipal) {
   const db = getDb();
-  // projetoPrincipal pode ser PC.008.0004125 ou PC.008.0004125-B.001
-  const base = projetoPrincipal.split('-B.')[0];
+  const base = baseDoPep(projetoPrincipal);
   const existentes = db.prepare("SELECT codigo FROM projetos_peps WHERE codigo LIKE ?").all(base + '-B.%');
   let max = 1;
   for (const e of existentes) {
-    const n = parseInt(e.codigo.split('-B.')[1], 10);
+    const n = parseInt((e.codigo.split('-B.')[1] || '0'), 10);
     if (n > max) max = n;
   }
   return `${base}-B.${String(max + 1).padStart(3, '0')}`;
+}
+
+// PEP de Despesas: mesmo número-base do Principal com sufixo I.001 (único por base).
+function pepDespesas(projetoPrincipal) {
+  const db = getDb();
+  const base = baseDoPep(projetoPrincipal);
+  for (let n = 1; n < 1000; n++) {
+    const cod = `${base}-I.${String(n).padStart(3, '0')}`;
+    if (!db.prepare('SELECT 1 FROM projetos_peps WHERE codigo=?').get(cod)) return cod;
+  }
+  return `${base}-I.001`;
 }
 
 export async function concluirChamado(protocolo) {
@@ -180,7 +210,7 @@ export async function concluirChamado(protocolo) {
     // Pricing Tool e da demanda_recebida do MESMO cliente — para nada sair com "-".
     completarDadosAbertura(f);
     const empresaCod = empresaDoEscritorio(f.escritorioGerente || f.escritorio) || '0008';
-    const proj = novoNumeroProjeto(empresaCod);
+    const proj = novoNumeroProjeto(empresaCod, f.perfil || f.perfilProjeto);
     const pep = `${proj}-B.001`;
     resultado.numeroProjeto = proj;
     resultado.codigoPep = pep;
@@ -248,7 +278,7 @@ export async function concluirChamado(protocolo) {
 
   // ---- PEP Apoio (03) ----
   if (ch.servico_id === 3) {
-    const principal = f.projetoPrincipal || 'PC.008.0004125-B.001';
+    const principal = f.projetoPrincipal || f.pep || f.codigoPep || (novoNumeroProjeto(empresaDoEscritorio(f.escritorio), f.perfil) + '-B.001');
     const novo = proximoPepApoio(principal);
     resultado.projetoPrincipal = principal;
     resultado.codigoPep = novo;
@@ -259,9 +289,9 @@ export async function concluirChamado(protocolo) {
 
   // ---- PEP Espelho (04) ----
   if (ch.servico_id === 4) {
-    const original = f.projetoOriginal || 'PC.047.608862-B.868';
-    const base = original.split('-B.')[0];
-    const novo = `${base}-B.${String(parseInt((original.split('-B.')[1] || '868'), 10) + 1).padStart(3, '0')}`;
+    const original = f.projetoOriginal || f.pep || f.codigoPep || novoNumeroProjeto(empresaDoEscritorio(f.escritorio), f.perfil) + '-B.001';
+    const base = baseDoPep(original);
+    const novo = proximoPepApoio(original); // mesmo número-base, próximo sufixo B.00X
     resultado.projetoOriginal = original;
     resultado.codigoPep = novo;
     resultado.instrucao = 'PEP Espelho criado com sucesso. Favor providenciar a transferência dos lançamentos do PEP anterior e solicitar o encerramento do PEP original.';
@@ -277,7 +307,7 @@ export async function concluirChamado(protocolo) {
     // Bloqueio: não fatura PEP Encerrado (reabra antes via serviço 12).
     const codPep = f.numeroPep || f.codigoPep || f.numeroProjeto;
     if (codPep) {
-      const st = db.prepare('SELECT situacao FROM projetos_peps WHERE codigo=? OR codigo LIKE ? ORDER BY (codigo=?) DESC LIMIT 1').get(codPep, String(codPep).split('-B.')[0] + '-B.%', codPep);
+      const st = db.prepare('SELECT situacao FROM projetos_peps WHERE codigo=? OR codigo LIKE ? ORDER BY (codigo=?) DESC LIMIT 1').get(codPep, String(codPep).split(/-[BI]\./)[0] + '-%', codPep);
       if (st && st.situacao === 'Encerrado') throw new Error(`O PEP ${codPep} está ENCERRADO e não pode ser faturado. Solicite a Reabertura (serviço 12) antes de emitir a NF.`);
     }
     const num = String(nextSequence('nfse')).padStart(7, '0'); // 0000143...

@@ -247,8 +247,8 @@ function seedSequences() {
   up.run('protocolo', 2566660);
   // NFS-e comeca em 0000142; primeira emissao gera 0000143.
   up.run('nfse', 142);
-  // Sequenciais de projeto (parte numerica apos PC.008.)
-  // Começa acima dos códigos do seed (0004125, 0005320, 0008910) para não colidir.
+  // (Legado) sequencial de projeto — o número do PEP agora é 000+4 dígitos ALEATÓRIOS
+  // (server/conclude.js novoNumeroProjeto), com unicidade verificada no banco. Mantido por compat.
   up.run('projeto', 9000);
 }
 
