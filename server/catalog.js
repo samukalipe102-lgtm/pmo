@@ -4,6 +4,10 @@
 //
 // tipos de campo: text | textarea | select | date | checkbox | number | money | lookup
 // lookup = campo de código com tamborzinho (consulta) + borracha (limpar).
+import { ESCRITORIOS_OFICIAIS } from './escritorios-oficiais.js';
+
+// Opções oficiais de Escritório (formato "PREFIXO SIGLA") compartilhadas pelos formulários.
+const ESCRITORIOS_OPCOES = ESCRITORIOS_OFICIAIS.map(e => e.escritorio);
 
 export const SERVICES = [
   {
@@ -20,7 +24,7 @@ export const SERVICES = [
       { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true },
       { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
       { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT', 'ADV DEALS'] },
-      { key: 'escritorio', label: 'Escritório', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas', 'Ribeirão Preto'] },
+      { key: 'escritorio', label: 'Escritório', type: 'select', required: true, options: ESCRITORIOS_OPCOES },
       { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
       { key: 'escopo', label: 'Escopo Resumido', type: 'textarea', required: true },
       { key: 'premissas', label: 'Premissas e Entregáveis', type: 'textarea', required: true },
@@ -44,7 +48,7 @@ export const SERVICES = [
     fields: [
       { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
       { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT', 'ADV DEALS'] },
-      { key: 'escritorioGerente', label: 'Escritório do Gerente Responsável', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] },
+      { key: 'escritorioGerente', label: 'Escritório do Gerente Responsável', type: 'select', required: true, options: ESCRITORIOS_OPCOES },
       { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true },
       { key: 'socio', label: 'Sócio Responsável', type: 'lookup', required: true },
       { key: 'tipoProjeto', label: 'Tipo de Projeto', type: 'select', required: true, options: ['Consultoria', 'Auditoria', 'Suporte a Auditoria', 'Tax Compliance'] },
@@ -72,7 +76,7 @@ export const SERVICES = [
       { key: 'valorTransferido', label: 'Valor a ser Transferido', type: 'money', required: true },
       { key: 'justificativa', label: 'Justificativa da Divisão', type: 'textarea', required: true },
       { key: 'centroCusto', label: 'Centro de Custo', type: 'lookup', required: true },
-      { key: 'escritorio', label: 'Escritório', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] },
+      { key: 'escritorio', label: 'Escritório', type: 'select', required: true, options: ESCRITORIOS_OPCOES },
       { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
       { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT'] },
       { key: 'gerentePepApoio', label: 'Gerente PEP Apoio', type: 'lookup', required: true },
@@ -94,7 +98,7 @@ export const SERVICES = [
       { key: 'socio', label: 'Sócio', type: 'lookup', required: true },
       { key: 'gerente', label: 'Gerente', type: 'lookup', required: true },
       { key: 'motivo', label: 'Motivo da Substituição', type: 'select', required: true, options: ['Correção de Escritório', 'Centro de Custo', 'Outro'] },
-      { key: 'novoEscritorio', label: 'Novo Escritório', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] },
+      { key: 'novoEscritorio', label: 'Novo Escritório', type: 'select', required: true, options: ESCRITORIOS_OPCOES },
       { key: 'novoCentroCusto', label: 'Novo Centro de Custo', type: 'lookup', required: true },
       { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
       { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT'] }
@@ -115,7 +119,7 @@ export const SERVICES = [
       { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
       { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT'] },
       { key: 'function', label: 'Function', type: 'text', required: true },
-      { key: 'escritorio', label: 'Escritório', type: 'select', required: true, options: ['PWCSC São Paulo', 'Rio de Janeiro', 'Campinas'] },
+      { key: 'escritorio', label: 'Escritório', type: 'select', required: true, options: ESCRITORIOS_OPCOES },
       { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
       { key: 'pep', label: 'PEP', type: 'lookup', required: true },
       { key: 'tipoServico', label: 'Tipo de Serviço', type: 'text', required: true },

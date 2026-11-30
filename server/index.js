@@ -14,6 +14,7 @@ import { seedKb } from './kb.js';
 import { seedBase } from './seed.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
+import { ESCRITORIOS_OFICIAIS, EMPRESAS_CONTRATADAS, ENTIDADES, SIGLAS_FILIAIS, entidadeDaEmpresa } from './escritorios-oficiais.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -75,13 +76,32 @@ export async function startServer({ userDataPath } = {}) {
       rows = [...tbl, ...extra.map(n => ({ nome: n }))].map(r => ({ nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email || null, escritorio: r.escritorio || null }));
     }
     else if (tipo === 'centrosCusto') rows = CENTROS_CATALOGO.map(c => ({ nome: c.codigo, valor: c.codigo, descricao: c.desc, __display: c.codigo }));
-    else if (tipo === 'escritorios') rows = ESCRITORIOS_CATALOGO.map(e => ({ nome: e.rotulo, valor: e.rotulo, cidade: e.cidade, uf: e.uf, __display: e.rotulo }));
-    else if (tipo === 'empresas') rows = EMPRESAS_CATALOGO.map(e => ({ nome: e.rotulo, valor: e.rotulo, codigo: e.codigo, __display: e.rotulo }));
+    else if (tipo === 'escritorios') rows = ESCRITORIOS_OFICIAIS.map(e => ({
+      nome: e.escritorio, valor: e.escritorio, __display: e.escritorio,
+      escritorio: e.escritorio, prefixo: e.prefixo, sigla: e.sigla,
+      cidade: e.cidade, uf: e.uf, cidadeUf: e.cidadeUf,
+      empresa: e.empresaRotulo, empresaCodigo: e.empresaCodigo, empresaNome: e.empresaNome
+    }));
+    else if (tipo === 'empresas') rows = ENTIDADES.map(e => ({
+      nome: `${e.codigo} - ${e.nome}`, valor: `${e.codigo} - ${e.nome}`, __display: `${e.codigo} - ${e.nome}`,
+      codigo: e.codigo, prefixo: e.prefixo, empresa: `${e.codigo} - ${e.nome}`
+    }));
     else if (tipo === 'codigosServico') rows = CODIGOS_SERVICO_CATALOGO.map(c => ({ nome: c, valor: c, __display: c }));
     else if (tipo === 'notasFiscais') rows = listarNotasFiscais();
     else if (tipo === 'losCombo') rows = LOS_COMBOS.map(c => ({ nome: c.los + ' / ' + c.subLos, valor: c.los, los: c.los, subLos: c.subLos, businessUnit: c.bu, __display: c.los }));
     if (q) rows = rows.filter(r => JSON.stringify(r).toLowerCase().includes(q));
     res.json(rows);
+  });
+
+  // Estrutura OFICIAL de escritórios por entidade legal — fonte única do dropdown
+  // "Escritório Contratado", do filtro cruzado Empresa <-> Escritório e dos tamborzinhos.
+  app.get('/api/estrutura-escritorios', (req, res) => {
+    res.json({
+      entidades: ENTIDADES.map(e => ({ prefixo: e.prefixo, codigo: e.codigo, nome: e.nome, empresa: `${e.codigo} - ${e.nome}` })),
+      empresas: EMPRESAS_CONTRATADAS,
+      siglas: SIGLAS_FILIAIS,
+      escritorios: ESCRITORIOS_OFICIAIS
+    });
   });
 
   // Catálogos fixos para os tamborzinhos especializados.

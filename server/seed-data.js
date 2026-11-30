@@ -17,13 +17,16 @@ export const GERENTES = [
   'Vitor Hugo Almeida', 'Carolina Freitas', 'Matheus Pires', 'Letícia Monteiro'
 ];
 
-// Empresas contratadas e filiais (coerentes com server/empresas.js).
+// Empresas contratadas e filiais (coerentes com server/escritorios-oficiais.js).
 export const EMPRESAS_SEED = [
-  { codigo: '0008', rotulo: '0008 - Serviços' },
-  { codigo: '0001', rotulo: '0001 - Auditores' },
-  { codigo: '0012', rotulo: '0012 - Consultoria Empresarial' }
+  { codigo: '0008', rotulo: '0008 - PricewaterhouseCoopers Serviços Profissionais Ltda.' },
+  { codigo: '0001', rotulo: '0001 - PwC Auditores Independentes Ltda.' },
+  { codigo: '0005', rotulo: '0005 - PricewaterhouseCoopers Assessoria e Consultoria Ltda.' },
+  { codigo: '0010', rotulo: '0010 - PricewaterhouseCoopers Corporate Finance & Recovery Ltda.' },
+  { codigo: '0002', rotulo: '0002 - PricewaterhouseCoopers Contadores Públicos Ltda.' }
 ];
-export const FILIAIS = ['São Paulo', 'Belo Horizonte', 'Rio de Janeiro', 'Curitiba', 'Campinas', 'Ribeirão Preto'];
+// Escritórios de abertura no formato oficial "PREFIXO SIGLA".
+export const FILIAIS = ['PWCSC SP', 'PWCAI SP', 'PWCAC MG', 'PWCRV RJ', 'PWCSC PR', 'PWCAI Campinas', 'PWCCP RS', 'PWCSC Ribeirão Preto'];
 
 export const CENTROS_CUSTO = ['CC2357', 'CC6861', 'CC4102', 'CC1090', 'CC2876', 'CC5543', 'CC7781', 'CC3310'];
 export const CODIGOS_SERVICO = ['01.07', '17.01', '17.14', '17.19', '17.06'];
@@ -75,11 +78,11 @@ export const CLIENTES = [
 
 // Projetos/PEPs iniciais com empresa + filial de abertura.
 export const PROJETOS_SEED = [
-  { projeto: 'PC.008.0004125', pep: 'PC.008.0004125-B.001', empresa: '0008', filial: 'Belo Horizonte' },
-  { projeto: 'PC.001.0008910', pep: 'PC.001.0008910-B.001', empresa: '0001', filial: 'São Paulo' },
-  { projeto: 'PC.047.608862', pep: 'PC.047.608862-B.868', empresa: '0008', filial: 'Belo Horizonte' },
-  { projeto: 'PC.008.0005320', pep: 'PC.008.0005320-B.001', empresa: '0008', filial: 'Rio de Janeiro' },
-  { projeto: 'PC.001.0009440', pep: 'PC.001.0009440-B.001', empresa: '0001', filial: 'Curitiba' }
+  { projeto: 'PC.008.0004125', pep: 'PC.008.0004125-B.001', empresa: '0008', filial: 'PWCSC MG' },
+  { projeto: 'PC.001.0008910', pep: 'PC.001.0008910-B.001', empresa: '0001', filial: 'PWCAI SP' },
+  { projeto: 'PC.047.608862', pep: 'PC.047.608862-B.868', empresa: '0008', filial: 'PWCSC MG' },
+  { projeto: 'PC.008.0005320', pep: 'PC.008.0005320-B.001', empresa: '0008', filial: 'PWCSC RJ' },
+  { projeto: 'PC.001.0009440', pep: 'PC.001.0009440-B.001', empresa: '0001', filial: 'PWCAI PR' }
 ];
 
 export function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }

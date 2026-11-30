@@ -31,19 +31,54 @@
     ['Intern/Aprendiz', 31.94, 85.77]
   ];
 
-  // Listas oficiais PwC Brasil (Escritórios, Empresas Contratadas e Cidades/UF de prestação de serviço).
-  const ESCRITORIOS_PWC = [
-    'PWCSC São Paulo', 'Rio de Janeiro', 'Campinas', 'Curitiba', 'Belo Horizonte',
-    'Porto Alegre', 'Brasília', 'Recife', 'Salvador', 'Ribeirão Preto',
-    'Sorocaba', 'São José dos Campos', 'Maringá', 'Goiânia', 'Florianópolis'
+  // ---- Estrutura OFICIAL de escritórios por entidade legal (fonte única: /api/estrutura-escritorios).
+  // Prefixo da Empresa Contratada + Filial/UF => "PWCRV SP", "PWCAI PR", "PWCSC Campinas".
+  // Mantém um espelho estático (fallback) para o formulário nunca renderizar vazio.
+  const ENTIDADES_FB = [
+    { prefixo: 'PWCSC', codigo: '0008', nome: 'PricewaterhouseCoopers Serviços Profissionais Ltda.' },
+    { prefixo: 'PWCAI', codigo: '0001', nome: 'PwC Auditores Independentes Ltda.' },
+    { prefixo: 'PWCAC', codigo: '0005', nome: 'PricewaterhouseCoopers Assessoria e Consultoria Ltda.' },
+    { prefixo: 'PWCRV', codigo: '0010', nome: 'PricewaterhouseCoopers Corporate Finance & Recovery Ltda.' },
+    { prefixo: 'PWCCP', codigo: '0002', nome: 'PricewaterhouseCoopers Contadores Públicos Ltda.' }
   ];
-  const EMPRESAS_PWC = [
-    '0001 - PwC Auditores Independentes Ltda.',
-    '0008 - PricewaterhouseCoopers Serviços Profissionais Ltda.',
-    '0002 - PricewaterhouseCoopers Contadores Públicos Ltda.',
-    '0005 - PricewaterhouseCoopers Assessoria e Consultoria Ltda.',
-    '0010 - PricewaterhouseCoopers Corporate Finance & Recovery Ltda.'
-  ];
+  const SIGLAS_FB = ['SP', 'RJ', 'PR', 'MG', 'RS', 'DF', 'PE', 'BA', 'Campinas', 'Ribeirão Preto', 'Sorocaba', 'SJC', 'Maringá', 'GO', 'SC'];
+  // Estrutura viva (preenchida pela API; começa com o fallback).
+  const ESTRUTURA = {
+    entidades: ENTIDADES_FB.map(e => ({ ...e, empresa: `${e.codigo} - ${e.nome}` })),
+    empresas: ENTIDADES_FB.map(e => `${e.codigo} - ${e.nome}`),
+    siglas: SIGLAS_FB.slice(),
+    escritorios: ENTIDADES_FB.flatMap(e => SIGLAS_FB.map(s => ({
+      escritorio: `${e.prefixo} ${s}`, prefixo: e.prefixo, sigla: s,
+      empresaCodigo: e.codigo, empresaRotulo: `${e.codigo} - ${e.nome}`
+    })))
+  };
+  // Atualiza a estrutura a partir do backend (assíncrono, não bloqueante).
+  API.estruturaEscritorios().then(est => {
+    if (est && est.escritorios && est.escritorios.length) {
+      ESTRUTURA.entidades = est.entidades || ESTRUTURA.entidades;
+      ESTRUTURA.empresas = est.empresas || ESTRUTURA.empresas;
+      ESTRUTURA.siglas = est.siglas || ESTRUTURA.siglas;
+      ESTRUTURA.escritorios = est.escritorios;
+    }
+  }).catch(() => { /* usa fallback */ });
+
+  // Helpers de cruzamento Empresa <-> Escritório.
+  const prefixoDaEmpresa = (empresa) => {
+    const ent = ESTRUTURA.entidades.find(e => e.empresa === empresa || (empresa || '').includes(e.codigo));
+    return ent ? ent.prefixo : null;
+  };
+  const empresaDoPrefixo = (prefixo) => {
+    const ent = ESTRUTURA.entidades.find(e => e.prefixo === prefixo);
+    return ent ? ent.empresa : null;
+  };
+  const prefixoDoEscritorio = (esc) => { const m = String(esc || '').match(/^(PWCSC|PWCAI|PWCAC|PWCRV|PWCCP)\b/i); return m ? m[1].toUpperCase() : null; };
+  const escritoriosDaEmpresa = (empresa) => {
+    const pref = prefixoDaEmpresa(empresa);
+    const lista = pref ? ESTRUTURA.escritorios.filter(e => e.prefixo === pref) : ESTRUTURA.escritorios;
+    return lista.map(e => e.escritorio);
+  };
+  const EMPRESAS_PWC = ESTRUTURA.empresas;
+  const ESCRITORIOS_PWC = ESTRUTURA.escritorios.map(e => e.escritorio);
   const CIDADES_PWC = [
     'São Paulo - SP', 'Rio de Janeiro - RJ', 'Campinas - SP', 'Curitiba - PR', 'Belo Horizonte - MG',
     'Porto Alegre - RS', 'Brasília - DF', 'Recife - PE', 'Salvador - BA', 'Ribeirão Preto - SP',
@@ -287,13 +322,85 @@
     }
 
     section('1. Dados da PwC');
+
+    // Campo select COM tamborzinho (lupa/seletor rápido) + cross-fill opcional.
+    // f: {key,label,options,required,lookupTipo,onPick}
+    function selectDrumField(f) {
+      const col = el('div', { class: 'pt-field' });
+      const lbl = el('label', {}, [document.createTextNode(f.label + ' ')]);
+      if (f.required) lbl.appendChild(el('span', { class: 'req', text: '*' }));
+      if (f.help) lbl.appendChild(el('span', { class: 'help-q', 'data-tip': f.help, text: '?' }));
+      col.appendChild(lbl);
+      const select = el('select', {});
+      (f.options || []).forEach(o => select.appendChild(el('option', { value: o, text: o })));
+      if (f.onChange) select.addEventListener('change', () => f.onChange(select));
+      const group = el('div', { class: 'input-group' }, [select]);
+      if (f.lookupTipo) {
+        group.appendChild(el('div', {
+          class: 'ibtn drum', title: 'Consultar / Selecionar da estrutura oficial', text: '🛢',
+          onclick: (ev) => UI.openLookupPop(ev.target, f.lookupTipo, (item) => { if (f.onPick) f.onPick(item, select); })
+        }));
+      }
+      reg(f.key, select, f.required, f.label);
+      col.appendChild(group);
+      return col;
+    }
+
+    // --- Cross-fill Empresa <-> Escritório -------------------------------------------------
+    // Preenche o select de Escritório com os escritórios do prefixo da Empresa escolhida,
+    // preservando a seleção atual quando possível.
+    function popularEscritorios(empresaValor, escritorioDesejado) {
+      const sel = state.inputs.escritorioContratado;
+      if (!sel) return;
+      const atual = escritorioDesejado || sel.value;
+      const lista = escritoriosDaEmpresa(empresaValor);
+      sel.innerHTML = '';
+      lista.forEach(o => sel.appendChild(el('option', { value: o, text: o })));
+      if (atual && lista.includes(atual)) sel.value = atual;
+      else if (atual && prefixoDoEscritorio(atual)) {
+        // mantém a sigla ao trocar de empresa (ex.: "PWCAI SP" -> "PWCRV SP")
+        const sigla = atual.replace(/^(PWCSC|PWCAI|PWCAC|PWCRV|PWCCP)\s+/i, '');
+        const pref = prefixoDaEmpresa(empresaValor);
+        const equivalente = pref ? pref + ' ' + sigla : null;
+        if (equivalente && lista.includes(equivalente)) sel.value = equivalente;
+      }
+    }
+    // Ao escolher a Empresa: filtra os escritórios para o prefixo correspondente.
+    function onEmpresaChange(sel) { popularEscritorios(sel.value); }
+    // Ao escolher o Escritório (com prefixo): seleciona a Empresa Contratada correspondente.
+    function onEscritorioChange(sel) {
+      const pref = prefixoDoEscritorio(sel.value);
+      if (!pref) return;
+      const emp = empresaDoPrefixo(pref);
+      const empSel = state.inputs.empresaContratada;
+      if (emp && empSel && empSel.value !== emp) { setSelectTolerante(empSel, emp); }
+    }
+
     gridRow([
       field({ key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'], onChange: (c) => cascataLos(c.value) }),
       field({ key: 'subLos', label: 'SubLoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT', 'ADV DEALS'] }),
       field({ key: 'businessUnit', label: 'Business Unit', type: 'select', required: true, options: ['Tax Consulting', 'Transfer Pricing', 'Assurance Services', 'Advisory Deals', 'Internal Firm Services'] }),
-      field({ key: 'empresaContratada', label: 'Empresa Contratada', type: 'select', required: true, options: EMPRESAS_PWC }),
-      field({ key: 'escritorioContratado', label: 'Escritório Contratado', type: 'select', required: true, options: ESCRITORIOS_PWC })
+      selectDrumField({
+        key: 'empresaContratada', label: 'Empresa Contratada', required: true, options: EMPRESAS_PWC,
+        lookupTipo: 'empresas', onChange: onEmpresaChange,
+        help: 'Ao escolher a empresa, o Escritório Contratado é filtrado pelo prefixo correspondente.',
+        onPick: (item, sel) => { const v = item.empresa || item.__display || item.nome; if (v) { setSelectTolerante(sel, v); popularEscritorios(sel.value); } }
+      }),
+      selectDrumField({
+        key: 'escritorioContratado', label: 'Escritório Contratado', required: true, options: escritoriosDaEmpresa(EMPRESAS_PWC[0]),
+        lookupTipo: 'escritorios', onChange: onEscritorioChange,
+        help: 'Prefixo (entidade legal) + filial/UF. Escolher aqui já preenche a Empresa Contratada.',
+        onPick: (item, sel) => {
+          const esc = item.escritorio || item.__display || item.nome;
+          const emp = item.empresa;
+          const empSel = state.inputs.empresaContratada;
+          if (emp && empSel) { setSelectTolerante(empSel, emp); popularEscritorios(emp, esc); }
+          else { setSelectTolerante(sel, esc); onEscritorioChange(sel); }
+        }
+      })
     ]);
+    // Inicializa o filtro de escritórios conforme a empresa pré-selecionada.
+    popularEscritorios(state.inputs.empresaContratada.value);
 
     // =========================================================
     // Seção 2 — Dados do Cliente (3 linhas x 5)
@@ -327,14 +434,14 @@
       sel.value = achou || v;
     }
     function municipioDoCliente(item) {
-      // Deriva o município/UF a partir do escritório cadastrado do cliente (que é uma cidade).
-      const mapa = {
-        'PWCSC São Paulo': 'São Paulo - SP', 'São Paulo': 'São Paulo - SP',
-        'Rio de Janeiro': 'Rio de Janeiro - RJ', 'Belo Horizonte': 'Belo Horizonte - MG',
-        'Campinas': 'Campinas - SP', 'Curitiba': 'Curitiba - PR', 'Ribeirão Preto': 'Ribeirão Preto - SP'
-      };
+      // Deriva o município/UF a partir do escritório cadastrado do cliente (formato oficial "PWCSC SP").
       const esc = item && item.escritorio;
-      return (esc && (mapa[esc] || (/-\s*[A-Z]{2}$/.test(esc) ? esc : esc + ' - SP'))) || 'São Paulo - SP';
+      if (esc) {
+        const o = ESTRUTURA.escritorios.find(x => x.escritorio === esc);
+        if (o && o.cidadeUf) return o.cidadeUf;
+        if (/-\s*[A-Z]{2}$/.test(esc)) return esc;
+      }
+      return 'São Paulo - SP';
     }
     // fromPick=true quando o operador escolhe no tamborzinho (pode trocar o nome do cliente);
     // nos demais campos derivados, SÓ preenche se estiverem vazios (modo manual).
@@ -508,14 +615,50 @@
       const pre = 'pep' + idx + '_';
       const pepField = (f) => { f.key = pre + f.key; return field(f); };
       const pepLookup = (f) => { f.key = pre + f.key; return lookupFieldCol(f); };
+      const kEmp = pre + 'empresa', kEsc = pre + 'escritorio';
+
+      // Cross-fill Empresa <-> Escritório dentro deste PEP (mesma estrutura oficial).
+      function pepPopularEscritorios(empresaValor, escritorioDesejado) {
+        const sel = state.inputs[kEsc]; if (!sel) return;
+        const atual = escritorioDesejado || sel.value;
+        const lista = escritoriosDaEmpresa(empresaValor);
+        sel.innerHTML = '';
+        lista.forEach(o => sel.appendChild(el('option', { value: o, text: o })));
+        if (atual && lista.includes(atual)) sel.value = atual;
+        else if (atual && prefixoDoEscritorio(atual)) {
+          const sigla = atual.replace(/^(PWCSC|PWCAI|PWCAC|PWCRV|PWCCP)\s+/i, '');
+          const pref = prefixoDaEmpresa(empresaValor);
+          const equiv = pref ? pref + ' ' + sigla : null;
+          if (equiv && lista.includes(equiv)) sel.value = equiv;
+        }
+      }
+      function pepOnEscritorioChange(sel) {
+        const pref = prefixoDoEscritorio(sel.value); if (!pref) return;
+        const emp = empresaDoPrefixo(pref), empSel = state.inputs[kEmp];
+        if (emp && empSel && empSel.value !== emp) setSelectTolerante(empSel, emp);
+      }
 
       block.appendChild(el('div', { class: 'pt-grid5' }, [
         pepField({ key: 'los', label: 'LoS', type: 'select', options: ['TAX', 'ASSURANCE', 'ADVISORY'] }),
         pepField({ key: 'subLos', label: 'SubLoS', type: 'select', options: ['TAX TAXES', 'TAX TLS'] }),
         pepField({ key: 'bu', label: 'BU', type: 'select', options: ['Tax Consulting', 'Audit'] }),
-        pepField({ key: 'empresa', label: 'Empresa', type: 'select', options: EMPRESAS_PWC }),
-        pepField({ key: 'escritorio', label: 'Escritório', type: 'select', options: ESCRITORIOS_PWC })
+        selectDrumField({
+          key: kEmp, label: 'Empresa', options: EMPRESAS_PWC, lookupTipo: 'empresas',
+          onChange: (sel) => pepPopularEscritorios(sel.value),
+          onPick: (item, sel) => { const v = item.empresa || item.__display || item.nome; if (v) { setSelectTolerante(sel, v); pepPopularEscritorios(sel.value); } }
+        }),
+        selectDrumField({
+          key: kEsc, label: 'Escritório', options: escritoriosDaEmpresa(EMPRESAS_PWC[0]), lookupTipo: 'escritorios',
+          onChange: pepOnEscritorioChange,
+          onPick: (item, sel) => {
+            const esc = item.escritorio || item.__display || item.nome, emp = item.empresa, empSel = state.inputs[kEmp];
+            if (emp && empSel) { setSelectTolerante(empSel, emp); pepPopularEscritorios(emp, esc); }
+            else { setSelectTolerante(sel, esc); pepOnEscritorioChange(sel); }
+          }
+        })
       ]));
+      // inicializa o filtro deste PEP
+      setTimeout(() => pepPopularEscritorios(state.inputs[kEmp] ? state.inputs[kEmp].value : ''), 0);
       block.appendChild(el('div', { class: 'pt-grid5' }, [
         pepField({ key: 'despesasIncluidas', label: 'Despesas Incluídas', type: 'select', options: SN }),
         pepLookup({ key: 'socioPep', label: 'Sócio PEP', type: 'lookup', lookupTipo: 'socios' }),
@@ -967,8 +1110,12 @@
         if (!elm) continue;
         if (elm.type === 'checkbox') { elm.checked = !!v; continue; }
         const vv = (typeof v === 'number' && /valor|honorario/i.test(k)) ? fmtBRL(v) : v;
+        if (k === 'escritorioContratado') continue; // tratado após o cross-filter
         if (elm.tagName === 'SELECT') setSelectTolerante(elm, vv); else elm.value = vv;
       }
+      // Reconstrói o filtro Empresa -> Escritório com os valores salvos (ordem-independente).
+      if (d.empresaContratada && state.inputs.empresaContratada) setSelectTolerante(state.inputs.empresaContratada, d.empresaContratada);
+      if (state.inputs.escritorioContratado) popularEscritorios(state.inputs.empresaContratada ? state.inputs.empresaContratada.value : '', d.escritorioContratado);
       if (d.valorProposta != null && state.inputs.valorProposta) state.inputs.valorProposta.value = fmtBRL(d.valorProposta);
       // Re-hidrata a grade de horas por categoria (cada linha volta exatamente como foi digitada).
       if (Array.isArray(d.horas_json) && state.hoursRows) {

@@ -317,6 +317,15 @@
           value: '', placeholder: f.placeholder || '', lookupTipo: lt || 'projetos', width: '260px',
           onPick: (item, input) => {
             autofillLinked(item, inputs);
+            // Escritório oficial escolhido: já preenche a Empresa Contratada/Entity vinculada (cross-fill).
+            if (lt === 'escritorios' && item.escritorio) {
+              input.value = item.escritorio;
+              const emp = item.empresa;
+              if (emp) { ['empresaContratada', 'empresaEmissora', 'entity', 'empresa'].forEach(k => { if (inputs[k] && inputs[k].tagName === 'SELECT') { if (![...inputs[k].options].some(o => o.value === emp)) inputs[k].appendChild(UI.el('option', { value: emp, text: emp })); inputs[k].value = emp; } else if (inputs[k]) inputs[k].value = emp; }); }
+            }
+            // Empresa Contratada escolhida: cross-fill não altera o escritório automaticamente
+            // (evita trocar a filial do operador), apenas registra o valor.
+            if (lt === 'empresas' && (item.empresa || item.__display)) input.value = item.empresa || item.__display;
             // Cascata GERAL: escolher um Projeto/PEP preenche Nome do Projeto, Cliente+BP,
             // Sócio, Gerente, E-mail do Gerente, Empresa e Escritório/Filial em QUALQUER modal.
             const cod = item.codigo || input.value;

@@ -43,7 +43,7 @@ export function seedBase() {
   const tx = db.transaction(() => {
     // Clientes (com sócio/gerente da base ÚNICA de liderança, para os tamborzinhos virem consistentes)
     CLIENTES.forEach((c) => {
-      insCliente.run(c.nome, c.cnpj, c.grupo, pick(nomesSoc), pick(nomesGer), 'TAX', 'PWCSC São Paulo', nowBR());
+      insCliente.run(c.nome, c.cnpj, c.grupo, pick(nomesSoc), pick(nomesGer), 'TAX', 'PWCSC SP', nowBR());
     });
 
     // Projetos/PEPs iniciais com empresa + filial de abertura
@@ -64,6 +64,6 @@ export function garantirCliente(c) {
   const ex = db.prepare('SELECT id FROM clientes WHERE nome = ?').get(c.nome);
   if (!ex) {
     db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,criado_em)
-      VALUES (?,?,?,?,?,?,?,?)`).run(c.nome, c.cnpj || null, c.grupo || null, c.socio || null, c.gerente || null, c.los || 'TAX', c.escritorio || 'PWCSC São Paulo', nowBR());
+      VALUES (?,?,?,?,?,?,?,?)`).run(c.nome, c.cnpj || null, c.grupo || null, c.socio || null, c.gerente || null, c.los || 'TAX', c.escritorio || 'PWCSC SP', nowBR());
   }
 }

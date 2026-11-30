@@ -132,7 +132,7 @@ function labelForLookup(tipo, r) {
   if (tipo === 'clientes') return `${r.nome}${r.cnpj ? ' — ' + r.cnpj : ''}${r.grupo_economico ? ' — ' + r.grupo_economico : ''}`;
   if (tipo === 'socios' || tipo === 'gerentes') return `${r.nome}${r.email ? ' — ' + r.email : ''}${r.escritorio ? ' — ' + r.escritorio : ''}`;
   if (tipo === 'centrosCusto') return `${r.nome}${r.descricao ? ' — ' + r.descricao : ''}`;
-  if (tipo === 'escritorios') return r.nome;
+  if (tipo === 'escritorios') return `${r.escritorio || r.nome}${r.empresa ? ' — ' + r.empresa : ''}${r.cidadeUf ? ' — ' + r.cidadeUf : ''}`;
   if (tipo === 'empresas') return r.nome;
   if (tipo === 'codigosServico') return r.nome;
   if (tipo === 'notasFiscais') return `${r.numero} - Série ${r.serie} — ${r.cliente || ''} — ${r.status || ''}`;

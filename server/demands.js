@@ -5,6 +5,7 @@ import { gerarCorpoDemanda, randomActors } from './ai.js';
 import * as docs from './pdf/docs.js';
 import { gerarNfsePdf } from './pdf/nfse.js';
 import { prestadorPara } from './empresas.js';
+import { normalizarEscritorio, parseEscritorio, ESCRITORIOS_OFICIAIS, entidadeDaEmpresa } from './escritorios-oficiais.js';
 import { getDb, nextSequence } from './db.js';
 import { garantirCliente } from './seed.js';
 import {
@@ -50,9 +51,16 @@ function emailDe(nome, dominio) { return nome.toLowerCase().normalize('NFD').rep
 function dominioDe(cliente) { return cliente.toLowerCase().normalize('NFD').replace(/[^a-z]/g, '').slice(0, 12) + '.com.br'; }
 function dataFutura(dias) { const d = new Date(Date.now() + dias * 86400000); return d.toLocaleDateString('pt-BR'); }
 function empresaDoCodigo(codigo) { const m = String(codigo || '').match(/^PC\.(\d{3})\./); return m ? '0' + m[1] : null; }
+// Cidade - UF real de um escritório (reconhece o formato oficial "PWCRV SP" e os legados).
 function filialComUf(f) {
-  const mapa = { 'São Paulo': 'São Paulo - SP', 'Rio de Janeiro': 'Rio de Janeiro - RJ', 'Belo Horizonte': 'Belo Horizonte - MG', 'Campinas': 'Campinas - SP', 'Curitiba': 'Curitiba - PR', 'Ribeirão Preto': 'Ribeirão Preto - SP', 'Porto Alegre': 'Porto Alegre - RS', 'Brasília': 'Brasília - DF', 'Recife': 'Recife - PE' };
-  return mapa[f] || (/-\s*[A-Z]{2}$/.test(f) ? f : f + ' - SP');
+  const p = parseEscritorio(f);
+  if (p) return p.cidadeUf;
+  return (/-\s*[A-Z]{2}$/.test(String(f || '')) ? f : (f ? f + ' - SP' : 'São Paulo - SP'));
+}
+// Escritório no formato OFICIAL "PREFIXO SIGLA", coerente com a empresa contratada.
+function escritorioOficial(f, empresa) {
+  const norm = normalizarEscritorio(f, empresa);
+  return norm || (ESCRITORIOS_OFICIAIS[0] && ESCRITORIOS_OFICIAIS[0].escritorio) || 'PWCSC SP';
 }
 
 // Escopo de horas por categoria (para a Seção 5 da Pricing Tool).
@@ -105,8 +113,9 @@ function bpDe(nome) {
   return String(Math.abs(h) % 90000 + 10000);   // 10000..99999 (5 dígitos)
 }
 function rotuloEmpresa(cod) {
-  const m = { '0008': '0008 - Serviços', '0001': '0001 - Auditores', '0012': '0012 - Consultoria Empresarial' };
-  return m[cod] || (cod ? cod + ' - Serviços' : '0008 - Serviços');
+  const ent = entidadeDaEmpresa(cod);
+  if (ent) return `${ent.codigo} - ${ent.nome}`;
+  return cod ? cod + ' - PricewaterhouseCoopers Serviços Profissionais Ltda.' : '0008 - PricewaterhouseCoopers Serviços Profissionais Ltda.';
 }
 
 export async function gerarDemanda(servicoId) {
@@ -186,8 +195,8 @@ export async function gerarDemanda(servicoId) {
     los: (fonte && fonte.pep && fonte.pep.los) || pick(LOS),
     subLos: (contatosFonte && contatosFonte.subLos) || pick(SUBLOS),
     businessUnit: pick(BUSINESS_UNITS),
-    empresaContratada: empresa.rotulo, escritorio: filial,
-    municipioPagador: filial, interTerritory: Math.random() > 0.7 ? 'Sim' : 'Não',
+    empresaContratada: empresa.rotulo, escritorio: escritorioOficial(filial, empresa.rotulo),
+    municipioPagador: filialComUf(filial), interTerritory: Math.random() > 0.7 ? 'Sim' : 'Não',
     clienteNetworkMesmo: Math.random() > 0.5 ? 'Sim' : 'Não',
     bpNetwork: 'BP-' + (100000 + Math.floor(Math.random() * 899999)),
     contatoNome: (contatosFonte && contatosFonte.contatoNome) || a.gerente,
