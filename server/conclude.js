@@ -436,9 +436,9 @@ async function processarRedistribuicao(protocolo, f, resultado) {
     los: ctx.los, subLos: ctx.subLos, empresaContratada: ctx.empresaContratada, escritorioContratado: ctx.escritorio,
     clientePwc: ctx.cliente, grupoEconomico: ctx.grupoEconomico, municipioPagador: f.municipioPagador,
     opportunityId: ctx.opportunityId, perfil: 'PC', valorProposta: ctx.valorProposta,
-    horas_json: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.para, rate_venda: l.taxa, honorario_linha: l.valorRedistribuido })),
-    totalHoras: plano.totais.totalPara, honorarioBruto: plano.totais.totalValorRedist,
-    taxaMedia: plano.totais.totalPara > 0 ? plano.totais.totalValorRedist / plano.totais.totalPara : 0,
+    horas_json: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.para, rate_custo: l.custo, rate_venda: l.venda, custo_total: l.custoCemPara, honorario_linha: l.precoPara })),
+    totalHoras: plano.totais.totalPara, honorarioBruto: plano.totais.precoPara,
+    taxaMedia: plano.totais.totalPara > 0 ? plano.totais.precoPara / plano.totais.totalPara : 0,
     moeda: 'BRL', parcelas: [], somaPercentual: 100
   };
   pricingData.clientePwc = pricingData.clientePwc || pricingData.clientePwcBrasil || ctx.cliente;
@@ -449,7 +449,7 @@ async function processarRedistribuicao(protocolo, f, resultado) {
     pep, de: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.de })),
     para: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.para })),
     variacaoHoras: plano.totais.variacaoHoras, equilibrado: plano.equilibrado,
-    valorContratado: plano.totais.totalValorRedist, motivo: plano.motivo,
+    valorContratado: plano.totais.precoPara, motivo: plano.motivo,
     aprovacao: `${plano.socio} / ${plano.gerente}`
   };
 

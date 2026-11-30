@@ -336,11 +336,11 @@ function dadosWriteOffCtx(ctx) {
 // (para o PDF espelho da Pricing já atualizada). Preserva o valor total contratado.
 function pricingDataDaRedistribuicao(ctx, plano) {
   const horas_json = plano.linhas.map(l => ({
-    categoria: l.categoria, horas: l.para, rate_custo: 0, rate_venda: l.taxa,
-    custo_total: 0, honorario_linha: l.valorRedistribuido
+    categoria: l.categoria, horas: l.para, rate_custo: l.custo, rate_venda: l.venda,
+    custo_total: l.custoCemPara, honorario_linha: l.precoPara
   }));
   const totalHoras = plano.totais.totalPara;
-  const honorarioBruto = Number(ctx.valorProposta) || plano.totais.totalValorRedist;
+  const honorarioBruto = Number(ctx.valorProposta) || plano.totais.precoPara;
   return {
     los: ctx.los, subLos: ctx.subLos, businessUnit: ctx.businessUnit,
     empresaContratada: ctx.empresaContratada, escritorioContratado: ctx.escritorio,

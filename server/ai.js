@@ -225,7 +225,7 @@ function secaoRedistribuicaoHtml(plano) {
     + `<td style="padding:5px 8px;border:1px solid ${C.borda};text-align:center;color:#fff;font-weight:700">${t.totalPara}h</td>`
     + `<td style="padding:5px 8px;border:1px solid ${C.borda};text-align:center;color:#fff;font-weight:700">${seta(t.variacaoHoras)}</td></tr>`;
   const equilibrio = plano.equilibrado
-    ? `<div style="margin-top:6px;font-size:12px;color:#1E8E3E;font-weight:700">✔ Equilíbrio financeiro mantido — valor total do contrato inalterado (${brl(t.totalValorRedist)}).</div>`
+    ? `<div style="margin-top:6px;font-size:12px;color:#1E8E3E;font-weight:700">✔ Equilíbrio financeiro mantido — valor total do contrato inalterado (${brl(t.precoPara)}).</div>`
     : `<div style="margin-top:6px;font-size:12px;color:#B00020;font-weight:700">⚠ Variação líquida de ${brl(t.deltaValor)} — revisar antes de aprovar.</div>`;
   return `<div style="margin:14px 0 4px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:${C.laranja};border-bottom:1.5px solid ${C.laranja};padding-bottom:3px">Redistribuição de Horas (De → Para)</div>`
     + `<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px">`
