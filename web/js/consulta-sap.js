@@ -165,7 +165,8 @@
       try {
         const r = await API.patchPepStatus(x.codigo, { statusSap: statusSel.value });
         if (r && r.ok) {
-          toast('Status de ' + x.codigo + ' → ' + statusSel.value + (/^ENCE/.test(statusSel.value) ? ' (removido dos tamborzinhos ativos)' : ''), 'ok');
+          const casc = r.emCascata ? ` + ${r.cascata.length - 1} PEP(s) filho(s) em cascata` : '';
+          toast('Status de ' + x.codigo + ' → ' + statusSel.value + casc + (/^ENCE/.test(statusSel.value) ? ' (removido dos tamborzinhos ativos)' : ''), 'ok');
           // recarrega os dados e a grade/KPIs para refletir o novo status
           dados = await API.sapPeps();
           const wrap = gridWrap.closest('.sap-wrap');

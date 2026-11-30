@@ -11,6 +11,7 @@ import * as docs from './pdf/docs.js';
 import { prestadorPara } from './empresas.js';
 import { parseEscritorio, entidadeDaEmpresa } from './escritorios-oficiais.js';
 import { planejarRedistribuicao, aplicarNoHorasJson, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME, CATEGORIAS_PRICING } from './redistribuicao.js';
+import { aplicarStatusCascata } from './sap.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
@@ -292,9 +293,13 @@ export async function concluirChamado(protocolo) {
     const alvo = resolverPepAlvo(codigo, 'Ativo');
     if (alvo) {
       db.prepare("UPDATE projetos_peps SET situacao='Encerrado', encerrado_em=? WHERE id=?").run(nowBR(), alvo.id);
+      // ENCERRAMENTO EM CASCATA: encerra o Projeto Pai (raiz) e TODOS os PEPs filhos vinculados
+      // (-B.001, -B.002, -I.001...) da mesma raiz, com status SAP ENCE.
+      const afetados = aplicarStatusCascata(db, alvo.codigo, 'Encerrado', 'ENCE');
       resultado.codigoPep = alvo.codigo;
-      resultado.numeroProjeto = String(alvo.codigo).split('-B.')[0];
+      resultado.numeroProjeto = String(alvo.codigo).split(/-[BI]\./)[0];
       resultado.situacao = 'Encerrado';
+      resultado.encerradosEmCascata = afetados;
       anexos.push({ filename: `Espelho_Status_Encerrado_SAP.pdf`, mime: 'application/pdf',
         content: await docs.docGenerico({ ...f, protocolo }, { titulo: 'Espelho de Status — PROJETO/PEP ENCERRADO (SAP)', subtitulo: alvo.cliente, linhas: [
           ['Número do Projeto', String(alvo.codigo).split('-B.')[0]], ['Código do PEP', alvo.codigo],

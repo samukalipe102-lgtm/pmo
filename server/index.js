@@ -15,7 +15,7 @@ import { seedBase } from './seed.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 import { ESCRITORIOS_OFICIAIS, EMPRESAS_CONTRATADAS, ENTIDADES, SIGLAS_FILIAIS, entidadeDaEmpresa } from './escritorios-oficiais.js';
-import { carregarPeps, calcularKpis, consolidarPorEntidade, gerarXlsxConsultaSap, XLSX_MIME as SAP_XLSX_MIME, statusSapDe } from './sap.js';
+import { carregarPeps, calcularKpis, consolidarPorEntidade, gerarXlsxConsultaSap, XLSX_MIME as SAP_XLSX_MIME, statusSapDe, aplicarStatusCascata, ehRaiz } from './sap.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -441,7 +441,11 @@ export async function startServer({ userDataPath } = {}) {
       const info = db.prepare("UPDATE projetos_peps SET situacao=?, status_sap=?, encerrado_em=CASE WHEN ?='Encerrado' THEN ? ELSE encerrado_em END WHERE codigo=?")
         .run(situacao, sap, situacao, nowBR(), codigo);
       if (!info.changes) return res.status(404).json({ error: 'PEP não encontrado' });
-      res.json({ ok: true, codigo, situacao, statusSap: sap });
+      // CASCATA: se a linha alterada é o Projeto Raiz / PEP Principal, aplica o mesmo status a
+      // TODOS os elementos filhos (-B.001, -B.002, -I.001...) da mesma raiz.
+      let cascata = [codigo];
+      if (ehRaiz(codigo)) cascata = aplicarStatusCascata(db, codigo, situacao, sap);
+      res.json({ ok: true, codigo, situacao, statusSap: sap, cascata, emCascata: cascata.length > 1 });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
   // Registra apontamento REAL de horas (ou simula consumo de 50/92/100% das horas orçadas) num PEP.

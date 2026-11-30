@@ -37,6 +37,27 @@ export function situacaoPmoDe(situacao) {
   return 'ATIVO';
 }
 
+// Número-base (raiz) de um código de Projeto/PEP: "PC.008.0004126-B.002" -> "PC.008.0004126".
+export function baseDoCodigo(codigo) { return String(codigo || '').split(/-[BI]\./)[0]; }
+// É a linha RAIZ/Principal? (o próprio projeto "PC.008.0004126" ou o PEP principal "-B.001").
+export function ehRaiz(codigo) { const c = String(codigo || ''); return !/-[BI]\./.test(c) || /-B\.001$/.test(c); }
+
+// ENCERRAMENTO EM CASCATA: aplica situação + status SAP ao Projeto Pai (raiz) e a TODOS os
+// elementos PEP filhos vinculados (-B.001, -B.002, -I.001...). Retorna a lista de códigos afetados.
+export function aplicarStatusCascata(db, codigo, situacao, statusSap) {
+  const base = baseDoCodigo(codigo);
+  const filhos = db.prepare('SELECT id, codigo FROM projetos_peps WHERE codigo = ? OR codigo LIKE ?').all(base, base + '-%');
+  if (!filhos.length) return [];
+  const encTs = situacao === 'Encerrado' ? ' , encerrado_em = ?' : '';
+  const stmt = db.prepare("UPDATE projetos_peps SET situacao=?, status_sap=?" + (situacao === 'Encerrado' ? ", encerrado_em=?" : "") + " WHERE id=?");
+  const now = new Date().toLocaleString('pt-BR');
+  const tx = db.transaction(() => {
+    for (const f of filhos) { if (situacao === 'Encerrado') stmt.run(situacao, statusSap, now, f.id); else stmt.run(situacao, statusSap, f.id); }
+  });
+  tx();
+  return filhos.map(f => f.codigo);
+}
+
 // Carrega todos os PEPs com os dados agregados (join clientes + pricing) e métricas derivadas.
 export function carregarPeps() {
   const db = getDb();
