@@ -34,6 +34,8 @@ const API = {
   redistribuirPricing: (id, b) => API.post('/api/pricing/' + id + '/redistribuir', b),
   redistribuicaoChamado: (p) => API.get('/api/chamados/' + p + '/redistribuicao'),
   gerarEvidencias: (p, b) => API.post('/api/chamados/' + p + '/gerar-evidencias', b || {}),
+  sapPeps: () => API.get('/api/sap/peps'),
+  patchPepStatus: (codigo, b) => fetch('/api/peps/' + encodeURIComponent(codigo) + '/status', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json()),
   gmailStatus: () => API.get('/api/gmail/status'),
   gmailCreds: (b) => API.post('/api/gmail/creds', b),
   gmailAuthUrl: () => API.get('/api/gmail/auth-url'),

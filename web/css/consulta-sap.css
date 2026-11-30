@@ -1,0 +1,52 @@
+/* Módulo Consulta SAP Executiva (PEPs) — dashboard, filtros, grade e burn de horas. */
+.sap-wrap { padding: 10px 14px; font-family: 'Segoe UI', Arial, sans-serif; }
+.sap-title { font-size: 18px; font-weight: 700; color: #2D2D2D; margin: 2px 0 4px; }
+.sap-sub { font-size: 12px; color: #6B7280; margin-bottom: 12px; }
+
+/* KPI cards */
+.sap-kpis { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.sap-kpi { flex: 1 1 170px; min-width: 170px; background: #fff; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(0,0,0,.05); border-top: 3px solid #D04A02; }
+.sap-kpi .k-label { font-size: 11px; color: #6B7280; text-transform: uppercase; letter-spacing: .3px; }
+.sap-kpi .k-value { font-size: 24px; font-weight: 800; color: #2D2D2D; margin-top: 4px; }
+.sap-kpi.ok { border-top-color: #1E8E3E; } .sap-kpi.ok .k-value { color: #1E8E3E; }
+.sap-kpi.alerta { border-top-color: #B5892E; } .sap-kpi.alerta .k-value { color: #B5892E; }
+.sap-kpi.brl .k-value { color: #D04A02; font-size: 20px; }
+
+/* Barra de filtros */
+.sap-filtros { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 6px; padding: 8px 10px; }
+.sap-filtros input, .sap-filtros select { height: 32px; border: 1px solid #D1D5DB; border-radius: 4px; padding: 0 8px; font-size: 13px; }
+.sap-filtros input.busca { min-width: 260px; flex: 1 1 260px; }
+.sap-filtros .sap-btn { height: 32px; border: none; border-radius: 4px; padding: 0 12px; font-weight: 600; cursor: pointer; }
+.sap-btn.export { background: #1E8E3E; color: #fff; }
+.sap-btn.limpar { background: #E5E7EB; color: #374151; }
+
+/* Grade executiva */
+.sap-grid-wrap { overflow-x: auto; border: 1px solid #E5E7EB; border-radius: 6px; }
+table.sap-grid { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 1600px; }
+table.sap-grid th { position: sticky; top: 0; background: #2D2D2D; color: #fff; padding: 7px 8px; text-align: left; white-space: nowrap; font-weight: 600; z-index: 1; }
+table.sap-grid td { padding: 5px 8px; border-bottom: 1px solid #EEF0F2; white-space: nowrap; }
+table.sap-grid tr:nth-child(even) td { background: #F9FAFB; }
+table.sap-grid tr.pai td { font-weight: 700; background: #FFF4EC; }
+table.sap-grid tr.filho td:first-child { padding-left: 22px; color: #555; }
+table.sap-grid tr:hover td { background: #FDEDE3; }
+
+/* Badges de situação */
+.sap-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; }
+.sap-badge.ATIVO { background: #E6F4EA; color: #1E8E3E; border: 1px solid #93c7a5; }
+.sap-badge.BLOQUEADO { background: #FFF4E5; color: #B5892E; border: 1px solid #F0C27E; }
+.sap-badge.ENCERRADO { background: #ECEEF0; color: #6B7280; border: 1px solid #C9CDD2; }
+
+/* Barra de burn de horas */
+.burn { display: flex; align-items: center; gap: 6px; }
+.burn-bar { position: relative; width: 90px; height: 12px; background: #ECEEF0; border-radius: 6px; overflow: hidden; }
+.burn-fill { position: absolute; left: 0; top: 0; bottom: 0; background: #1E8E3E; }
+.burn-fill.med { background: #B5892E; }
+.burn-fill.hi { background: #B00020; }
+.burn-pct { font-size: 11px; color: #374151; min-width: 34px; }
+
+/* Status SAP editável */
+.sap-status-sel { height: 26px; border: 1px solid #D1D5DB; border-radius: 4px; font-size: 11px; }
+.sap-alerta { font-size: 11px; }
+.sap-alerta.warn { color: #B5892E; font-weight: 600; }
+.sap-alerta.enc { color: #6B7280; }
+.sap-empty { padding: 20px; color: #6B7280; text-align: center; }

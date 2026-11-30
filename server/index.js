@@ -15,6 +15,7 @@ import { seedBase } from './seed.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 import { ESCRITORIOS_OFICIAIS, EMPRESAS_CONTRATADAS, ENTIDADES, SIGLAS_FILIAIS, entidadeDaEmpresa } from './escritorios-oficiais.js';
+import { carregarPeps, calcularKpis, consolidarPorEntidade, gerarXlsxConsultaSap, XLSX_MIME as SAP_XLSX_MIME, statusSapDe } from './sap.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -62,7 +63,7 @@ export async function startServer({ userDataPath } = {}) {
     const COLS_CLI = "id,nome,cnpj,grupo_economico,socio,gerente,los,escritorio,criado_em";
     if (tipo === 'clientes') rows = db.prepare(`SELECT ${COLS_CLI} FROM clientes ORDER BY nome`).all();
     else if (tipo === 'projetos') rows = db.prepare(`SELECT ${COLS_PEP} FROM projetos_peps WHERE situacao!='Encerrado' ORDER BY codigo`).all();
-    else if (tipo === 'peps') rows = db.prepare(`SELECT ${COLS_PEP} FROM projetos_peps WHERE tipo LIKE 'pep%' ORDER BY codigo`).all();
+    else if (tipo === 'peps') rows = db.prepare(`SELECT ${COLS_PEP} FROM projetos_peps WHERE tipo LIKE 'pep%' AND situacao!='Encerrado' ORDER BY codigo`).all();
     else if (tipo === 'chamados') rows = db.prepare('SELECT protocolo, servico_nome, titulo, form_data FROM chamados ORDER BY protocolo DESC LIMIT 50').all()
       .map(r => ({ ...r, cliente: safeJson(r.form_data).cliente }));
     else if (tipo === 'socios') {
@@ -400,6 +401,47 @@ export async function startServer({ userDataPath } = {}) {
       const b = req.body || {};
       const out = await redistribuirPricing(req.params.id, { horasPara: b.horasPara || {}, motivo: b.motivo, protocolo: b.protocolo });
       res.json(out);
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ---------- Consulta SAP Executiva (PEPs) ----------
+  // Portfólio completo de PEPs com dados agregados (join clientes + pricing) e métricas (burn/saldo).
+  app.get('/api/sap/peps', (req, res) => {
+    try {
+      const linhas = carregarPeps();
+      res.json({ linhas, kpis: calcularKpis(linhas), entidades: consolidarPorEntidade(linhas) });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  // Só os KPIs (cards do dashboard).
+  app.get('/api/sap/kpis', (req, res) => {
+    try { res.json(calcularKpis()); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  // Exporta a planilha executiva de 3 abas (Dashboard, Consulta 20 colunas, Matriz Governança).
+  app.get('/api/sap/export.xlsx', async (req, res) => {
+    try {
+      const buf = await gerarXlsxConsultaSap();
+      res.setHeader('Content-Disposition', 'attachment; filename="Consulta_SAP_Executiva_PEPs_PMO.xlsx"');
+      res.type(SAP_XLSX_MIME).send(buf);
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  // Altera o Status SAP / Situação PMO de um PEP. Encerrado some dos tamborzinhos de operação ativa.
+  app.patch('/api/peps/:codigo/status', (req, res) => {
+    try {
+      const b = req.body || {};
+      const codigo = String(req.params.codigo).trim();
+      // Mapeia Status SAP -> situação PMO interna (só ENCE encerra).
+      const sap = b.statusSap || statusSapDe(b.situacao);
+      let situacao = b.situacao;
+      if (!situacao) {
+        if (/^ENCE/i.test(sap)) situacao = 'Encerrado';
+        else if (/^BLQ|REL/i.test(sap)) situacao = 'Bloqueado';
+        else if (/^ENTE/i.test(sap)) situacao = 'Substituido';
+        else situacao = 'Ativo';
+      }
+      const info = db.prepare("UPDATE projetos_peps SET situacao=?, status_sap=?, encerrado_em=CASE WHEN ?='Encerrado' THEN ? ELSE encerrado_em END WHERE codigo=?")
+        .run(situacao, sap, situacao, nowBR(), codigo);
+      if (!info.changes) return res.status(404).json({ error: 'PEP não encontrado' });
+      res.json({ ok: true, codigo, situacao, statusSap: sap });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 

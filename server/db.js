@@ -35,7 +35,9 @@ function migrate() {
     ['encerrado_em', 'TEXT'], ['reaberto_em', 'TEXT'],
     // Vínculo oficial com a Pricing Tool + PDF do PEP + dados do projeto (gravados na abertura).
     ['nome_projeto', 'TEXT'], ['pricing_tool_id', 'INTEGER'], ['pdf_path', 'TEXT'],
-    ['vigencia_inicio', 'TEXT'], ['vigencia_fim', 'TEXT']
+    ['vigencia_inicio', 'TEXT'], ['vigencia_fim', 'TEXT'],
+    // Status SAP literal (Consulta SAP Executiva): LIB / ABER | BLQ / REL | ENTE | ENCE.
+    ['status_sap', 'TEXT']
   ]);
   // clientes: cadastro COMPLETO persistido na abertura (fonte dos tamborzinhos e da cascata).
   addCols('clientes', [
