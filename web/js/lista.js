@@ -219,7 +219,7 @@
     if (!(ch.anexos || []).length) fs3.appendChild(el('div', { text: '(sem anexos)' }));
     (ch.anexos || []).forEach(a => {
       fs3.appendChild(el('div', {}, [
-        el('a', { href: '/api/pdf/' + a.caminho_rel, target: '_blank', text: '📄 ' + a.nome + ' (' + (a.origem || '') + ')' })
+        el('a', { href: '/api/pdf/' + a.caminho_rel, target: '_blank', text: iconeAnexo(a.nome) + ' ' + a.nome + ' (' + (a.origem || '') + ')' })
       ]));
     });
     root.appendChild(fs3);
@@ -307,7 +307,7 @@
         const cb = el('input', { type: 'checkbox' });
         cb.checked = true;
         anexoChecks.push({ cb, rel: a.caminho_rel });
-        fs.appendChild(el('label', { style: 'display:flex; gap:6px; align-items:center;' }, [cb, document.createTextNode('📄 ' + a.nome)]));
+        fs.appendChild(el('label', { style: 'display:flex; gap:6px; align-items:center;' }, [cb, document.createTextNode(iconeAnexo(a.nome) + ' ' + a.nome)]));
       });
     }
 
@@ -334,6 +334,13 @@
     ]));
 
     return fs;
+  }
+
+  // Ícone por tipo de anexo (planilha de redistribuição vs. PDF).
+  function iconeAnexo(nome) {
+    const ext = String(nome || '').toLowerCase().split('.').pop();
+    if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') return '📊';
+    return '📄';
   }
 
   window.Lista = { render, openChamado };

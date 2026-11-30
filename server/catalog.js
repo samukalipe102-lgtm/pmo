@@ -115,6 +115,7 @@ export const SERVICES = [
     modalTitulo: 'BS FIN - Alteração de Projeto Cobrável',
     pricing: false,
     fields: [
+      { key: 'subtipo', label: 'Subtipo da Alteração', type: 'select', required: true, options: ['Alteração Cadastral', 'Redistribuição de Horas'], help: 'Escolha "Redistribuição de Horas" para remanejamento de horas por categoria a pedido do cliente.' },
       { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true },
       { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
       { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT'] },

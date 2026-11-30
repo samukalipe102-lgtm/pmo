@@ -6,8 +6,11 @@
 import { getDb, nextSequence } from './db.js';
 import { getService } from './catalog.js';
 import { gerarNfsePdf } from './pdf/nfse.js';
+import { gerarPricingPdf } from './pdf/pricing.js';
 import * as docs from './pdf/docs.js';
 import { prestadorPara } from './empresas.js';
+import { planejarRedistribuicao, aplicarNoHorasJson, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME } from './redistribuicao.js';
+import { emailDe as emailLideranca } from './lideranca-data.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
 
@@ -318,6 +321,14 @@ export async function concluirChamado(protocolo) {
     anexos.push({ filename: `NFSe_Cancelada_Carimbada.pdf`, mime: 'application/pdf', content: pdf });
   }
 
+  // ---- Alteração (05) — Redistribuição de Horas ----
+  // Atualiza o horas_json da Pricing Tool do PEP, gera a planilha .xlsx de prova (3 abas)
+  // e o PDF espelho da Pricing já atualizada. Ambos entram como anexos (auditoria).
+  if (ch.servico_id === 5 && ehRedistribuicao(f)) {
+    const evid = await processarRedistribuicao(protocolo, f, resultado);
+    evid.anexos.forEach(a => anexos.push(a));
+  }
+
   // Atualiza o chamado
   db.prepare(`UPDATE chamados SET status=?, concluido_em=?, conclusao=? WHERE protocolo=?`)
     .run(ch.servico_id === 9 ? 'Cancelado' : 'Concluído', nowBR(), JSON.stringify(resultado), protocolo);
@@ -338,6 +349,118 @@ export function initConclude(userDataPath) {
   dataDir = userDataPath || path.join(process.cwd(), 'data');
   fs.mkdirSync(path.join(dataDir, 'pdfs'), { recursive: true });
 }
+// Detecta se o chamado 05 é de Redistribuição de Horas (pelo subtipo ou por dados De/Para presentes).
+function ehRedistribuicao(f) {
+  if (!f) return false;
+  if (/redistribui/i.test(String(f.subtipo || ''))) return true;
+  if (/redistribui/i.test(String(f.tipoServico || ''))) return true;
+  if (f.redistribuicao || f.horasDe || f.horasPara) return true;
+  return false;
+}
+
+// Localiza o código do PEP a partir do form_data do chamado 05.
+function pepDoChamado(f) {
+  return f.pep || f.codigoPep || f.numeroPep || f.elementoCustoPep || f.numeroProjeto || null;
+}
+
+// Encontra a Pricing Tool (id + data) mais recente vinculada ao PEP/cliente/chamado.
+function acharPricing(f, protocolo) {
+  const db = getDb();
+  const pep = pepDoChamado(f);
+  const rows = db.prepare('SELECT id, protocolo, data FROM pricing ORDER BY id DESC LIMIT 80').all();
+  for (const r of rows) {
+    let d; try { d = JSON.parse(r.data || '{}'); } catch { continue; }
+    const casaPep = pep && (d.codigoProjetoPrincipal === pep || d.pep === pep || (d.chamadoBsFinancas && String(pep).includes(String(d.chamadoBsFinancas))));
+    const casaProt = r.protocolo && protocolo && String(r.protocolo) === String(protocolo);
+    const casaCli = f.cliente && d.clientePwcBrasil && String(d.clientePwcBrasil).toLowerCase() === String(f.cliente).toLowerCase();
+    if (casaPep || casaProt || casaCli) return { id: r.id, data: d };
+  }
+  return null;
+}
+
+// Executa a redistribuição: atualiza horas_json na Pricing, gera .xlsx + PDF espelho, registra histórico.
+async function processarRedistribuicao(protocolo, f, resultado) {
+  const db = getDb();
+  const pep = pepDoChamado(f) || 'PC.008.0004125-B.001';
+  const pricing = acharPricing(f, protocolo);
+  const horasJsonAtual = pricing && Array.isArray(pricing.data.horas_json) ? pricing.data.horas_json : [];
+  const horasDe = horasJsonAtual.length ? horasAtuaisDoPricing(horasJsonAtual) : (f.horasDe || null);
+
+  // Sócio/gerente: do form_data ou da base única de liderança.
+  const socio = f.socio || f.socioAtual || resultado.socio || '—';
+  const gerente = f.gerente || f.gerenteAtual || '—';
+
+  const ctx = {
+    cliente: f.cliente, bpCliente: f.bp || f.numeroCliente, cnpj: f.cnpj,
+    grupoEconomico: f.grupoEconomico, industriaDesc: f.industriaDesc, industriaCod: f.industriaCod,
+    contatoNome: f.contatoNome, contatoEmail: f.contatoEmail, apEmail: f.apEmail || f.financeiroEmail,
+    dataSolicitacao: f.dataSolicitacao || nowBR().split(' ')[0],
+    pep, projeto: String(pep).split('-B.')[0],
+    nomeProjeto: f.nomeProjeto || f.nomeAtual || (pricing && pricing.data.nomeProjetoPrincipal),
+    perfil: 'PC', empresaContratada: f.empresaContratada || (pricing && pricing.data.empresaContratada),
+    escritorio: f.escritorio || (pricing && pricing.data.escritorioContratado),
+    los: f.los, subLos: f.subLos, centroCusto: f.centroCusto,
+    socio, gerente, socioEmail: emailLideranca(socio), gerenteEmail: emailLideranca(gerente),
+    opportunityId: f.opportunityId || (pricing && pricing.data.opportunityId),
+    dataInicio: f.dataInicio || (pricing && pricing.data.expectativaInicio),
+    dataFim: f.dataFim || (pricing && pricing.data.expectativaTermino),
+    valorProposta: (pricing && Number(pricing.data.valorProposta)) || Number(f.valorBruto) || 0,
+    moeda: 'BRL',
+    motivoRedistribuicao: f.motivoRedistribuicao || f.justificativa,
+    horasDe
+  };
+
+  // Usa o plano já informado no chamado (se houver) ou gera um determinístico.
+  const plano = (f.redistribuicao && Array.isArray(f.redistribuicao.linhas)) ? f.redistribuicao : planejarRedistribuicao(ctx);
+
+  // 1) Atualiza o horas_json da Pricing Tool (preservando taxas e demais categorias).
+  if (pricing) {
+    const novoHorasJson = aplicarNoHorasJson(horasJsonAtual, plano);
+    const totalHoras = novoHorasJson.reduce((s, r) => s + (Number(r.horas) || 0), 0);
+    const honorarioBruto = novoHorasJson.reduce((s, r) => s + (Number(r.honorario_linha) || 0), 0);
+    const novaData = { ...pricing.data, horas_json: novoHorasJson, totalHoras, honorarioBruto, taxaMedia: totalHoras > 0 ? honorarioBruto / totalHoras : 0 };
+    db.prepare('UPDATE pricing SET data=?, atualizado_em=? WHERE id=?').run(JSON.stringify(novaData), nowBR(), pricing.id);
+    resultado.pricingId = pricing.id;
+    resultado.pricingAtualizada = true;
+    ctx.valorProposta = ctx.valorProposta || honorarioBruto;
+  } else {
+    resultado.pricingAtualizada = false;
+    resultado.aviso = 'Pricing Tool do PEP não localizada — planilha gerada, mas horas_json não foi atualizado.';
+  }
+
+  // 2) Planilha .xlsx oficial (prova) + 3) PDF espelho da Pricing atualizada.
+  const bp = String(ctx.bpCliente || '').replace(/\D/g, '').slice(-5) || '00000';
+  const pepTag = String(pep).replace(/[^\w.-]/g, '');
+  const xlsx = await gerarXlsxRedistribuicao(ctx, plano);
+  const pricingData = (pricing && pricing.data) ? { ...pricing.data } : {
+    los: ctx.los, subLos: ctx.subLos, empresaContratada: ctx.empresaContratada, escritorioContratado: ctx.escritorio,
+    clientePwc: ctx.cliente, grupoEconomico: ctx.grupoEconomico, municipioPagador: f.municipioPagador,
+    opportunityId: ctx.opportunityId, perfil: 'PC', valorProposta: ctx.valorProposta,
+    horas_json: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.para, rate_venda: l.taxa, honorario_linha: l.valorRedistribuido })),
+    totalHoras: plano.totais.totalPara, honorarioBruto: plano.totais.totalValorRedist,
+    taxaMedia: plano.totais.totalPara > 0 ? plano.totais.totalValorRedist / plano.totais.totalPara : 0,
+    moeda: 'BRL', parcelas: [], somaPercentual: 100
+  };
+  pricingData.clientePwc = pricingData.clientePwc || pricingData.clientePwcBrasil || ctx.cliente;
+  const pricingPdf = await gerarPricingPdf(pricingData, { status: 'APROVADA', protocolo });
+
+  // Histórico da alteração no próprio chamado (resultado -> conclusao).
+  resultado.redistribuicao = {
+    pep, de: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.de })),
+    para: plano.linhas.map(l => ({ categoria: l.categoria, horas: l.para })),
+    variacaoHoras: plano.totais.variacaoHoras, equilibrado: plano.equilibrado,
+    valorContratado: plano.totais.totalValorRedist, motivo: plano.motivo,
+    aprovacao: `${plano.socio} / ${plano.gerente}`
+  };
+
+  return {
+    anexos: [
+      { filename: `Redistribuicao_Horas_${pepTag}_${bp}.xlsx`, content: xlsx, mime: XLSX_MIME },
+      { filename: `Pricing_Tool_Atualizada_${pepTag}_${bp}.pdf`, content: pricingPdf, mime: 'application/pdf' }
+    ]
+  };
+}
+
 async function persistAnexo(protocolo, a) {
   const db = getDb();
   const rel = path.join('pdfs', `${protocolo}_${a.filename}`);

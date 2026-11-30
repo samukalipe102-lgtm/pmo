@@ -179,7 +179,9 @@ function aberturaServico(id, ctx) {
     2: `Fechamos a proposta com a ${c} e já concluímos as etapas de Risk e Salesforce. Preciso que você elabore a Pricing Tool e abra o Projeto Cobrável conforme os dados abaixo.`,
     3: `Preciso abrir um PEP Apoio vinculado ao nosso projeto da ${c}, conforme a divisão de escopo que combinamos entre os sócios.`,
     4: `Identificamos uma divergência cadastral no PEP da ${c} e precisamos abrir um PEP Espelho para corrigir (sem mudar escopo nem valores).`,
-    5: `Preciso de um ajuste cadastral no projeto da ${c}. Já tenho a aprovação formal, segue tudo em anexo.`,
+    5: ctx.redistribuicao
+      ? `O cliente ${c} solicitou formalmente a redistribuição de horas do projeto entre as categorias, mantendo o valor total do contrato. Segue abaixo o De/Para exato; preciso que você atualize a Engagement Pricing Tool e me devolva a planilha de comprovação junto com a Pricing Tool atualizada.`
+      : `Preciso de um ajuste cadastral no projeto da ${c}. Já tenho a aprovação formal, segue tudo em anexo.`,
     6: `Chegou a hora de faturar o projeto da ${c}. Pode emitir a Nota de Honorários conforme a programação abaixo?`,
     7: `Temos despesas reembolsáveis no projeto da ${c} para cobrar. Pode emitir a Nota de Débito conforme o relatório em anexo?`,
     8: `Preciso baixar uma despesa (Write Off) do projeto da ${c}. Segue a justificativa e a aprovação de exceção.`,
@@ -205,6 +207,30 @@ function secaoHtml(titulo, pares) {
   if (!linhas.length) return '';
   return `<div style="margin:14px 0 4px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:${C.laranja};border-bottom:1.5px solid ${C.laranja};padding-bottom:3px">${ESC_HTML(titulo)}</div>`
     + `<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;font-size:13px;margin-top:6px">${linhas.join('')}</table>`;
+}
+
+// Tabela De/Para de horas por categoria (bloco específico da Redistribuição de Horas - serviço 05).
+function secaoRedistribuicaoHtml(plano) {
+  if (!plano || !Array.isArray(plano.linhas)) return '';
+  const th = (t, al) => `<th style="padding:6px 8px;border:1px solid ${C.borda};background:${C.laranja};color:#fff;font-size:11.5px;text-align:${al || 'center'}">${ESC_HTML(t)}</th>`;
+  const td = (v, al, bold) => `<td style="padding:5px 8px;border:1px solid ${C.borda};color:${C.texto};text-align:${al || 'center'}${bold ? ';font-weight:700' : ''}">${ESC_HTML(v)}</td>`;
+  const seta = (v) => (v > 0 ? '▲ +' + v : (v < 0 ? '▼ ' + v : '→ 0')) + 'h';
+  const corpo = plano.linhas.map((l, i) => {
+    const bg = i % 2 === 1 ? `background:${C.fundo}` : '';
+    return `<tr style="${bg}">${td(l.categoria, 'left', true)}${td(l.de + 'h')}${td(l.para + 'h')}${td(seta(l.variacao))}</tr>`;
+  }).join('');
+  const t = plano.totais;
+  const foot = `<tr style="background:${C.texto};color:#fff"><td style="padding:5px 8px;border:1px solid ${C.borda};font-weight:700;color:#fff">TOTAL</td>`
+    + `<td style="padding:5px 8px;border:1px solid ${C.borda};text-align:center;color:#fff;font-weight:700">${t.totalDe}h</td>`
+    + `<td style="padding:5px 8px;border:1px solid ${C.borda};text-align:center;color:#fff;font-weight:700">${t.totalPara}h</td>`
+    + `<td style="padding:5px 8px;border:1px solid ${C.borda};text-align:center;color:#fff;font-weight:700">${seta(t.variacaoHoras)}</td></tr>`;
+  const equilibrio = plano.equilibrado
+    ? `<div style="margin-top:6px;font-size:12px;color:#1E8E3E;font-weight:700">✔ Equilíbrio financeiro mantido — valor total do contrato inalterado (${brl(t.totalValorRedist)}).</div>`
+    : `<div style="margin-top:6px;font-size:12px;color:#B00020;font-weight:700">⚠ Variação líquida de ${brl(t.deltaValor)} — revisar antes de aprovar.</div>`;
+  return `<div style="margin:14px 0 4px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:${C.laranja};border-bottom:1.5px solid ${C.laranja};padding-bottom:3px">Redistribuição de Horas (De → Para)</div>`
+    + `<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px">`
+    + `<thead><tr>${th('Categoria', 'left')}${th('De')}${th('Para')}${th('Variação')}</tr></thead>`
+    + `<tbody>${corpo}${foot}</tbody></table>${equilibrio}`;
 }
 
 function assinaturaHtml(r) {
@@ -289,6 +315,29 @@ function emailHtmlPerfilB(servico, ctx, actors, anexos) {
     '12': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Status Atual': 'Encerrado', 'Motivo da Reabertura': 'Faturamento de parcela residual', 'Nova Data Limite de Vigência': ctx.dataFim || '-' },
     '14': { 'Cliente': bp, 'CNPJ': ctx.cnpj, 'Finalidade': 'Homologação / Cadastro de Fornecedor', 'Prazo Limite': ctx.dataFim || '-' }
   };
+  // Serviço 05 — Redistribuição de Horas: campos + tabela De/Para + instrução explícita.
+  if (servico.id === 5 && ctx.redistribuicao) {
+    const campos = {
+      'Cliente (BP, Razão Social)': bp,
+      'Projeto / PEP': projPep,
+      'Subtipo da Alteração': 'Redistribuição de Horas (a pedido do cliente)',
+      'Equilíbrio do contrato': 'Neutro — sem alteração de valor nem de prazo',
+      'Solicitado por': ctx.contatoNome ? `${ctx.contatoNome}${ctx.contatoEmail ? ' <' + ctx.contatoEmail + '>' : ''}` : (ctx.cliente || '—')
+    };
+    const instrucao = secaoHtml('Ação Solicitada ao PMO', {
+      '1. Atualizar a Pricing Tool': 'Aplicar o De/Para abaixo no horas_json da Engagement Pricing Tool do PEP.',
+      '2. Comprovar a execução': 'Devolver a planilha oficial de redistribuição (.xlsx) com o quadro De/Para.',
+      '3. Devolver a Pricing atualizada': 'Anexar o espelho (PDF) da Pricing Tool já com as novas horas.'
+    });
+    const secoes = [
+      secaoHtml('Dados da Solicitação (' + servico.nome + ')', campos),
+      secaoRedistribuicaoHtml(ctx.redistribuicao),
+      instrucao,
+      secaoResponsaveis(ctx)
+    ];
+    return envelopeHtml({ aberturaTexto: aberturaServico(servico.id, ctx), secoes, anexos, r });
+  }
+
   const campos = camposPorServico[String(servico.id)] || { 'Cliente': bp, 'Projeto / PEP': projPep };
   const secoes = [secaoHtml('Dados da Solicitação (' + servico.nome + ')', campos), secaoResponsaveis(ctx)];
   return envelopeHtml({ aberturaTexto: aberturaServico(servico.id, ctx), secoes, anexos, r });

@@ -6,6 +6,8 @@ import * as docs from './pdf/docs.js';
 import { gerarNfsePdf } from './pdf/nfse.js';
 import { prestadorPara } from './empresas.js';
 import { normalizarEscritorio, parseEscritorio, ESCRITORIOS_OFICIAIS, entidadeDaEmpresa } from './escritorios-oficiais.js';
+import { planejarRedistribuicao, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME, CATEGORIAS_REDIST } from './redistribuicao.js';
+import { gerarPricingPdf } from './pdf/pricing.js';
 import { getDb, nextSequence } from './db.js';
 import { garantirCliente } from './seed.js';
 import {
@@ -61,6 +63,24 @@ function filialComUf(f) {
 function escritorioOficial(f, empresa) {
   const norm = normalizarEscritorio(f, empresa);
   return norm || (ESCRITORIOS_OFICIAIS[0] && ESCRITORIOS_OFICIAIS[0].escritorio) || 'PWCSC SP';
+}
+
+// Horas atuais (por macro-categoria) a partir do horas_json de uma Pricing Tool do mesmo cliente/PEP.
+// Devolve null quando não há Pricing com grade de horas (o plano usa então valores de referência).
+function horasDoPricingDoPep(pep, cliente) {
+  try {
+    const db = getDb();
+    const rows = db.prepare('SELECT data FROM pricing ORDER BY id DESC LIMIT 50').all();
+    for (const r of rows) {
+      let d; try { d = JSON.parse(r.data || '{}'); } catch { continue; }
+      const casaPep = pep && (d.codigoProjetoPrincipal === pep || (d.pep && d.pep === pep) || (d.chamadoBsFinancas && String(pep).includes(String(d.chamadoBsFinancas))));
+      const casaCli = cliente && d.clientePwcBrasil && String(d.clientePwcBrasil).toLowerCase() === String(cliente).toLowerCase();
+      if ((casaPep || casaCli) && Array.isArray(d.horas_json) && d.horas_json.some(x => Number(x.horas) > 0)) {
+        return horasAtuaisDoPricing(d.horas_json);
+      }
+    }
+  } catch (_) { /* silencioso */ }
+  return null;
 }
 
 // Escopo de horas por categoria (para a Seção 5 da Pricing Tool).
@@ -257,6 +277,19 @@ export async function gerarDemanda(servicoId) {
   // Auto-cadastro contínuo: grava o cliente desta demanda na base (tamborzinhos).
   garantirCliente({ nome: cli.nome, cnpj: cli.cnpj, grupo: cli.grupo, socio, gerente, los: ctx.los, escritorio: filial });
 
+  // ---- Serviço 05 — subtipo Redistribuição de Horas ----
+  // A demanda sintética do 05 é sempre de Redistribuição de Horas (fluxo pedido pelo cliente):
+  // monta o plano De/Para determinístico, as horas atuais do Pricing do PEP e os e-mails dos responsáveis.
+  if (servicoId === 5) {
+    ctx.subtipo = 'Redistribuição de Horas';
+    ctx.nomeProjeto = ctx.nomeProjeto || `Consultoria ${ctx.subLos || ctx.los} — ${cli.nome.split(' ')[0]} ${new Date().getFullYear()}`;
+    ctx.socioEmail = emailDe(socio, 'corp.com.br');
+    ctx.gerenteEmail = emailDe(gerente, 'corp.com.br');
+    ctx.dataSolicitacao = new Date().toLocaleDateString('pt-BR');
+    const horasPricing = horasDoPricingDoPep(ctx.pep || ctx.projeto, ctx.cliente);
+    ctx.redistribuicao = planejarRedistribuicao({ ...ctx, horasDe: horasPricing });
+  }
+
   const attachments = await anexosPorServico(servicoId, ctx);
   const corpo = await gerarCorpoDemanda({ servico, ctx, actors: a, anexos: attachments.map(x => x.filename) });
 
@@ -299,6 +332,25 @@ function dadosWriteOffCtx(ctx) {
   };
 }
 
+// Monta um objeto `data` de Pricing Tool refletindo as NOVAS horas da redistribuição
+// (para o PDF espelho da Pricing já atualizada). Preserva o valor total contratado.
+function pricingDataDaRedistribuicao(ctx, plano) {
+  const horas_json = plano.linhas.map(l => ({
+    categoria: l.categoria, horas: l.para, rate_custo: 0, rate_venda: l.taxa,
+    custo_total: 0, honorario_linha: l.valorRedistribuido
+  }));
+  const totalHoras = plano.totais.totalPara;
+  const honorarioBruto = Number(ctx.valorProposta) || plano.totais.totalValorRedist;
+  return {
+    los: ctx.los, subLos: ctx.subLos, businessUnit: ctx.businessUnit,
+    empresaContratada: ctx.empresaContratada, escritorioContratado: ctx.escritorio,
+    clientePwc: ctx.cliente, grupoEconomico: ctx.grupoEconomico, municipioPagador: ctx.municipioPagador,
+    opportunityId: ctx.opportunityId, perfil: ctx.perfil || 'PC', valorProposta: honorarioBruto,
+    totalHoras, honorarioBruto, taxaMedia: totalHoras > 0 ? honorarioBruto / totalHoras : 0,
+    horas_json, moeda: ctx.moeda || 'BRL', parcelas: [], somaPercentual: 100
+  };
+}
+
 // Mapeamento exato dos anexos por serviço (conforme especificação).
 async function anexosPorServico(id, ctx) {
   const A = (filename, content) => ({ filename, content, mime: 'application/pdf' });
@@ -326,11 +378,20 @@ async function anexosPorServico(id, ctx) {
         A('Justificativa_Aprovacao_PEP_Espelho.pdf', await docs.docAprovacao(ctx, { tipo: 'Justificativa e Aprovação de PEP Espelho', aprovador: ctx.socio, cargo: 'Sócio Responsável' })),
         A('Espelho_PEP_Original_SAP.pdf', await docs.docGenerico(ctx, { titulo: 'Espelho do PEP Original (SAP)', subtitulo: ctx.cliente, linhas: [['PEP Original', ctx.pep], ['Motivo da substituição', 'Correção de Escritório/Filial'], ['Nova Empresa', ctx.empresaEmissora], ['Novo Escritório', ctx.escritorioEmissor], ['Cliente', ctx.cliente]] }))
       ];
-    case 5:
+    case 5: {
+      // Redistribuição de Horas: planilha .xlsx oficial (prova do De/Para) + PDF da Pricing Tool
+      // já atualizada com as novas horas, além da aprovação formal.
+      const plano = ctx.redistribuicao || planejarRedistribuicao(ctx);
+      const bp = String(ctx.bpCliente || '').replace(/\D/g, '').slice(-5);
+      const pepTag = String(ctx.pep || ctx.projeto || 'PEP').replace(/[^\w.-]/g, '');
+      const xlsx = await gerarXlsxRedistribuicao(ctx, plano);
+      const pricingPdf = await gerarPricingPdf(pricingDataDaRedistribuicao(ctx, plano), { status: 'APROVADA', protocolo: ctx.protocolo });
       return [
-        A('Aprovacao_Alteracao_Projeto_PEP.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Alteração' })),
-        A('Espelho_Cadastro_Atual_SAP.pdf', await docs.docGenerico(ctx, { titulo: 'Espelho de Cadastro SAP', subtitulo: ctx.cliente, linhas: [['Projeto', ctx.projeto || 'PC.008.0004125'], ['PEP', ctx.pep || 'PC.008.0004125-B.001'], ['Cliente', ctx.cliente], ['Sócio Atual', ctx.socio], ['Gerente Atual', ctx.gerente]] }))
+        { filename: `Redistribuicao_Horas_${pepTag}_${bp}.xlsx`, content: xlsx, mime: XLSX_MIME },
+        { filename: `Pricing_Tool_Atualizada_${pepTag}_${bp}.pdf`, content: pricingPdf, mime: 'application/pdf' },
+        A('Aprovacao_Redistribuicao_Horas.pdf', await docs.docAprovacao(ctx, { tipo: 'Aprovação de Redistribuição de Horas', aprovador: ctx.socio, cargo: 'Sócio Responsável' }))
       ];
+    }
     case 6:
       return [
         A('Autorizacao_Faturamento_Gerente.pdf', await docs.docGenerico(ctx, { titulo: 'Autorização de Faturamento (Nota de Honorários)', subtitulo: `Cliente: ${ctx.cliente}`, linhas: [

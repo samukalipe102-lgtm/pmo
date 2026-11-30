@@ -464,11 +464,11 @@ export async function startServer({ userDataPath } = {}) {
       const b = req.body || {};
       const ch = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
       if (!ch) return res.status(404).json({ error: 'not found' });
-      // anexa PDFs já gerados selecionados
+      // anexa arquivos já gerados selecionados (PDF, XLSX, etc. — mime derivado da extensão)
       const anexos = [];
       for (const rel of (b.anexosSelecionados || [])) {
         const full = path.join(userDataPath || path.join(process.cwd(), 'data'), rel);
-        if (fs.existsSync(full)) anexos.push({ filename: path.basename(rel).replace(ch.protocolo + '_', ''), content: fs.readFileSync(full), mime: 'application/pdf' });
+        if (fs.existsSync(full)) anexos.push({ filename: path.basename(rel).replace(ch.protocolo + '_', ''), content: fs.readFileSync(full), mime: mimePorExtensao(rel) });
       }
       const sent = await sendEmail({
         to: b.para || ch.solicitante_email || getConfig().operador.email,
@@ -499,12 +499,12 @@ export async function startServer({ userDataPath } = {}) {
     res.json(r);
   });
 
-  // ---------- PDF download ----------
+  // ---------- Download de anexos (PDF, XLSX, ...) ----------
   app.get('/api/pdf/*', (req, res) => {
     const rel = req.params[0];
     const full = path.join(userDataPath || path.join(process.cwd(), 'data'), rel);
     if (!fs.existsSync(full)) return res.status(404).end();
-    res.type('application/pdf').send(fs.readFileSync(full));
+    res.type(mimePorExtensao(rel)).send(fs.readFileSync(full));
   });
 
   const server = http.createServer(app);
@@ -515,6 +515,16 @@ export async function startServer({ userDataPath } = {}) {
 }
 
 function safeJson(s) { try { return JSON.parse(s || '{}'); } catch { return {}; } }
+
+// Mime por extensão do arquivo (para anexos gerados: PDF, XLSX, ...).
+function mimePorExtensao(nome) {
+  const ext = String(nome || '').toLowerCase().split('.').pop();
+  if (ext === 'xlsx') return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if (ext === 'xls') return 'application/vnd.ms-excel';
+  if (ext === 'csv') return 'text/csv';
+  if (ext === 'pdf') return 'application/pdf';
+  return 'application/octet-stream';
+}
 
 // Permite rodar standalone (npm run server) para desenvolvimento web sem Electron.
 if (process.argv[1] && process.argv[1].endsWith('index.js')) {
