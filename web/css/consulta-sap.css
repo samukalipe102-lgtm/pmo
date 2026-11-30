@@ -50,3 +50,17 @@ table.sap-grid tr:hover td { background: #FDEDE3; }
 .sap-alerta.warn { color: #B5892E; font-weight: 600; }
 .sap-alerta.enc { color: #6B7280; }
 .sap-empty { padding: 20px; color: #6B7280; text-align: center; }
+
+/* Apontamento de horas */
+.burn-pct.over { color: #B00020; font-weight: 800; }
+.sap-apontar { margin-left: 6px; height: 20px; border: 1px solid #D04A02; background: #fff; color: #D04A02; border-radius: 10px; font-size: 10px; padding: 0 7px; cursor: pointer; white-space: nowrap; }
+.sap-apontar:hover { background: #D04A02; color: #fff; }
+.sap-apontar-pop { position: fixed; z-index: 50; background: #fff; border: 1px solid #D1D5DB; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 10px; width: 230px; font-size: 12px; }
+.sap-apontar-pop .ap-tit { font-weight: 700; color: #2D2D2D; }
+.sap-apontar-pop .ap-sub { color: #6B7280; font-size: 11px; margin: 2px 0 8px; }
+.sap-apontar-pop .ap-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.sap-apontar-pop .ap-inp { flex: 1; height: 28px; border: 1px solid #D1D5DB; border-radius: 4px; padding: 0 6px; }
+.sap-apontar-pop .ap-btn { height: 28px; border: none; background: #1E8E3E; color: #fff; border-radius: 4px; padding: 0 10px; font-weight: 600; cursor: pointer; }
+.sap-apontar-pop .ap-sim { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: #6B7280; }
+.sap-apontar-pop .ap-chip { height: 24px; border: 1px solid #D04A02; background: #FFF4EC; color: #D04A02; border-radius: 12px; padding: 0 10px; cursor: pointer; font-weight: 600; }
+.sap-apontar-pop .ap-chip:hover { background: #D04A02; color: #fff; }

@@ -61,21 +61,32 @@ export function carregarPeps() {
     const horasOrcadas = Math.round(somaHoras) || 0;
     const orcamento = r2(Number(pep.valor_bruto) || Number(pr.valorProposta) || Number(pr.honorarioBruto) || 0);
 
-    // Burn de horas e faturado ACUM. — determinísticos por PEP (não há apontamento SAP real no banco).
     const enc = pep.situacao === 'Encerrado';
     const sub = pep.situacao === 'Substituido';
     const seed = hash(pep.codigo);
-    let pctBurn = enc ? 100 : (sub ? 100 : (35 + (seed % 60)));          // 35%..94% (ativos)
-    let pctFat = enc ? 100 : Math.max(0, Math.min(100, pctBurn - 5 - (seed % 15)));
-    const horasRealiz = Math.round(horasOrcadas * pctBurn / 100);
-    const faturado = r2(orcamento * pctFat / 100);
-    const saldo = r2(orcamento - faturado);
 
-    // Alerta de vigência / SLA
+    // FATURADO: usa o valor REAL acumulado (serviço 06) quando houver; senão deriva (determinístico).
+    const faturadoReal = pep.faturado_acumulado != null && pep.faturado_acumulado !== '';
+    let faturado;
+    if (faturadoReal) faturado = r2(Number(pep.faturado_acumulado) || 0);
+    else { const pctFat = enc ? 100 : Math.max(0, Math.min(100, (35 + (seed % 60)) - 5 - (seed % 15))); faturado = r2(orcamento * pctFat / 100); }
+    faturado = Math.min(faturado, orcamento || faturado);
+    const saldo = r2(Math.max(0, orcamento - faturado));
+
+    // HORAS REALIZADAS / BURN: usa o apontamento REAL quando houver; senão deriva (determinístico).
+    const horasReal = pep.horas_realizadas != null && pep.horas_realizadas !== '';
+    let horasRealiz, pctBurn;
+    if (horasReal) { horasRealiz = Math.round(Number(pep.horas_realizadas) || 0); pctBurn = horasOrcadas > 0 ? Math.round(horasRealiz / horasOrcadas * 100) : (horasRealiz > 0 ? 100 : 0); }
+    else if (enc || sub) { pctBurn = 100; horasRealiz = horasOrcadas; }
+    else { pctBurn = 35 + (seed % 60); horasRealiz = Math.round(horasOrcadas * pctBurn / 100); }
+    pctBurn = Math.min(999, Math.max(0, pctBurn)); // permite > 100 (overrun) quando apontamento real estoura
+
+    // Alerta de vigência / SLA / Overrun.
     let alerta = 'OK';
     const fim = pep.vigencia_fim ? new Date(pep.vigencia_fim.split('/').reverse().join('-')) : null;
     if (enc) alerta = 'Encerrado';
-    else if (pctBurn >= 90) alerta = 'Burn > 90% — revisar';
+    else if (pctBurn > 100) alerta = 'OVERRUN — burn > 100%';
+    else if (pctBurn >= 90) alerta = 'Burn ≥ 90% — revisar SLA';
     else if (fim && !isNaN(fim) && (fim - new Date()) < 15 * 86400000) alerta = 'Vigência < 15 dias';
 
     const tipoPep = /-I\./.test(pep.codigo) ? 'Despesas (I)' : (/-B\.001$/.test(pep.codigo) ? 'Principal' : (/-B\./.test(pep.codigo) ? 'Apoio/Espelho' : 'Projeto'));
@@ -99,6 +110,8 @@ export function carregarPeps() {
       orcamento, faturado, saldo,
       horasRealiz, horasOrcadas,
       pctBurn,
+      fonteFaturado: faturadoReal ? 'real' : 'estimado',
+      fonteBurn: horasReal ? 'real' : 'estimado',
       socio: pep.socio || '', gerente: pep.gerente || '',
       alerta,
       nomeProjeto: pep.nome_projeto || '',

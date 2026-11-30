@@ -386,6 +386,19 @@ export async function concluirChamado(protocolo) {
       codigoServico: f.codigoServicos ? ('Código LC 116/2003: ' + f.codigoServicos) : undefined
     });
     anexos.push({ filename: `NFSe_${num}_SerieE.pdf`, mime: 'application/pdf', content: pdf });
+    // VÍNCULO REAL (Consulta SAP): o faturamento (06) soma no faturado_acumulado do PEP,
+    // abatendo automaticamente do Saldo a Faturar. (07 = Nota de Débito/reembolso não soma honorário.)
+    if (ch.servico_id === 6 && valor > 0 && codPep) {
+      const pepRow = db.prepare("SELECT id, codigo, valor_bruto, faturado_acumulado FROM projetos_peps WHERE codigo=? OR codigo LIKE ? ORDER BY (codigo=?) DESC LIMIT 1")
+        .get(codPep, String(codPep).split(/-[BI]\./)[0] + '-%', codPep);
+      if (pepRow) {
+        const acum = Math.round(((Number(pepRow.faturado_acumulado) || 0) + valor) * 100) / 100;
+        db.prepare('UPDATE projetos_peps SET faturado_acumulado=? WHERE id=?').run(acum, pepRow.id);
+        resultado.faturadoAcumulado = acum;
+        resultado.saldoAFaturar = Math.round((((Number(pepRow.valor_bruto) || 0)) - acum) * 100) / 100;
+        resultado.pepFaturado = pepRow.codigo;
+      }
+    }
   }
 
   // ---- Cancelamento de NF (09): carimba a NFS-e (mesma empresa/filial de origem) ----

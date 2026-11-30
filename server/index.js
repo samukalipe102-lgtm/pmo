@@ -444,6 +444,23 @@ export async function startServer({ userDataPath } = {}) {
       res.json({ ok: true, codigo, situacao, statusSap: sap });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
+  // Registra apontamento REAL de horas (ou simula consumo de 50/92/100% das horas orçadas) num PEP.
+  // Body: { horasRealizadas?: number, simularPct?: 50|92|100 }
+  app.patch('/api/peps/:codigo/apontamento', (req, res) => {
+    try {
+      const b = req.body || {};
+      const codigo = String(req.params.codigo).trim();
+      const linha = carregarPeps().find(x => x.codigo === codigo);
+      if (!linha) return res.status(404).json({ error: 'PEP não encontrado' });
+      let horas;
+      if (b.simularPct != null) horas = Math.round((Number(linha.horasOrcadas) || 0) * (Number(b.simularPct) || 0) / 100);
+      else if (b.horasRealizadas != null) horas = Math.max(0, Math.round(Number(b.horasRealizadas) || 0));
+      else return res.status(400).json({ error: 'Informe horasRealizadas ou simularPct.' });
+      db.prepare('UPDATE projetos_peps SET horas_realizadas=? WHERE codigo=?').run(horas, codigo);
+      const atualizado = carregarPeps().find(x => x.codigo === codigo);
+      res.json({ ok: true, codigo, horasRealiz: atualizado.horasRealiz, horasOrcadas: atualizado.horasOrcadas, pctBurn: atualizado.pctBurn, alerta: atualizado.alerta });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
 
   // ---------- Gmail OAuth ----------
   app.get('/api/gmail/status', (req, res) => {

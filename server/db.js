@@ -37,7 +37,9 @@ function migrate() {
     ['nome_projeto', 'TEXT'], ['pricing_tool_id', 'INTEGER'], ['pdf_path', 'TEXT'],
     ['vigencia_inicio', 'TEXT'], ['vigencia_fim', 'TEXT'],
     // Status SAP literal (Consulta SAP Executiva): LIB / ABER | BLQ / REL | ENTE | ENCE.
-    ['status_sap', 'TEXT']
+    ['status_sap', 'TEXT'],
+    // Vínculos REAIS da Consulta SAP: faturado acumulado (serviço 06) e horas realizadas (apontamento).
+    ['faturado_acumulado', 'REAL'], ['horas_realizadas', 'REAL']
   ]);
   // clientes: cadastro COMPLETO persistido na abertura (fonte dos tamborzinhos e da cascata).
   addCols('clientes', [

@@ -78,12 +78,60 @@
 
   const COLS = ['Código PEP', 'Tipo PEP', 'Projeto Pai (Raiz)', 'Status SAP', 'Situação PMO', 'Apontamento', 'Faturamento', 'Cliente (BP, Razão Social)', 'CNPJ', 'Empresa / Escritório', 'LoS / Sub-LoS', 'Centro de Custo', 'Orçamento Total', 'Faturado Acum.', 'Saldo a Faturar', 'Horas Realiz.', 'Horas Orçadas', '% Burn Horas', 'Sócio / Gerente', 'Alerta Vigência / SLA'];
 
-  function burnCell(pct) {
-    const cls = pct >= 90 ? 'hi' : (pct >= 70 ? 'med' : '');
-    return el('div', { class: 'burn' }, [
-      el('div', { class: 'burn-bar' }, [el('div', { class: 'burn-fill ' + cls, style: 'width:' + Math.min(100, pct) + '%' })]),
-      el('span', { class: 'burn-pct', text: pct + '%' })
+  function burnCell(x, gridWrap) {
+    const pct = x.pctBurn;
+    const cls = pct > 100 ? 'hi' : (pct >= 90 ? 'hi' : (pct >= 70 ? 'med' : ''));
+    const fill = el('div', { class: 'burn-fill ' + cls, style: 'width:' + Math.min(100, pct) + '%' });
+    const pctSpan = el('span', { class: 'burn-pct' + (pct > 100 ? ' over' : ''), text: pct + '%' });
+    const cell = el('div', { class: 'burn' }, [
+      el('div', { class: 'burn-bar' }, [fill]),
+      pctSpan
     ]);
+    // Botão "+ Apontar Horas" (só para PEP ativo/bloqueado — não encerrado).
+    if (x.situacaoPmo !== 'ENCERRADO') {
+      cell.appendChild(el('button', {
+        class: 'sap-apontar', title: 'Registrar apontamento / simular consumo de horas', text: '+ Apontar',
+        onclick: (ev) => abrirApontamento(ev.target, x, gridWrap)
+      }));
+    }
+    return cell;
+  }
+
+  // Popover simples para lançar horas reais ou simular 50% / 92% / 100% das horas orçadas.
+  function abrirApontamento(anchor, x, gridWrap) {
+    document.querySelectorAll('.sap-apontar-pop').forEach(p => p.remove());
+    const pop = el('div', { class: 'sap-apontar-pop' });
+    const rect = anchor.getBoundingClientRect();
+    pop.style.left = Math.min(rect.left, window.innerWidth - 240) + 'px';
+    pop.style.top = (rect.bottom + 4) + 'px';
+    pop.appendChild(el('div', { class: 'ap-tit', text: 'Apontar horas — ' + x.codigo }));
+    pop.appendChild(el('div', { class: 'ap-sub', text: 'Orçadas: ' + x.horasOrcadas + 'h • Realizadas: ' + x.horasRealiz + 'h (' + x.pctBurn + '%)' }));
+    async function aplicar(body, label) {
+      try {
+        const r = await API.apontarPep(x.codigo, body);
+        if (r && r.ok) {
+          toast('Apontamento em ' + x.codigo + ': ' + r.horasRealiz + 'h (' + r.pctBurn + '%)' + (r.pctBurn > 90 ? ' ⚠ ' + r.alerta : ''), r.pctBurn > 90 ? 'err' : 'ok');
+          dados = await API.sapPeps();
+          const wrap = gridWrap.closest('.sap-wrap');
+          renderKpis(wrap.querySelector('.sap-kpis'), dados.kpis);
+          renderGrid(gridWrap, dados.linhas);
+        } else toast('Erro ao apontar.', 'err');
+      } catch (e) { toast('Erro: ' + e.message, 'err'); }
+      pop.remove();
+    }
+    const inp = el('input', { type: 'number', min: '0', placeholder: 'Horas reais', class: 'ap-inp' });
+    pop.appendChild(el('div', { class: 'ap-row' }, [
+      inp,
+      el('button', { class: 'ap-btn', text: 'Lançar', onclick: () => { const h = Number(inp.value); if (!(h >= 0)) { toast('Informe as horas.', 'err'); return; } aplicar({ horasRealizadas: h }); } })
+    ]));
+    pop.appendChild(el('div', { class: 'ap-sim' }, [
+      el('span', { text: 'Simular consumo:' }),
+      el('button', { class: 'ap-chip', text: '50%', onclick: () => aplicar({ simularPct: 50 }) }),
+      el('button', { class: 'ap-chip', text: '92%', onclick: () => aplicar({ simularPct: 92 }) }),
+      el('button', { class: 'ap-chip', text: '100%', onclick: () => aplicar({ simularPct: 100 }) })
+    ]));
+    document.body.appendChild(pop);
+    setTimeout(() => { const away = (e) => { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('mousedown', away); } }; document.addEventListener('mousedown', away); }, 50);
   }
   function bpNome(x) { const n = String(x.bp || '').replace(/\D/g, '').slice(-5); return n ? `(${n}, ${x.cliente})` : x.cliente; }
 
@@ -146,7 +194,7 @@
       el('td', { text: fmtBRL(x.saldo) }),
       el('td', { text: String(x.horasRealiz) }),
       el('td', { text: String(x.horasOrcadas) }),
-      el('td', {}, [burnCell(x.pctBurn)]),
+      el('td', {}, [burnCell(x, gridWrap)]),
       el('td', { text: [x.socio, x.gerente].filter(Boolean).join(' / ') || '—' }),
       el('td', {}, [el('span', { class: 'sap-alerta ' + alertaCls, text: x.alerta })])
     ];
