@@ -145,6 +145,8 @@ select.ff, input.ff { flex: 1 1 auto; width: 100%; min-width: 0; }
 .caminho-group { display: flex; width: 100%; }
 .caminho-group .caminho-input { flex: 1 1 auto; min-width: 0; }
 .field-full .req-after { flex: 0 0 auto; }
+/* Natureza ocupa 45% da largura da tela (única na 2ª linha do painel Caminho) */
+select.nat-sel { width: 45vw; max-width: 45vw; }
 .req { color: #c00; font-weight: bold; margin-left: 2px; vertical-align: top; }
 input[type=text], input[type=date], input[type=number], select, textarea {
   height: 20px; border: 1px solid #ABADB3; padding: 1px 4px; font-family: Tahoma, Arial, sans-serif; font-size: 11px; background: #fff;

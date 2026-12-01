@@ -103,54 +103,32 @@
       });
     }
 
-    // Natureza/Severidade/Vencimento/Versão começam DESABILITADAS (cinza) até o Caminho ser escolhido.
-    const natSel = el('select', { disabled: 'true' }, [
+    // Apenas NATUREZA (Severidade/Vencimento/Versão foram REMOVIDOS da tela). Começa desabilitada
+    // (cinza) até o Caminho ser selecionado. Largura 45% da tela.
+    const natSel = el('select', { class: 'nat-sel', disabled: 'true' }, [
       el('option', { value: '', text: 'Selecione uma Natureza' })
     ]);
-    const sevSel = el('select', { disabled: 'true' }, [
-      el('option', { value: '', text: 'Selecione uma Severidade' }),
-      ...['Baixa', 'Média', 'Alta', 'Crítica'].map(o => el('option', { value: o, text: o }))
-    ]);
-    // Vencimento começa VAZIO (sem data/hora) e desabilitado; só o sistema calcula ao registrar.
-    const vencInput = el('input', { type: 'text', disabled: 'true', title: 'Calculado pelo sistema ao registrar' });
-    vencInput.value = '';
-    const versaoSel = el('select', { disabled: 'true' }, [el('option', { value: '', text: 'Selecione uma Versão' }), el('option', { value: 'v1.0', text: 'v1.0' })]);
-    natSel.style.width = '220px'; sevSel.style.width = '220px'; versaoSel.style.width = '220px';
-
-    // Estado inicial em 2 linhas (tudo desabilitado): [Natureza | Severidade] e [Vencimento | Versão].
-    // Após confirmar o Caminho, Severidade/Vencimento/Versão somem e só a Natureza fica habilitada.
     const natField = fld('Natureza', natSel);
-    const sevField = fld('Severidade', sevSel);
-    const vencField = el('div', { class: 'field' }, [el('label', { text: 'Vencimento:' }), vencInput]);
-    const versaoField = fld('Versão de Origem', versaoSel);
-    const linhaNatSev = el('div', { class: 'row' }, [natField, sevField]);
-    const linhaVencVersao = el('div', { class: 'row' }, [vencField, versaoField]);
 
-    // Caminho confirmado: preenche Caminho/Título, OCULTA Sev/Venc/Versão e HABILITA a Natureza.
-    // NÃO abre o modal BS FIN ainda — só ao escolher a Natureza.
+    // Caminho confirmado: preenche Caminho/Título e HABILITA a Natureza (NÃO abre o modal ainda).
     function confirmarCaminho(serviceId, caminhoNome) {
       state.serviceId = serviceId;
       state.caminho = caminhoNome;
       state.lastFormData = null;
       caminhoLF.input.value = caminhoNome;
       tituloInput.value = caminhoNome;
-      // Remove Severidade e a linha Vencimento/Versão; Natureza fica sozinha e habilitada.
-      sevField.style.display = 'none';
-      linhaVencVersao.style.display = 'none';
       natSel.innerHTML = '';
       natSel.appendChild(el('option', { value: '', text: 'Selecione uma Natureza' }));
       natSel.appendChild(el('option', { value: 'Dúvida', text: 'Dúvida' }));
       natSel.appendChild(el('option', { value: 'Solicitação', text: 'Solicitação' }));
       natSel.disabled = false;
       natSel.value = '';
-      // Resolve o título real do formulário (modal) e guarda para a seção Formulários (exibida só após a Natureza).
+      // Resolve o título real do formulário (modal) p/ a seção Formulários (exibida só após a Natureza).
       API.service(serviceId).then(s => { state.modalTitulo = s.modalTitulo || caminhoNome; }).catch(() => { state.modalTitulo = caminhoNome; });
     }
 
-    // Volta ao estado inicial (ao limpar o Caminho): 2 linhas cinza + Natureza desabilitada + Formulários oculto.
+    // Volta ao estado inicial (ao limpar o Caminho): Natureza desabilitada + Formulários oculto.
     function resetFluxoCaminho() {
-      sevField.style.display = '';
-      linhaVencVersao.style.display = '';
       natSel.innerHTML = '';
       natSel.appendChild(el('option', { value: '', text: 'Selecione uma Natureza' }));
       natSel.disabled = true;
@@ -167,13 +145,12 @@
       UI.loadingBox('Carregando...', 800).then(() => openServiceForm());
     });
 
-    // Caminho ocupa 100% da largura, com o par [✖ | 🔍] colado à direita e o * logo após.
+    // Linha 1: Caminho (100% com par [✖ | 🔍]); Linha 2: apenas Natureza (45% da tela).
     const panel2 = panel({ req: true, html: 'Caminho/Natureza/Severidade/Vencimento/Versão' }, [
       el('div', { class: 'row' }, [el('div', { class: 'field field-full' }, [
         el('label', { text: 'Caminho:' }), caminhoLF.group, el('span', { class: 'req req-after', text: '*' })
       ])]),
-      linhaNatSev,
-      linhaVencVersao
+      el('div', { class: 'row' }, [natField])
     ]);
 
     // ---- Painel 3: Título/Descrição ----
@@ -310,8 +287,9 @@
     function buildExtra() {
       return {
         natureza: natSel.value,
-        severidade: sevSel.value,
-        versaoOrigem: versaoSel.value,
+        // Severidade/Versão foram removidos da tela: o sistema usa padrões no backend.
+        severidade: 'Média',
+        versaoOrigem: 'v1.0',
         titulo: tituloInput.value || state.caminho,
         descricao: descDiv.innerHTML
       };
