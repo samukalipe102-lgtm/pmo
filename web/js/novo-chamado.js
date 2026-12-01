@@ -83,18 +83,8 @@
       el('label', { text: labelTxt + ':' }), control, el('span', { class: 'req req-after', text: '*' })
     ]);
 
-    // Barra de paginação clássica (rodapé do painel Produto): |◀ ◀ Página 1 de 1 ▶ ▶| 🔄
-    const pagerBar = el('div', { class: 'pager' }, [
-      el('span', { class: 'pg-btn', text: '◀◀', title: 'Primeira' }),
-      el('span', { class: 'pg-btn', text: '◀', title: 'Anterior' }),
-      el('span', { class: 'pg-info', text: 'Página 1 de 1' }),
-      el('span', { class: 'pg-btn', text: '▶', title: 'Próxima' }),
-      el('span', { class: 'pg-btn', text: '▶▶', title: 'Última' }),
-      el('span', { class: 'pg-btn', text: '🔄', title: 'Atualizar' })
-    ]);
     const panel1 = panel({ req: true, html: 'Produto/Processo/Módulo' }, [
-      el('div', { class: 'row row-full' }, [fld('Produto', prodSel), fld('Processo', procSel), fld('Módulo', modSel)]),
-      pagerBar
+      el('div', { class: 'row row-full' }, [fld('Produto', prodSel), fld('Processo', procSel), fld('Módulo', modSel)])
     ]);
 
     // ---- Painel 2: Caminho/Natureza/Severidade/Vencimento/Versão ----
@@ -121,18 +111,20 @@
       el('option', { value: '', text: 'Selecione uma Severidade' }),
       ...['Baixa', 'Média', 'Alta', 'Crítica'].map(o => el('option', { value: o, text: o }))
     ]);
-    const vencInput = el('input', { type: 'text', disabled: 'true', title: 'Calculado pelo sistema' });
-    const venc = new Date(Date.now() + 10 * 60 * 1000);
-    const pad = (n) => String(n).padStart(2, '0');
-    vencInput.value = `${pad(venc.getDate())}/${pad(venc.getMonth() + 1)}/${venc.getFullYear()} ${pad(venc.getHours())}:${pad(venc.getMinutes())}`;
+    // Vencimento começa VAZIO (sem data/hora) e desabilitado; só o sistema calcula ao registrar.
+    const vencInput = el('input', { type: 'text', disabled: 'true', title: 'Calculado pelo sistema ao registrar' });
+    vencInput.value = '';
     const versaoSel = el('select', { disabled: 'true' }, [el('option', { value: '', text: 'Selecione uma Versão' }), el('option', { value: 'v1.0', text: 'v1.0' })]);
     natSel.style.width = '220px'; sevSel.style.width = '220px'; versaoSel.style.width = '220px';
 
-    // Severidade/Vencimento/Versão: visíveis (desabilitados) ANTES do caminho; somem APÓS confirmar o caminho.
+    // Estado inicial em 2 linhas (tudo desabilitado): [Natureza | Severidade] e [Vencimento | Versão].
+    // Após confirmar o Caminho, Severidade/Vencimento/Versão somem e só a Natureza fica habilitada.
+    const natField = fld('Natureza', natSel);
     const sevField = fld('Severidade', sevSel);
     const vencField = el('div', { class: 'field' }, [el('label', { text: 'Vencimento:' }), vencInput]);
     const versaoField = fld('Versão de Origem', versaoSel);
-    const linhaSevVenc = el('div', { class: 'row' }, [sevField, vencField, versaoField]);
+    const linhaNatSev = el('div', { class: 'row' }, [natField, sevField]);
+    const linhaVencVersao = el('div', { class: 'row' }, [vencField, versaoField]);
 
     // Caminho confirmado: preenche Caminho/Título, OCULTA Sev/Venc/Versão e HABILITA a Natureza.
     // NÃO abre o modal BS FIN ainda — só ao escolher a Natureza.
@@ -142,29 +134,36 @@
       state.lastFormData = null;
       caminhoLF.input.value = caminhoNome;
       tituloInput.value = caminhoNome;
-      linhaSevVenc.style.display = 'none';            // remove Severidade/Vencimento/Versão
+      // Remove Severidade e a linha Vencimento/Versão; Natureza fica sozinha e habilitada.
+      sevField.style.display = 'none';
+      linhaVencVersao.style.display = 'none';
       natSel.innerHTML = '';
       natSel.appendChild(el('option', { value: '', text: 'Selecione uma Natureza' }));
       natSel.appendChild(el('option', { value: 'Dúvida', text: 'Dúvida' }));
       natSel.appendChild(el('option', { value: 'Solicitação', text: 'Solicitação' }));
       natSel.disabled = false;
       natSel.value = '';
-      setFormularioNome(caminhoNome);                  // alimenta a seção "Responder Formulários"
+      // Resolve o título real do formulário (modal) e guarda para a seção Formulários (exibida só após a Natureza).
+      API.service(serviceId).then(s => { state.modalTitulo = s.modalTitulo || caminhoNome; }).catch(() => { state.modalTitulo = caminhoNome; });
     }
 
-    // Volta ao estado inicial (ao limpar o Caminho): Natureza desabilitada + Sev/Venc/Versão visíveis cinza.
+    // Volta ao estado inicial (ao limpar o Caminho): 2 linhas cinza + Natureza desabilitada + Formulários oculto.
     function resetFluxoCaminho() {
-      linhaSevVenc.style.display = '';
+      sevField.style.display = '';
+      linhaVencVersao.style.display = '';
       natSel.innerHTML = '';
       natSel.appendChild(el('option', { value: '', text: 'Selecione uma Natureza' }));
       natSel.disabled = true;
       tituloInput.value = '';
-      setFormularioNome(null);
+      state.modalTitulo = null;
+      panel5.style.display = 'none';   // esconde a seção Formulários
     }
 
-    // Ao escolher a Natureza: overlay "Carregando..." 0.8s e então abre o modal BS FIN do caminho.
+    // Ao escolher a Natureza: overlay "Carregando..." 0.8s, revela a seção Formulários e abre o modal.
     natSel.addEventListener('change', () => {
       if (!natSel.value || !state.serviceId) return;
+      panel5.style.display = '';                       // Formulários só aparece após Caminho + Natureza
+      setFormularioNome(state.modalTitulo || state.caminho);
       UI.loadingBox('Carregando...', 800).then(() => openServiceForm());
     });
 
@@ -173,8 +172,8 @@
       el('div', { class: 'row' }, [el('div', { class: 'field field-full' }, [
         el('label', { text: 'Caminho:' }), caminhoLF.group, el('span', { class: 'req req-after', text: '*' })
       ])]),
-      el('div', { class: 'row' }, [fld('Natureza', natSel)]),
-      linhaSevVenc
+      linhaNatSev,
+      linhaVencVersao
     ]);
 
     // ---- Painel 3: Título/Descrição ----
@@ -272,6 +271,7 @@
       el('div', { style: 'font-weight:bold; color:#333; margin-bottom:6px;', text: 'Responder Formulários' }),
       formTable
     ], false);
+    panel5.style.display = 'none';   // só aparece após selecionar Caminho + Natureza
 
     // Nome do formulário do caminho atual (link azul) + ícone 🚫/✔️ na coluna Respondido.
     function setFormularioNome(caminhoNome) {

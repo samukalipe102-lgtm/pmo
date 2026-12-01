@@ -331,6 +331,9 @@ export async function startServer({ userDataPath } = {}) {
   app.post('/api/pricing', (req, res) => {
     const b = req.body || {};
     const now = nowBR();
+    // Ação do OPERADOR: ao salvar a Pricing Tool, o cliente NOVO digitado passa a existir no banco
+    // (tabela clientes) — é o único momento em que um prospect de abertura é persistido.
+    try { persistirClienteDaPricing(b.data || {}); } catch (_) { /* não bloqueia o save */ }
     if (b.id) {
       db.prepare('UPDATE pricing SET protocolo=?,status=?,data=?,atualizado_em=? WHERE id=?')
         .run(b.protocolo || null, b.status || 'Rascunho', JSON.stringify(b.data || {}), now, b.id);
@@ -340,6 +343,33 @@ export async function startServer({ userDataPath } = {}) {
       .run(b.protocolo || null, b.status || 'Rascunho', JSON.stringify(b.data || {}), now, now);
     res.json({ id: info.lastInsertRowid });
   });
+
+  // Insere/completa o cliente da Pricing Tool na tabela `clientes` (somente com o que o operador digitou).
+  function persistirClienteDaPricing(d) {
+    const nome = String(d.clientePwcBrasil || d.cliente || '').trim();
+    if (!nome) return;
+    const ex = db.prepare('SELECT id FROM clientes WHERE nome=?').get(nome);
+    const bp = (d.bpCliente && String(d.bpCliente).replace(/\D/g, '').slice(-5)) || null;
+    const campos = {
+      cnpj: d.cnpj || null, grupo_economico: d.grupoEconomico || null,
+      socio: d.socioProjeto || null, gerente: d.gerenteProjeto || null,
+      los: d.los || null, escritorio: d.escritorioContratado || null, bp,
+      cliente_network: d.clienteNetwork || nome, numero_grupo_economico: d.numeroGrupoEconomico || null,
+      industria_cod: d.codigoIndustria || null, industria_desc: d.descIndustria || null,
+      municipio_pagador: d.municipioClientePagador || null,
+      contato_nome: d.contatoNome || null, contato_email: d.contatoEmail || null,
+      ap_email: d.emailContasPagar || null, ap_telefone: d.telContasPagar || null
+    };
+    if (!ex) {
+      db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,criado_em)
+        VALUES (@nome,@cnpj,@grupo_economico,@socio,@gerente,@los,@escritorio,@bp,@cliente_network,@numero_grupo_economico,@industria_cod,@industria_desc,@municipio_pagador,@contato_nome,@contato_email,@ap_email,@ap_telefone,@criado_em)`)
+        .run({ nome, ...campos, criado_em: nowBR() });
+    } else {
+      const sets = []; const vals = {};
+      for (const [k, v] of Object.entries(campos)) { if (v != null && v !== '') { sets.push(`${k}=@${k}`); vals[k] = v; } }
+      if (sets.length) db.prepare(`UPDATE clientes SET ${sets.join(',')} WHERE id=@id`).run({ ...vals, id: ex.id });
+    }
+  }
   app.get('/api/pricing/:id', (req, res) => {
     const r = db.prepare('SELECT * FROM pricing WHERE id=?').get(req.params.id);
     if (!r) return res.status(404).json({ error: 'not found' });

@@ -114,7 +114,7 @@ function gerarClientesExtras(qtd) {
   return out;
 }
 
-// Dedup por nome (garante nomes únicos) e junta 25 originais + 100 extras = 125 clientes completos.
+// Dedup por nome (garante nomes únicos). Os 100 extras formam o catálogo de PROSPECTS de abertura.
 const _vistos = new Set(CLIENTES_BASE.map(c => c.nome));
 const _extras = [];
 for (const c of gerarClientesExtras(260)) {   // gera com folga e corta em 100 únicos
@@ -122,7 +122,15 @@ for (const c of gerarClientesExtras(260)) {   // gera com folga e corta em 100 �
   _vistos.add(c.nome); _extras.push(c);
   if (_extras.length >= 100) break;
 }
-export const CLIENTES = [...CLIENTES_BASE, ..._extras];
+
+// CLIENTES = APENAS os clientes com projetos/PEPs ativos semeados (25 base). Estes são os ÚNICOS
+// inseridos na tabela `clientes` do SQLite (dropdown da Pricing e tamborzinho busca_jobs).
+export const CLIENTES = CLIENTES_BASE;
+
+// PROSPECTS_ABERTURA = catálogo SEPARADO (+100 empresas) usado SOMENTE pelo gerador de demandas
+// de abertura (01/02). NUNCA é inserido no banco pelo seed; o cliente só passa a existir em
+// `clientes` quando o operador salvar a Pricing Tool / concluir a abertura.
+export const PROSPECTS_ABERTURA = _extras;
 
 // Projetos/PEPs iniciais com empresa + filial de abertura + CLIENTE REAL vinculado.
 // Cada projeto aponta para um cliente do catálogo CLIENTES (vínculo fixo, nunca sorteado) e carrega

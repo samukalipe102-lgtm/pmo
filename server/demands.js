@@ -9,7 +9,7 @@ import { normalizarEscritorio, parseEscritorio, ESCRITORIOS_OFICIAIS, entidadeDa
 import { planejarRedistribuicao, horasAtuaisDoPricing } from './redistribuicao.js';
 import { getDb, nextSequence } from './db.js';
 import { garantirCliente } from './seed.js';
-import { INDUSTRIAS, pick, pickSemRepetir } from './seed-data.js';
+import { INDUSTRIAS, PROSPECTS_ABERTURA, pick, pickSemRepetir } from './seed-data.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 import {
   bpDe as bpDeriv, numeroGEDe, contatosDe, centroCustoDe, oppIdDe, oppLineItemDe,
@@ -66,6 +66,24 @@ function clienteSemPepAtivo() {
   // Se todos já têm PEP ativo, usa qualquer cliente do banco (ainda 100% do banco).
   const todos = db.prepare('SELECT * FROM clientes ORDER BY nome').all();
   return todos.length ? pickSemRepetir('cliente', todos) : null;
+}
+
+// PROSPECT de abertura (cliente NOVO, fora do banco) — sorteado do catálogo externo PROSPECTS_ABERTURA.
+// Monta uma linha "estilo cliente" com os dados do catálogo + derivações determinísticas (BP/contatos),
+// SEM inserir nada no banco (a tabela `clientes` só recebe o registro quando o operador salvar).
+function prospectAbertura() {
+  if (!PROSPECTS_ABERTURA || !PROSPECTS_ABERTURA.length) return null;
+  const p = pickSemRepetir('cliente', PROSPECTS_ABERTURA);
+  const ind = INDUSTRIAS[p.ind] || INDUSTRIAS[0];
+  const ct = contatosDe(p.nome);
+  return {
+    nome: p.nome, cnpj: p.cnpj, grupo_economico: p.grupo,
+    bp: bpDeriv(p.nome), cliente_network: p.nome, numero_grupo_economico: numeroGEDe(p.grupo),
+    industria_cod: ind.cod, industria_desc: ind.desc,
+    contato_nome: ct.contatoNome, contato_email: ct.contatoEmail, ap_email: ct.apEmail, ap_telefone: ct.apTelefone,
+    los: null, escritorio: null, socio: null, gerente: null,
+    __prospect: true
+  };
 }
 
 // Horas atuais (por macro-categoria) a partir do horas_json de uma Pricing Tool do mesmo cliente/PEP.
@@ -210,14 +228,15 @@ export async function gerarDemanda(servicoId) {
     existente = p;
     seedDet = p.codigo;
   } else if (ehAbertura) {
-    // ABERTURA (01/02): cliente REAL do banco SEM PEP ativo (Prioridade 1); se todos já têm PEP,
-    // sorteia qualquer cliente real para um novo escopo (Prioridade 2). Projeto/PEP ainda NÃO existe.
-    const cliRow = clienteSemPepAtivo() || {};
+    // ABERTURA (01/02): CLIENTE NOVO do catálogo externo PROSPECTS_ABERTURA — NÃO está no banco e
+    // NÃO será inserido aqui. O e-mail usa os dados do prospect; o cliente só passa a existir quando
+    // o operador salvar a Pricing Tool / concluir a abertura. O líder vem de colaboradores_lideranca.
+    const cliRow = prospectAbertura() || {};
     cli = { nome: cliRow.nome, cnpj: cliRow.cnpj || '', grupo: cliRow.grupo_economico || '', row: cliRow };
-    socio = cliRow.socio;
+    socio = cliRow.socio;   // null -> resolvido abaixo por pickSocioRow()
     gerente = cliRow.gerente;
-    empresa = { codigo: empresaDoEscritorioRotulo(cliRow.escritorio), rotulo: rotuloEmpresa(empresaDoEscritorioRotulo(cliRow.escritorio)) };
-    filial = cliRow.escritorio || 'PWCSC SP';
+    empresa = { codigo: '0008', rotulo: rotuloEmpresa('0008') };  // definido de fato na abertura
+    filial = cliRow.escritorio || null;   // escritório vem do líder (resolvido abaixo)
     existente = null;
     projetoBase = null;      // o número só nasce na CONCLUSÃO da abertura
     pepCompleto = null;
@@ -262,6 +281,8 @@ export async function gerarDemanda(servicoId) {
   const losResolvido = resp.los || cliRow2.los || existente?.los || 'TAX';
   const subLosResolvido = resp.sub_los || contatosFonte?.subLos || existente?.sub_los || 'TAX TAXES';
   const centroCustoResolvido = existente?.centro_custo || resp.centro_custo || cliRow2.centro_custo || centroCustoDe(cli.nome);
+  // Em abertura (filial null) o escritório vem do líder responsável (colaboradores_lideranca).
+  if (!filial) { filial = resp.escritorio || 'PWCSC SP'; empresa = { codigo: empresaDoEscritorioRotulo(filial), rotulo: rotuloEmpresa(empresaDoEscritorioRotulo(filial)) }; }
   const escritorioResolvido = escritorioOficial(filial, empresa.rotulo);
   const municipioResolvido = cliRow2.municipio_pagador || filialComUf(filial);
   const industriaCodResolvido = cliRow2.industria_cod || null;
