@@ -16,12 +16,50 @@ import {
 import { SOCIOS_LID, GERENTES_LID } from './lideranca-data.js';
 
 function opp18() {
-  const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  // Opportunity ID no formato real do Salesforce Lightning (18 chars, inicia em "006").
+  // Ex.: 0068c000009xYz123A — mistura dígitos e letras maiúsculas/minúsculas.
+  const al = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   let s = '006';
-  for (let i = 0; i < 15; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < 15; i++) s += al[Math.floor(Math.random() * al.length)];
   return s.slice(0, 18);
 }
 function oppLineItem() { return String(100000 + Math.floor(Math.random() * 899999)); }
+
+// Link oficial da Oportunidade no Salesforce Lightning (a partir do Opportunity ID de 18 chars).
+function salesforceLink(oppId) {
+  return `https://pwc.lightning.force.com/lightning/r/Opportunity/${oppId}/view`;
+}
+
+// NOME DA OPORTUNIDADE (OPP Name) no padrão real do Salesforce — é daqui que o PMO extrai o
+// Nome do Projeto Principal / Nome do PEP. Formato "CLIENTE_Escopo_FYxx" (sem acentos/espaços).
+// Ex.: "SOLARIS_Consultoria_Tributaria_FY26".
+function escopoDaSubLos(los, subLos) {
+  const sl = String(subLos || '').toUpperCase();
+  const l = String(los || '').toUpperCase();
+  if (/AUDIT/.test(sl) || l === 'ASSURANCE') return 'Auditoria';
+  if (/DAT/.test(sl)) return 'Digital_Assurance';
+  if (/RISK/.test(sl)) return 'Risk_Assurance';
+  if (/TLS|LEGAL/.test(sl)) return 'Tax_Legal';
+  if (/TRS/.test(sl)) return 'Tax_Reporting';
+  if (/M&A/.test(sl)) return 'Tax_MeA';
+  if (/TRANSFER|INTERNAT/.test(sl)) return 'Transfer_Pricing';
+  if (/TAX/.test(sl) || l === 'TAX') return 'Consultoria_Tributaria';
+  if (/DEALS/.test(sl)) return 'Deals';
+  if (/FORENSIC/.test(sl)) return 'Forensics';
+  if (/STRATEGY/.test(sl)) return 'Strategy';
+  if (/CONSULT/.test(sl) || l === 'ADVISORY') return 'Consultoria';
+  if (l === 'IFS') return 'IFS';
+  return 'Projeto';
+}
+function nomeOportunidade(cliente, los, subLos, dataFim) {
+  const prim = String(cliente || 'Cliente').split(/\s+/)[0]
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'CLIENTE';
+  const escopo = escopoDaSubLos(los, subLos);
+  // FY do ano do término da vigência (FY PwC ~ ano civil do fim da proposta).
+  const ano = (dataFim instanceof Date ? dataFim : new Date()).getFullYear();
+  const fy = 'FY' + String(ano).slice(-2);
+  return `${prim}_${escopo}_${fy}`;
+}
 
 // ---- Geração de CLIENTE NOVO ÚNICO (nunca reutiliza os 25 do catálogo nem os já cadastrados) ----
 const PREFIXOS_NOVOS = ['Nova', 'Inova', 'Prime', 'Vértex', 'Atlas', 'Zênite', 'Aurora', 'Pioneira', 'Horizon', 'Delta', 'Nexo', 'Vector', 'Quantum', 'Lumina', 'Terra', 'Órion', 'Sigma', 'Pangea', 'Boreal', 'Meridian'];
@@ -216,14 +254,21 @@ export async function gerarDemanda(servicoId) {
   const inicio = new Date(Date.now() + 7 * 86400000);
   const fim = new Date(inicio.getTime() + (30 + parcelas * 30) * 86400000);
 
+  // LoS/Sub-LoS resolvidos ANTES do ctx (usados também para montar o Nome da Oportunidade/Projeto).
+  const losResolvido = (fonte && fonte.pep && fonte.pep.los) || pick(LOS);
+  const subLosResolvido = (contatosFonte && contatosFonte.subLos) || pick(SUBLOS);
+  // Opportunity ID (18 chars) e Nome da Oportunidade (OPP Name) — fonte REAL do Nome do Projeto.
+  const opportunityId = oppIdFixo || opp18();
+  const oppName = nomeOportunidade(cli.nome, losResolvido, subLosResolvido, fim);
+
   const ctx = {
     cliente: cli.nome,
     cnpj: cli.cnpj,
     grupoEconomico: cli.grupo,
     industriaCod: ind.cod, industriaDesc: ind.desc,
     socio, gerente,
-    los: (fonte && fonte.pep && fonte.pep.los) || pick(LOS),
-    subLos: (contatosFonte && contatosFonte.subLos) || pick(SUBLOS),
+    los: losResolvido,
+    subLos: subLosResolvido,
     businessUnit: pick(BUSINESS_UNITS),
     empresaContratada: empresa.rotulo, escritorio: escritorioOficial(filial, empresa.rotulo),
     municipioPagador: filialComUf(filial), interTerritory: Math.random() > 0.7 ? 'Sim' : 'Não',
@@ -235,8 +280,10 @@ export async function gerarDemanda(servicoId) {
     apEmail: (contatosFonte && contatosFonte.financeiroEmail) || ('financeiro@' + dominio),
     apTelefone: (contatosFonte && contatosFonte.contatoTelefone) || tel(),
     // Vínculo EXATO da OPP: pós-abertura reaproveita o mesmo opportunity/line item/valor do registro real.
-    opportunityId: oppIdFixo || opp18(),
+    opportunityId,
+    oppName,                         // Nome da Oportunidade (OPP Name) — origem do Nome do Projeto
     oppLineItem: oppLineFixo || oppLineItem(),
+    riskStatus: 'Aprovado (Acceptance Summary concluída)',
     valorProposta: (valorBrutoFixo != null) ? valorBrutoFixo : moneyVal(),
     projeto: projetoBase, pep: pepCompleto,
     numeroNf: String(140 + Math.floor(Math.random() * 3)).padStart(7, '0'),
@@ -246,7 +293,8 @@ export async function gerarDemanda(servicoId) {
     despesasIncluidas: Math.random() > 0.5 ? 'Sim' : 'Não',
     impostosIncluidos: Math.random() > 0.5 ? 'Sim' : 'Não',
     // Campos da Seção 3 da Pricing Tool (completam o e-mail Perfil A).
-    nomeProjeto: `Projeto ${String(cli.nome).split(' ')[0]} ${new Date().getFullYear()}`,
+    // Nome do Projeto = Nome da Oportunidade (OPP Name) enviado pelo Sócio/Gerente — NUNCA inventado.
+    nomeProjeto: oppName,
     numeroGrupoEconomico: 'GE-' + String(Math.abs((function(s){let h=0;for(let i=0;i<s.length;i++){h=(h<<5)-h+s.charCodeAt(i);h|=0;}return h;})(cli.grupo || cli.nome)) % 100000).padStart(5, '0'),
     recorrente: Math.random() > 0.5 ? 'Sim' : 'Não',
     sigiloso: Math.random() > 0.7 ? 'Sim' : 'Não',
@@ -258,7 +306,7 @@ export async function gerarDemanda(servicoId) {
     horas: escopoHoras(),
     dataHora: new Date().toLocaleString('pt-BR'),
     referencia: `Proposta ${new Date().getFullYear()}/${servicoId}`,
-    linkSalesforce: `https://crm.corp/opp/${opp18()}`,
+    linkSalesforce: salesforceLink(opportunityId),
     linkRisk: `https://risk.corp/proc/${cli.nome.replace(/\s/g, '')}`
   };
 

@@ -109,8 +109,9 @@ function dadosCompletos(servico, ctx) {
   };
   if ([1, 2, 3, 4].includes(id)) {
     d.projeto = {
-      'Opportunity ID (18)': ctx.opportunityId, 'OPP Line Item': ctx.oppLineItem,
-      'Link Salesforce': ctx.linkSalesforce, 'Link/Status Risk': ctx.linkRisk + ' (Concluído/Aprovado)',
+      'Opportunity ID (18)': ctx.opportunityId, 'Nome da Oportunidade (OPP Name)': ctx.oppName,
+      'OPP Line Item': ctx.oppLineItem,
+      'Link Salesforce': ctx.linkSalesforce, 'Status Risk': ctx.riskStatus || 'Aprovado (Acceptance Summary concluída)',
       'Centro de Custo': ctx.centroCusto, Perfil: ctx.perfil, Overrun: ctx.overrun,
       'Despesas incluídas?': ctx.despesasIncluidas, 'Impostos incluídos?': ctx.impostosIncluidos
     };
@@ -310,16 +311,25 @@ function emailHtmlPerfilA(servico, ctx, actors, anexos) {
   // Serviço-específico (campos do modal), quando houver.
   if (d.solicitacao) secoes.push(secaoHtml('Dados da Solicitação (' + servico.nome + ')', d.solicitacao));
 
-  // Seção 3 da Pricing Tool — Dados do Projeto / Salesforce / Risk.
-  // Em aberturas (02/03/04) o solicitante NÃO envia o "Nome do Projeto" pronto — o operador
-  // define o nome no padrão corporativo (ex.: NOMECLIENTE_Escopo_FY26) ao preencher a Pricing/modal.
-  const abertura = [2, 3, 4].includes(servico.id);
-  secoes.push(secaoHtml('Dados do Projeto / Salesforce / Risk (Seção 3 da Pricing Tool)', {
-    'Nome do Projeto Principal': abertura ? '' : (ctx.nomeProjeto || (ctx.cliente ? ('Projeto ' + String(ctx.cliente).split(' ')[0]) : '')),
+  // BLOCO OFICIAL — DADOS DA OPORTUNIDADE (SALESFORCE / RISK).
+  // O Sócio/Gerente envia a OPP completa. O PMO extrai o Nome do Projeto Principal / Nome do PEP
+  // do campo "Nome da Oportunidade (OPP Name)". O link é do Salesforce Lightning.
+  const linkOpp = ctx.linkSalesforce
+    || (ctx.opportunityId ? `https://pwc.lightning.force.com/lightning/r/Opportunity/${ctx.opportunityId}/view` : '');
+  secoes.push(secaoHtml('Dados da Oportunidade (Salesforce / Risk)', {
     'Opportunity ID (18)': ctx.opportunityId,
+    'Link da Oportunidade (Salesforce)': linkOpp,
+    'Nome da Oportunidade / Projeto (OPP Name)': ctx.oppName || ctx.nomeProjeto || '',
     'OPP Line Item': ctx.oppLineItem,
-    'Link Salesforce': ctx.opportunityId ? `https://crm.corp/opp/${ctx.opportunityId}` : ctx.linkSalesforce,
-    'Link/Status Risk': ctx.linkRisk ? (ctx.linkRisk + ' (Concluído/Aprovado)') : 'Concluído/Aprovado',
+    'Status Risk / Acceptance Summary': ctx.riskStatus || 'Aprovado (Acceptance Summary concluída)'
+  }));
+
+  // Seção 3 da Pricing Tool — Dados do Projeto. O "Nome do Projeto Principal" É o OPP Name
+  // enviado acima (o operador copia exatamente da OPP ao preencher a Pricing/modal, que abre em branco).
+  secoes.push(secaoHtml('Dados do Projeto (Seção 3 da Pricing Tool)', {
+    'Nome do Projeto Principal (copiar do OPP Name)': ctx.oppName || ctx.nomeProjeto || '',
+    'Opportunity ID (copiar na Pricing)': ctx.opportunityId,
+    'OPP Line Item (copiar na Pricing)': ctx.oppLineItem,
     'Recorrente?': ctx.recorrente || 'Não',
     'Sigiloso?': ctx.sigiloso || 'Não',
     'Possui aceite do cliente?': ctx.possuiAceite || 'Sim',
