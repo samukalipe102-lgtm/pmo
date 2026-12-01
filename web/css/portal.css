@@ -133,8 +133,15 @@ input:disabled, select:disabled, .locked { background: #EAEAEA; color: #666; }
 .btn:active { background: linear-gradient(#DADADA, #ECECEC); }
 .btn.primary { border-color: #6a9a4f; font-weight: bold; }   /* confirmar/selecionar (✔ verde) */
 .btn.danger { border-color: #c08; }
-/* Ícones vibrantes dentro dos botões clássicos */
-.btn.primary::first-letter { }
+/* BOTÃO CLÁSSICO retangular (Confirmar/Selecionar com ✔ verde, Cancelar/Fechar com ❌ vermelho) */
+.btn-classic {
+  background: linear-gradient(#F8F8F8, #E2E2E2); border: 1px solid #9E9E9E; border-radius: 2px;
+  padding: 4px 12px; font-weight: bold; color: #222; display: inline-flex; align-items: center; gap: 6px;
+  font-family: Tahoma, Arial, sans-serif; font-size: 11px; cursor: pointer;
+}
+.btn-classic:hover { background: linear-gradient(#FFFFFF, #E8E8E8); border-color: #7A7A7A; }
+.btn-classic:active { background: linear-gradient(#DADADA, #ECECEC); }
+.btn-classic .ico { flex: 0 0 auto; display: inline-block; vertical-align: middle; }
 .btn-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 /* Asterisco após o campo (canto superior direito), não entre label e input */
 .req-after { color: #c00; font-weight: bold; margin-left: 3px; align-self: flex-start; }
@@ -173,9 +180,14 @@ input:disabled, select:disabled, .locked { background: #EAEAEA; color: #666; }
   display: inline-flex; align-items: center; justify-content: center;
 }
 .input-group .ibtn:hover { background: linear-gradient(#fff, #ccc); }
-/* Par clássico: Tamborzinho com raio (⚡) + Borracha (🧽) */
-.ibtn.drum { color: #D04A02; font-size: 12px; }
-.ibtn.eraser { color: #3a7d7d; font-size: 11px; }
+/* Par clássico: Tamborzinho (BD cinza/azul com raio) + Borracha escolar rosa (nunca quadrado laranja) */
+.ibtn.drum { color: #3B5A7A; font-size: 12px; background: linear-gradient(#EAF0F7, #CFE0EF); }
+.ibtn.drum:hover { background: linear-gradient(#F3F8FD, #BFD6EC); }
+.ibtn.eraser { color: #D6508A; font-size: 12px; background: linear-gradient(#FDEEF4, #F6D4E3); }
+.ibtn.eraser:hover { background: linear-gradient(#FFF4F8, #F3C4D8); }
+/* Par do campo "Caminho": [✖] limpar + [🔍] abrir a árvore Caminhos */
+.ibtn.clear-x { color: #B00020; font-weight: bold; font-size: 11px; }
+.ibtn.find-search { color: #2a4059; font-size: 11px; }
 
 /* Tooltip azul ? */
 .help-q {
@@ -197,12 +209,19 @@ input:disabled, select:disabled, .locked { background: #EAEAEA; color: #666; }
   display: flex; flex-direction: column; max-height: 85vh;
 }
 .modal .m-head {
-  height: 24px; background: linear-gradient(#5f6e7e, #4a5968); color: #fff;
-  display: flex; align-items: center; justify-content: space-between; padding: 0 8px;
-  font-weight: bold; cursor: move;
+  height: 26px; background: linear-gradient(#5A6577, #4A5568); color: #fff;
+  display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 10px;
+  font-weight: bold; cursor: move; font-family: Tahoma, Arial, sans-serif; font-size: 12px;
+  text-shadow: 0 1px 1px rgba(0,0,0,.35);
 }
-.modal .m-head .m-btns { display: flex; gap: 6px; }
-.modal .m-head .m-btns span { cursor: pointer; }
+.modal .m-head .m-btns { display: flex; gap: 4px; }
+/* Botões clássicos de janela [🗖] [✖] no canto superior direito */
+.modal .m-head .m-btns span {
+  cursor: pointer; width: 18px; height: 16px; display: inline-flex; align-items: center; justify-content: center;
+  background: linear-gradient(#F0F0F0, #D6D6D6); border: 1px solid #2E3744; border-radius: 2px;
+  color: #2A2A2A; font-size: 10px; font-weight: bold; line-height: 1;
+}
+.modal .m-head .m-btns span:hover { background: linear-gradient(#FFF, #E2E2E2); }
 .modal .m-body { padding: 10px; overflow-y: auto; }
 .modal .m-foot {
   border-top: 1px solid #c5c5c5; padding: 6px 10px; display: flex; align-items: center;
@@ -308,7 +327,7 @@ h2.page-title { font-size: 13px; color: #2a4059; margin: 4px 0 8px; }
 .pc-pag { color: #E87722; text-align: right; margin-top: 4px; font-size: 12px; cursor: default; }
 
 /* ===== Modal clássico de busca "Registros retornados pelo script [nome]" ===== */
-.script-modal { min-width: 680px; max-width: 85vw; }
+.script-modal { min-width: 720px; max-width: 92vw; }
 .script-modal .m-body { padding: 0; background: #EAEAEA; }
 .script-modal .sm-filterbar {
   display: flex; align-items: center; gap: 6px; padding: 6px 8px;

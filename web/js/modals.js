@@ -60,13 +60,13 @@
     m.foot.appendChild(el('div'));
     m.foot.appendChild(el('div', { class: 'btn-row' }, [
       el('button', {
-        class: 'btn primary', text: '✔️ Confirmar', onclick: () => {
+        class: 'btn btn-classic', html: UI.icoCheck() + 'Confirmar', onclick: () => {
           if (!selected) { toast('Selecione um caminho.', 'err'); return; }
           m.close();
           onConfirm(selected.id, selected.caminho);
         }
       }),
-      el('button', { class: 'btn', text: '❌ Cancelar', onclick: () => m.close() })
+      el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => m.close() })
     ]));
   }
 
@@ -426,8 +426,8 @@
     // ---- Footer (📎 Anexos à esquerda; ✔️ Confirmar / ❌ Cancelar à direita) ----
     m.foot.appendChild(anexoBtn);
     m.foot.appendChild(el('div', { class: 'btn-row', style: 'margin-top:0;' }, [
-      el('button', { class: 'btn primary', text: '✔️ Confirmar', onclick: submit }),
-      el('button', { class: 'btn', text: '❌ Cancelar', onclick: () => m.close() })
+      el('button', { class: 'btn btn-classic', html: UI.icoCheck() + 'Confirmar', onclick: submit }),
+      el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => m.close() })
     ]));
 
     function collect() {

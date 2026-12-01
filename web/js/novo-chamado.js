@@ -35,21 +35,22 @@
     const procSel = el('select', { style: 'min-width:200px;' });
     const modSel = el('select', { style: 'min-width:200px;' });
 
-    function fillSelect(s, arr) {
+    // Placeholders EXATOS do portal real por campo.
+    function fillSelect(s, arr, placeholder) {
       s.innerHTML = '';
-      s.appendChild(el('option', { value: '', text: '-- selecione --' }));
+      s.appendChild(el('option', { value: '', text: placeholder || 'Selecione uma Opção' }));
       (arr || []).forEach(o => s.appendChild(el('option', { value: o, text: o })));
     }
-    fillSelect(prodSel, sel.produtos);
-    fillSelect(procSel, []);
-    fillSelect(modSel, []);
+    fillSelect(prodSel, sel.produtos, 'Selecione um Produto');
+    fillSelect(procSel, [], 'Selecione um Processo');
+    fillSelect(modSel, [], 'Selecione um Módulo');
 
     prodSel.addEventListener('change', () => {
-      fillSelect(procSel, sel.processosPorProduto[prodSel.value] || []);
-      fillSelect(modSel, []);
+      fillSelect(procSel, sel.processosPorProduto[prodSel.value] || [], 'Selecione um Processo');
+      fillSelect(modSel, [], 'Selecione um Módulo');
     });
     procSel.addEventListener('change', () => {
-      fillSelect(modSel, sel.modulosPorProcesso[prodSel.value + '||' + procSel.value] || []);
+      fillSelect(modSel, sel.modulosPorProcesso[prodSel.value + '||' + procSel.value] || [], 'Selecione um Módulo');
     });
 
     // Label à direita + controle + asterisco APÓS o campo (não entre label e campo).
@@ -62,15 +63,14 @@
     ]);
 
     // ---- Painel 2: Caminho/Natureza/Severidade/Vencimento/Versão ----
-    const caminhoLF = UI.lookupField({
-      placeholder: 'Selecione o caminho', width: '420px',
-      extraBtns: [
-        { icon: '🔍', title: 'Pesquisar caminho (árvore)', onclick: () => openTree() },
-        { icon: '📄', title: 'Abrir formulário do caminho', onclick: () => openServiceForm() }
-      ]
-    });
-    // caminhoLF já inclui a borracha (eraser). Limpa também o state.
-    caminhoLF.input.readOnly = true;
+    // Campo "Caminho" com o PAR CLÁSSICO do portal: [✖] limpar + [🔍] abrir a árvore "Caminhos".
+    const caminhoInput = el('input', { type: 'text', placeholder: 'Selecione um Caminho', style: 'width:420px;', readonly: 'true' });
+    const caminhoGroup = el('div', { class: 'input-group' }, [
+      caminhoInput,
+      el('div', { class: 'ibtn clear-x', title: 'Limpar o caminho', text: '✖', onclick: () => { caminhoInput.value = ''; state.serviceId = null; state.caminho = ''; } }),
+      el('div', { class: 'ibtn find-search', title: 'Pesquisar caminho (árvore Caminhos)', text: '🔍', onclick: () => openTree() })
+    ]);
+    const caminhoLF = { group: caminhoGroup, input: caminhoInput };
 
     function openTree() {
       Modals.openTree({ produto: prodSel.value, processo: procSel.value, modulo: modSel.value }, (serviceId, caminhoNome) => {
@@ -262,8 +262,8 @@
       else if (window.App && App.openChamadoTab) App.openChamadoTab(res.protocolo, (root) => { root.textContent = 'Chamado ' + res.protocolo; });
     }
 
-    const confirmar = el('button', { class: 'btn-flat ok', text: '✔ Confirmar', onclick: criarChamadoDireto });
-    const cancelar = el('button', { class: 'btn-flat cancel', text: '✖ Cancelar', onclick: () => App.navigate('portal') });
+    const confirmar = el('button', { class: 'btn btn-classic', html: UI.icoCheck() + 'Confirmar', onclick: criarChamadoDireto });
+    const cancelar = el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => App.navigate('portal') });
     const footRow = el('div', { class: 'btn-row' }, [confirmar, cancelar]);
 
     root.appendChild(panel1);

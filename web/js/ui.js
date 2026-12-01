@@ -15,6 +15,16 @@ function el(tag, attrs = {}, children = []) {
   return e;
 }
 
+// Ícones SVG clássicos: check verde grosso (✔️) e X vermelho grosso (❌), para os botões clássicos.
+function icoCheck() {
+  return '<svg class="ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">'
+    + '<path d="M2 8.5 L6 12.5 L14 3.5" fill="none" stroke="#1E8E3E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+function icoX() {
+  return '<svg class="ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">'
+    + '<path d="M3.5 3.5 L12.5 12.5 M12.5 3.5 L3.5 12.5" fill="none" stroke="#C5221F" stroke-width="3" stroke-linecap="round"/></svg>';
+}
+
 function toast(msg, type = '') {
   const t = el('div', { class: 'toast ' + type, text: msg });
   document.getElementById('toast-root').appendChild(t);
@@ -33,8 +43,8 @@ function makeModal({ title, width = 520, maxHeight = '85vh' }) {
   const head = el('div', { class: 'm-head' }, [
     el('span', { text: title }),
     el('div', { class: 'm-btns' }, [
-      el('span', { text: '□' }),
-      el('span', { text: '×', onclick: () => close() })
+      el('span', { title: 'Maximizar', text: '🗖' }),
+      el('span', { title: 'Fechar', text: '✖', onclick: () => close() })
     ])
   ]);
   const root = el('div', { class: 'modal' }, [head, body, foot]);
@@ -175,9 +185,9 @@ function colsForScript(tipo) {
 async function openScriptModal(tipo, onPick) {
   const script = scriptNameFor(tipo);
   const cols = colsForScript(tipo);
-  const m = makeModal({ title: 'Registros retornados pelo script ' + script, width: Math.max(680, Math.min(900, (cols.length * 140) + 100)) });
+  const m = makeModal({ title: 'Registros retornados pelo script ' + script, width: Math.max(720, Math.min(1000, (cols.length * 140) + 120)) });
   m.root.classList.add('script-modal');
-  m.root.style.maxWidth = '85vw';
+  m.root.style.maxWidth = '92vw';
 
   // Barra de filtro: Pesquisar ▾ + campo + X + 🔍
   const campoBusca = el('input', { type: 'text', class: 'sm-search', placeholder: 'Informe um argumento de pesquisa' });
@@ -225,8 +235,8 @@ async function openScriptModal(tipo, onPick) {
   // Rodapé com a instrução oficial + botões.
   m.foot.appendChild(el('div', { class: 'sm-hint', text: 'Para selecionar um registro, dê um duplo clique sobre a linha desejada ou, clique na linha e clique no botão selecionar.' }));
   m.foot.appendChild(el('div', { class: 'btn-row' }, [
-    el('button', { class: 'btn primary', text: '✔️ Selecionar', onclick: () => { if (!selecionado) { toast('Selecione uma linha.', 'err'); return; } escolher(selecionado); } }),
-    el('button', { class: 'btn', text: '❌ Fechar', onclick: () => m.close() })
+    el('button', { class: 'btn btn-classic', html: icoCheck() + 'Selecionar', onclick: () => { if (!selecionado) { toast('Selecione uma linha.', 'err'); return; } escolher(selecionado); } }),
+    el('button', { class: 'btn btn-classic', html: icoX() + 'Fechar', onclick: () => m.close() })
   ]));
 }
 
@@ -289,9 +299,9 @@ function confirmModal(title, message, onYes) {
   m.body.appendChild(el('div', { text: message }));
   m.foot.appendChild(el('div'));
   m.foot.appendChild(el('div', { class: 'btn-row' }, [
-    el('button', { class: 'btn primary', text: '✔️ Confirmar', onclick: () => { m.close(); onYes(); } }),
-    el('button', { class: 'btn', text: '❌ Cancelar', onclick: () => m.close() })
+    el('button', { class: 'btn btn-classic', html: icoCheck() + 'Confirmar', onclick: () => { m.close(); onYes(); } }),
+    el('button', { class: 'btn btn-classic', html: icoX() + 'Cancelar', onclick: () => m.close() })
   ]));
 }
 
-window.UI = { el, toast, overlay, makeModal, lookupField, openLookupPop, openScriptModal, confirmModal };
+window.UI = { el, toast, overlay, makeModal, lookupField, openLookupPop, openScriptModal, confirmModal, icoCheck, icoX };
