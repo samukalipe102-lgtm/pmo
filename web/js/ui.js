@@ -107,9 +107,10 @@ function colsForScript(tipo) {
   ];
   if (tipo === 'socios' || tipo === 'gerentes') return [
     { k: 'nome', t: 'Nome', f: r => r.nome },
-    { k: 'los', t: 'Los', f: r => r.los || '' },
-    { k: 'sublos', t: 'SubLos', f: r => r.sub_los || '' },
-    { k: 'function', t: 'Function', f: r => (r.los && r.sub_los) ? `${r.los} / ${r.sub_los}` : (r.escritorio || '') }
+    { k: 'los', t: 'Los', f: r => r.los || '-' },
+    { k: 'sublos', t: 'SubLos', f: r => r.sub_los || '-' },
+    { k: 'function', t: 'Function', f: r => r.funcao || '-' },
+    { k: 'escr', t: 'Escritório', f: r => r.escritorio || '-' }
   ];
   if (tipo === 'clientes') return [
     { k: 'nome', t: 'NOME_CLIENTE', f: r => r.nome }, { k: 'cnpj', t: 'CNPJ', f: r => r.cnpj || '' },
@@ -130,8 +131,9 @@ function colsForScript(tipo) {
 async function openScriptModal(tipo, onPick) {
   const script = scriptNameFor(tipo);
   const cols = colsForScript(tipo);
-  const m = makeModal({ title: 'Registros retornados pelo script ' + script, width: Math.min(880, (cols.length * 130) + 80) });
+  const m = makeModal({ title: 'Registros retornados pelo script ' + script, width: Math.max(680, Math.min(900, (cols.length * 140) + 100)) });
   m.root.classList.add('script-modal');
+  m.root.style.maxWidth = '85vw';
 
   // Barra de filtro: Pesquisar ▾ + campo + X + 🔍
   const campoBusca = el('input', { type: 'text', class: 'sm-search', placeholder: 'Informe um argumento de pesquisa' });
@@ -174,8 +176,8 @@ async function openScriptModal(tipo, onPick) {
   // Rodapé com a instrução oficial + botões.
   m.foot.appendChild(el('div', { class: 'sm-hint', text: 'Para selecionar um registro, dê um duplo clique sobre a linha desejada ou, clique na linha e clique no botão selecionar.' }));
   m.foot.appendChild(el('div', { class: 'btn-row' }, [
-    el('button', { class: 'btn primary', text: '✔ Selecionar', onclick: () => { if (!selecionado) { toast('Selecione uma linha.', 'err'); return; } escolher(selecionado); } }),
-    el('button', { class: 'btn', text: '✖ Fechar', onclick: () => m.close() })
+    el('button', { class: 'btn primary', text: '✔️ Selecionar', onclick: () => { if (!selecionado) { toast('Selecione uma linha.', 'err'); return; } escolher(selecionado); } }),
+    el('button', { class: 'btn', text: '❌ Fechar', onclick: () => m.close() })
   ]));
 }
 
@@ -238,8 +240,8 @@ function confirmModal(title, message, onYes) {
   m.body.appendChild(el('div', { text: message }));
   m.foot.appendChild(el('div'));
   m.foot.appendChild(el('div', { class: 'btn-row' }, [
-    el('button', { class: 'btn primary', text: '✔ Confirmar', onclick: () => { m.close(); onYes(); } }),
-    el('button', { class: 'btn', text: '✖ Cancelar', onclick: () => m.close() })
+    el('button', { class: 'btn primary', text: '✔️ Confirmar', onclick: () => { m.close(); onYes(); } }),
+    el('button', { class: 'btn', text: '❌ Cancelar', onclick: () => m.close() })
   ]));
 }
 

@@ -151,7 +151,7 @@
       tbBtn('•', 'Lista', () => cmd('insertUnorderedList')),
       tbBtn('1.', 'Lista numerada', () => cmd('insertOrderedList')),
       tbBtn('🌐', 'Link', () => { const u = prompt('URL do link:'); if (u) cmd('createLink', u); }),
-      tbBtn('🟩', 'Inserir tabela (Excel)', () => cmd('insertHTML', '<table border="1"><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></table>'))
+      tbBtn('📊', 'Inserir tabela (Excel)', () => cmd('insertHTML', '<table border="1"><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></table>'))
     ]);
 
     const panel3 = panel('* Título / Descrição', [

@@ -67,16 +67,16 @@ export async function startServer({ userDataPath } = {}) {
     else if (tipo === 'chamados') rows = db.prepare('SELECT protocolo, servico_nome, titulo, form_data FROM chamados ORDER BY protocolo DESC LIMIT 50').all()
       .map(r => ({ ...r, cliente: safeJson(r.form_data).cliente }));
     else if (tipo === 'socios') {
-      const tbl = db.prepare(`SELECT s.nome AS nome, s.email AS email, s.escritorio AS escritorio, l.centro_custo AS centro_custo, l.los AS los, l.sub_los AS sub_los
-        FROM socios s LEFT JOIN colaboradores_lideranca l ON l.nome = s.nome ORDER BY s.nome`).all();
-      const extra = unionNomes([...distinctCol('socio').map(x => x.valor), ...distinctClienteCol('socio')]).filter(n => !tbl.some(t => t.nome === n));
-      rows = [...tbl, ...extra.map(n => ({ nome: n }))].map(r => ({ nome: r.nome, socio: r.nome, valor: r.nome, email: r.email || null, escritorio: r.escritorio || null, centro_custo: r.centro_custo || null, los: r.los || null, sub_los: r.sub_los || null }));
+      // FONTE ÚNICA: apenas os colaboradores oficiais (colaboradores_lideranca) — nunca nomes avulsos
+      // de projetos/clientes (que vinham sem LoS/Sub-LoS e poluíam a grade).
+      rows = db.prepare(`SELECT nome, email, escritorio, centro_custo, los, sub_los
+        FROM colaboradores_lideranca WHERE cargo='Sócio' ORDER BY nome`).all()
+        .map(r => ({ nome: r.nome, socio: r.nome, valor: r.nome, email: r.email, escritorio: r.escritorio, centro_custo: r.centro_custo, los: r.los, sub_los: r.sub_los, funcao: funcaoDeArea(r.los, r.sub_los) }));
     }
     else if (tipo === 'gerentes') {
-      const tbl = db.prepare(`SELECT g.nome AS nome, g.email AS email, g.escritorio AS escritorio, l.centro_custo AS centro_custo, l.los AS los, l.sub_los AS sub_los
-        FROM gerentes g LEFT JOIN colaboradores_lideranca l ON l.nome = g.nome ORDER BY g.nome`).all();
-      const extra = unionNomes([...distinctCol('gerente').map(x => x.valor), ...distinctClienteCol('gerente')]).filter(n => !tbl.some(t => t.nome === n));
-      rows = [...tbl, ...extra.map(n => ({ nome: n }))].map(r => ({ nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email || null, escritorio: r.escritorio || null, centro_custo: r.centro_custo || null, los: r.los || null, sub_los: r.sub_los || null }));
+      rows = db.prepare(`SELECT nome, email, escritorio, centro_custo, los, sub_los
+        FROM colaboradores_lideranca WHERE cargo='Gerente' ORDER BY nome`).all()
+        .map(r => ({ nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email, escritorio: r.escritorio, centro_custo: r.centro_custo, los: r.los, sub_los: r.sub_los, funcao: funcaoDeArea(r.los, r.sub_los) }));
     }
     else if (tipo === 'centrosCusto') rows = CENTROS_CATALOGO.map(c => ({ nome: c.codigo, valor: c.codigo, descricao: c.desc, __display: c.codigo }));
     else if (tipo === 'escritorios') rows = ESCRITORIOS_OFICIAIS.map(e => ({
@@ -132,13 +132,30 @@ export async function startServer({ userDataPath } = {}) {
     { codigo: 'CC7781', desc: 'IFS Operations' }, { codigo: 'CC3310', desc: 'Risk Assurance' }
   ];
   // Combinações corporativas válidas LoS / Sub-LoS / Business Unit.
+  // Combinações LoS / Sub-LoS / Business Unit OFICIAIS da PwC Brasil (para dropdowns e tamborzinho).
   const LOS_COMBOS = [
-    { los: 'TAX', subLos: 'TAX TAXES', bu: 'Tax Consulting' },
-    { los: 'TAX', subLos: 'TAX TLS', bu: 'Transfer Pricing' },
-    { los: 'ASSURANCE', subLos: 'ASR AUDIT', bu: 'Assurance Services' },
-    { los: 'ADVISORY', subLos: 'ADV DEALS', bu: 'Advisory Deals' },
-    { los: 'IFS', subLos: 'ASR AUDIT', bu: 'Internal Firm Services' },
-    { los: 'IFS', subLos: 'TAX TLS', bu: 'Internal Firm Services' }
+    // ASSURANCE
+    { los: 'ASSURANCE', subLos: 'ASR AUDIT', bu: 'Auditoria (ASR Audit)' },
+    { los: 'ASSURANCE', subLos: 'DAT', bu: 'Digital Assurance & Transparency' },
+    { los: 'ASSURANCE', subLos: 'RISK ASSURANCE', bu: 'Risk Assurance' },
+    { los: 'ASSURANCE', subLos: 'CMAAS', bu: 'Capital Markets & Accounting Advisory' },
+    // TAX
+    { los: 'TAX', subLos: 'TAX TAXES', bu: 'Tax Compliance & Consulting' },
+    { los: 'TAX', subLos: 'TAX TLS', bu: 'Tax & Legal Services' },
+    { los: 'TAX', subLos: 'TAX TRS', bu: 'Tax Reporting & Strategy' },
+    { los: 'TAX', subLos: 'TAX M&A', bu: 'Tax M&A' },
+    { los: 'TAX', subLos: 'TAX INTERNATIONAL / TRANSFER PRICING', bu: 'International Tax / Transfer Pricing' },
+    // ADVISORY
+    { los: 'ADVISORY', subLos: 'CONSULTING', bu: 'Consulting' },
+    { los: 'ADVISORY', subLos: 'DEALS', bu: 'Deals (M&A / Valuation / Restructuring)' },
+    { los: 'ADVISORY', subLos: 'FORENSICS', bu: 'Forensics' },
+    { los: 'ADVISORY', subLos: 'STRATEGY&', bu: 'Strategy&' },
+    { los: 'ADVISORY', subLos: 'TECHNOLOGY / CYBER', bu: 'Technology / Cyber' },
+    // IFS
+    { los: 'IFS', subLos: 'FINANCE / PMO', bu: 'Finance / PMO' },
+    { los: 'IFS', subLos: 'OGC / RISK & QUALITY', bu: 'Office of General Counsel / R&Q' },
+    { los: 'IFS', subLos: 'HUMAN CAPITAL', bu: 'Human Capital' },
+    { los: 'IFS', subLos: 'IT / OPERATIONS', bu: 'IT / Operations' }
   ];
   const CODIGOS_SERVICO_CATALOGO = [
     '01.07 - Suporte técnico em informática',
@@ -673,6 +690,23 @@ export async function startServer({ userDataPath } = {}) {
 }
 
 function safeJson(s) { try { return JSON.parse(s || '{}'); } catch { return {}; } }
+
+// Função/área real de um colaborador (coluna "Function" dos tamborzinhos Busca_socio/Busca_gerente).
+// Nunca retorna o escritório — deriva da LoS/Sub-LoS oficiais.
+function funcaoDeArea(los, subLos) {
+  const sl = String(subLos || '').toUpperCase();
+  if (/DEALS/.test(sl)) return 'Deals';
+  if (/AUDIT/.test(sl)) return 'Assurance';
+  if (/RISK/.test(sl)) return 'Risk Assurance';
+  if (/CONSULT/.test(sl)) return 'Consulting';
+  if (/TAX|TLS|LEGAL|TRS/.test(sl)) return 'Tax';
+  const l = String(los || '').toUpperCase();
+  if (l === 'ASSURANCE') return 'Assurance';
+  if (l === 'TAX') return 'Tax';
+  if (l === 'ADVISORY') return 'Advisory';
+  if (l === 'IFS') return 'IFS';
+  return '-';
+}
 
 // Mime por extensão do arquivo (para anexos gerados: PDF, XLSX, ...).
 function mimePorExtensao(nome) {

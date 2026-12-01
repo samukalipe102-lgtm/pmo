@@ -310,9 +310,12 @@ function emailHtmlPerfilA(servico, ctx, actors, anexos) {
   // Serviço-específico (campos do modal), quando houver.
   if (d.solicitacao) secoes.push(secaoHtml('Dados da Solicitação (' + servico.nome + ')', d.solicitacao));
 
-  // Seção 3 da Pricing Tool — Dados do Projeto / Salesforce / Risk (todos os campos da tela).
+  // Seção 3 da Pricing Tool — Dados do Projeto / Salesforce / Risk.
+  // Em aberturas (02/03/04) o solicitante NÃO envia o "Nome do Projeto" pronto — o operador
+  // define o nome no padrão corporativo (ex.: NOMECLIENTE_Escopo_FY26) ao preencher a Pricing/modal.
+  const abertura = [2, 3, 4].includes(servico.id);
   secoes.push(secaoHtml('Dados do Projeto / Salesforce / Risk (Seção 3 da Pricing Tool)', {
-    'Nome do Projeto Principal': ctx.nomeProjeto || (ctx.cliente ? ('Projeto ' + String(ctx.cliente).split(' ')[0]) : ''),
+    'Nome do Projeto Principal': abertura ? '' : (ctx.nomeProjeto || (ctx.cliente ? ('Projeto ' + String(ctx.cliente).split(' ')[0]) : '')),
     'Opportunity ID (18)': ctx.opportunityId,
     'OPP Line Item': ctx.oppLineItem,
     'Link Salesforce': ctx.opportunityId ? `https://crm.corp/opp/${ctx.opportunityId}` : ctx.linkSalesforce,

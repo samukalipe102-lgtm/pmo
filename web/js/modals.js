@@ -60,13 +60,13 @@
     m.foot.appendChild(el('div'));
     m.foot.appendChild(el('div', { class: 'btn-row' }, [
       el('button', {
-        class: 'btn primary', text: '✔ Confirmar', onclick: () => {
+        class: 'btn primary', text: '✔️ Confirmar', onclick: () => {
           if (!selected) { toast('Selecione um caminho.', 'err'); return; }
           m.close();
           onConfirm(selected.id, selected.caminho);
         }
       }),
-      el('button', { class: 'btn', text: '✖ Cancelar', onclick: () => m.close() })
+      el('button', { class: 'btn', text: '❌ Cancelar', onclick: () => m.close() })
     ]));
   }
 
@@ -280,7 +280,8 @@
       if (f.hidden) line.style.display = 'none';
       const lbl = el('label', { style: 'min-width:220px;' }, [
         document.createTextNode(f.label + ' '),
-        f.required ? el('span', { class: 'req', text: '*' }) : null
+        f.required ? el('span', { class: 'req', text: '*' }) : null,
+        f.help ? el('span', { class: 'help-q', 'data-tip': f.help, title: f.help, text: '?' }) : null
       ]);
 
       let control;
@@ -420,13 +421,13 @@
       anexoBtn.textContent = `📎 Anexos (${anexosModal.length})`;
     });
     m.body.appendChild(fileInput);
-    const anexoBtn = el('button', { class: 'btn', text: '📎 Anexos (0)', onclick: () => fileInput.click() });
+    const anexoBtn = el('button', { class: 'btn anexo-left', text: '📎 Anexos (0)', onclick: () => fileInput.click() });
 
-    // ---- Footer ----
+    // ---- Footer (📎 Anexos à esquerda; ✔️ Confirmar / ❌ Cancelar à direita) ----
     m.foot.appendChild(anexoBtn);
     m.foot.appendChild(el('div', { class: 'btn-row', style: 'margin-top:0;' }, [
-      el('button', { class: 'btn primary', text: '✔ Confirmar', onclick: submit }),
-      el('button', { class: 'btn', text: '✖ Cancelar', onclick: () => m.close() })
+      el('button', { class: 'btn primary', text: '✔️ Confirmar', onclick: submit }),
+      el('button', { class: 'btn', text: '❌ Cancelar', onclick: () => m.close() })
     ]));
 
     function collect() {

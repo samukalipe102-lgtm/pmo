@@ -123,14 +123,18 @@ textarea { height: auto; }
 select { height: 20px; }
 input:disabled, select:disabled, .locked { background: #EAEAEA; color: #666; }
 
-/* Botões clássicos */
+/* Botões clássicos do portal legado (retangulares, borda #ACA899, gradiente cinza-claro) */
 .btn {
-  border: 1px solid #9a9a9a; background: linear-gradient(#fafafa, #e4e4e4);
-  padding: 2px 12px; font-size: 11px; cursor: pointer; font-family: inherit; border-radius: 2px;
+  border: 1px solid #ACA899; background: linear-gradient(#F5F5F5, #E1E1E1);
+  padding: 3px 12px; font-size: 11px; cursor: pointer; font-family: Tahoma, Arial, sans-serif; border-radius: 2px;
+  color: #222; display: inline-flex; align-items: center; gap: 5px;
 }
-.btn:hover { background: linear-gradient(#fff, #ececec); }
-.btn.primary { border-color: #2e7d32; }
-.btn.danger { border-color: #b00; }
+.btn:hover { background: linear-gradient(#ffffff, #e8e8e8); border-color: #7a9ad0; }
+.btn:active { background: linear-gradient(#DADADA, #ECECEC); }
+.btn.primary { border-color: #6a9a4f; font-weight: bold; }   /* confirmar/selecionar (✔ verde) */
+.btn.danger { border-color: #c08; }
+/* Ícones vibrantes dentro dos botões clássicos */
+.btn.primary::first-letter { }
 .btn-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 /* Asterisco após o campo (canto superior direito), não entre label e input */
 .req-after { color: #c00; font-weight: bold; margin-left: 3px; align-self: flex-start; }
@@ -304,6 +308,7 @@ h2.page-title { font-size: 13px; color: #2a4059; margin: 4px 0 8px; }
 .pc-pag { color: #E87722; text-align: right; margin-top: 4px; font-size: 12px; cursor: default; }
 
 /* ===== Modal clássico de busca "Registros retornados pelo script [nome]" ===== */
+.script-modal { min-width: 680px; max-width: 85vw; }
 .script-modal .m-body { padding: 0; background: #EAEAEA; }
 .script-modal .sm-filterbar {
   display: flex; align-items: center; gap: 6px; padding: 6px 8px;
@@ -324,10 +329,11 @@ table.sm-grid th {
 }
 table.sm-grid td { border: 1px solid #E2E2E2; padding: 3px 8px; white-space: nowrap; }
 table.sm-grid td.sm-num { text-align: center; color: #888; background: #F4F4F4; width: 28px; }
-table.sm-grid tbody tr:nth-child(even) td { background: #F6F8FA; }
-table.sm-grid tbody tr:hover td { background: #FDEDE3; cursor: pointer; }
-table.sm-grid tbody tr.sel td { background: #2f6fb0; color: #fff; }
-table.sm-grid tbody tr.sel td.sm-num { background: #27588f; color: #fff; }
+table.sm-grid tbody tr:nth-child(odd) td { background: #fff; }
+table.sm-grid tbody tr:nth-child(even) td { background: #F4F4F4; }
+table.sm-grid tbody tr:hover td { background: #E8EFF9; cursor: pointer; }
+table.sm-grid tbody tr.sel td { background: #316AC5; color: #fff; }           /* seleção azul clássica */
+table.sm-grid tbody tr.sel td.sm-num { background: #27558f; color: #fff; }
 .script-modal .m-foot { flex-direction: column; align-items: stretch; gap: 6px; }
 .script-modal .sm-hint { font-size: 10px; color: #666; font-style: italic; }
 .script-modal .m-foot .btn-row { justify-content: flex-end; }

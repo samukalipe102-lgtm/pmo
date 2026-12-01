@@ -579,7 +579,18 @@
     gridRow([
       pepPosteriorSel,
       codProjPrincipal,
-      field({ key: 'nomeProjetoPrincipal', label: 'Nome do projeto principal', type: 'text', required: true }),
+      // Nome do projeto vem EM BRANCO (o solicitante não o envia); operador preenche no padrão
+      // corporativo. Botão discreto "Sugerir Padrão PwC" monta NOMECLIENTE_Escopo_FYxx.
+      field({ key: 'nomeProjetoPrincipal', label: 'Nome do projeto principal', type: 'text', required: true, ph: 'Ex: NOMECLIENTE_Escopo_FY26', after: el('button', {
+        class: 'pt-btn-gray', style: 'margin-top:3px; font-size:10px;', text: '✨ Sugerir Padrão PwC',
+        onclick: () => {
+          const cli = String(state.inputs.clientePwcBrasil && state.inputs.clientePwcBrasil.value || 'CLIENTE').trim();
+          const base = cli.toUpperCase().normalize('NFD').replace(/[^A-Z0-9]+/g, '').slice(0, 14) || 'CLIENTE';
+          const sub = String(state.inputs.subLos && state.inputs.subLos.value || 'Escopo').replace(/\s+/g, '');
+          const fy = 'FY' + String((new Date().getFullYear() + 1)).slice(-2);
+          if (state.inputs.nomeProjetoPrincipal) state.inputs.nomeProjetoPrincipal.value = `${base}_${sub}_${fy}`;
+        }
+      }) }),
       field({ key: 'recorrente', label: 'Recorrente', type: 'select', required: true, options: SN }),
       field({ key: 'codProjFyAnterior', label: 'Código do Projeto FY Anterior', type: 'text', locked: true })
     ]);
