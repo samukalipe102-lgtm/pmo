@@ -134,6 +134,13 @@ function fyJob(r) {
   if (r.vigencia_inicio) { const y = String(r.vigencia_inicio).slice(0, 4); if (/^\d{4}$/.test(y)) return y; }
   return String(2024 + (_hashCode(r.codigo) % 2));
 }
+// ID_CLIENTE no padrão SAP: 10 dígitos com zeros à esquerda (ex.: "0000056205").
+// A exibição padrão "(5 dígitos, Razão Social)" nos demais formulários/Pricing é mantida.
+function idClienteSap(bp) {
+  const n = String(bp == null ? '' : bp).replace(/\D/g, '');
+  if (!n) return '';
+  return n.padStart(10, '0').slice(-10);
+}
 // JOBNAME / NOME_PROJETO quando não houver nome salvo: padrão "CLIENTE_SubLos_FYxx".
 function jobNameJob(r) {
   const cli = String(r.cliente || 'PROJETO').split(/\s+/)[0].toUpperCase();
@@ -153,7 +160,7 @@ function colsForScript(tipo) {
     { k: 'gerente', t: 'GERENTE_PROJETO', f: r => r.gerente || '' },
     { k: 'socio', t: 'SOCIO_PROJETO', f: r => r.socio || '' },
     { k: 'fy', t: 'FY', f: r => fyJob(r) },
-    { k: 'idcli', t: 'ID_CLIENTE', f: r => r.bp || '' },
+    { k: 'idcli', t: 'ID_CLIENTE', f: r => idClienteSap(r.bp) },
     { k: 'nomecli', t: 'NOME_CLIENTE', f: r => r.cliente || '' },
     { k: 'nomeproj', t: 'NOME_PROJETO', f: r => r.nome_projeto || jobNameJob(r) },
     { k: 'jobname', t: 'JOBNAME', f: r => r.jobname || jobNameJob(r) },

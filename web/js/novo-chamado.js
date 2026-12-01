@@ -2,15 +2,37 @@
 (function () {
   const { el, toast } = UI;
 
-  function panel(title, bodyChildren, collapsed) {
+  // Ícone clássico de "mini-formulário" (14x14) azul/branco, antes do título da seção.
+  function secIcon() {
+    return el('span', { class: 'sec-ico', html:
+      '<svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">'
+      + '<rect x="1" y="1" width="12" height="12" rx="1" fill="#fff" stroke="#2f6fb0" stroke-width="1"/>'
+      + '<rect x="1" y="1" width="12" height="3" fill="#2f6fb0"/>'
+      + '<line x1="3" y1="6.5" x2="11" y2="6.5" stroke="#8fb3d6" stroke-width="1"/>'
+      + '<line x1="3" y1="9" x2="11" y2="9" stroke="#8fb3d6" stroke-width="1"/>'
+      + '<line x1="3" y1="11" x2="8" y2="11" stroke="#8fb3d6" stroke-width="1"/></svg>' });
+  }
+
+  // title: {req:true, html:'Produto/Processo/Módulo'} — monta "[🗔] * título" com ícone + asterisco.
+  // extraBtns: botões quadrados à direita (além do [▲] de colapsar), ex.: ['□'].
+  function panel(title, bodyChildren, collapsed, extraBtns) {
     const body = el('div', { class: 'panel-body' }, bodyChildren);
-    const arrow = el('span', { class: 'arrow', text: collapsed ? '▸' : '▾' });
-    const head = el('div', { class: 'panel-head' }, [el('span', { text: title }), arrow]);
+    const req = (typeof title === 'object' && title.req);
+    const titleHtml = (typeof title === 'object') ? title.html : title;
+    const titleSpan = el('span', { class: 'sec-title' }, [
+      secIcon(),
+      req ? el('span', { class: 'req', text: '*' }) : null,
+      el('span', { class: 'sec-name', text: titleHtml })
+    ]);
+    const collapseBtn = el('span', { class: 'sec-btn', text: '▲', title: 'Recolher/Expandir' });
+    const rightBtns = el('div', { class: 'sec-btns' }, [collapseBtn].concat(
+      (extraBtns || []).map(t => el('span', { class: 'sec-btn', text: t }))
+    ));
+    const head = el('div', { class: 'panel-head' }, [titleSpan, rightBtns]);
     const p = el('div', { class: 'panel' + (collapsed ? ' collapsed' : '') }, [head, body]);
-    head.addEventListener('click', () => {
-      p.classList.toggle('collapsed');
-      arrow.textContent = p.classList.contains('collapsed') ? '▸' : '▾';
-    });
+    const toggle = () => { p.classList.toggle('collapsed'); collapseBtn.textContent = p.classList.contains('collapsed') ? '▼' : '▲'; };
+    head.addEventListener('click', (e) => { if (e.target.closest('.sec-btns') && !e.target.classList.contains('sec-btn')) return; toggle(); });
+    collapseBtn.textContent = collapsed ? '▼' : '▲';
     return p;
   }
 
@@ -31,9 +53,9 @@
     try { sel = await API.selectors(); } catch (e) { toast('Erro ao carregar seletores: ' + e.message, 'err'); }
 
     // ---- Painel 1: Produto/Processo/Módulo ----
-    const prodSel = el('select', { style: 'min-width:200px;' });
-    const procSel = el('select', { style: 'min-width:200px;' });
-    const modSel = el('select', { style: 'min-width:200px;' });
+    const prodSel = el('select', { class: 'ff' });
+    const procSel = el('select', { class: 'ff' });
+    const modSel = el('select', { class: 'ff' });
 
     // Placeholders EXATOS do portal real por campo.
     function fillSelect(s, arr, placeholder) {
@@ -58,14 +80,14 @@
       el('label', { text: labelTxt + ':' }), control, el('span', { class: 'req req-after', text: '*' })
     ]);
 
-    const panel1 = panel('* Produto / Processo / Módulo', [
-      el('div', { class: 'row' }, [fld('Produto', prodSel), fld('Processo', procSel), fld('Módulo', modSel)])
+    const panel1 = panel({ req: true, html: 'Produto/Processo/Módulo' }, [
+      el('div', { class: 'row row-full' }, [fld('Produto', prodSel), fld('Processo', procSel), fld('Módulo', modSel)])
     ]);
 
     // ---- Painel 2: Caminho/Natureza/Severidade/Vencimento/Versão ----
     // Campo "Caminho" com o PAR CLÁSSICO do portal: [✖] limpar + [🔍] abrir a árvore "Caminhos".
-    const caminhoInput = el('input', { type: 'text', placeholder: 'Selecione um Caminho', style: 'width:420px;', readonly: 'true' });
-    const caminhoGroup = el('div', { class: 'input-group' }, [
+    const caminhoInput = el('input', { type: 'text', class: 'caminho-input', placeholder: 'Selecione um Caminho', readonly: 'true' });
+    const caminhoGroup = el('div', { class: 'input-group caminho-group' }, [
       caminhoInput,
       el('div', { class: 'ibtn clear-x', title: 'Limpar o caminho', text: '✖', onclick: () => { caminhoInput.value = ''; state.serviceId = null; state.caminho = ''; } }),
       el('div', { class: 'ibtn find-search', title: 'Pesquisar caminho (árvore Caminhos)', text: '🔍', onclick: () => openTree() })
@@ -91,39 +113,32 @@
     ]);
     const sevSel = el('select', {}, ['Baixa', 'Média', 'Alta', 'Crítica'].map(o => el('option', { value: o, text: o })));
     sevSel.value = 'Média'; // pré-selecionado em Média assim que aparece
+    natSel.style.width = '220px';
+    sevSel.style.width = '220px';
 
-    const vencInput = el('input', { type: 'text', disabled: 'true', style: 'width:150px;', title: 'O vencimento será calculado pelo sistema' });
-    const venc = new Date(Date.now() + 10 * 60 * 1000);
-    const pad = (n) => String(n).padStart(2, '0');
-    vencInput.value = `${pad(venc.getDate())}/${pad(venc.getMonth() + 1)}/${venc.getFullYear()} ${pad(venc.getHours())}:${pad(venc.getMinutes())}`;
+    // Vencimento/Versão NÃO são exibidos (como no portal real) — versão mantida só no payload.
+    const versaoSel = el('select', {}, [el('option', { value: 'v1.0', text: 'v1.0' })]);
 
-    const versaoSel = el('select', {}, ['v1.0', 'v2.0', 'v3.0'].map(o => el('option', { value: o, text: o })));
-
-    // Wrappers condicionais: Severidade (na mesma linha, à direita de Natureza) + linha Vencimento/Versão.
+    // Severidade aparece ao lado da Natureza somente após escolher uma Natureza.
     const sevField = fld('Severidade', sevSel);
-    const linhaVencVersao = el('div', { class: 'row' }, [
-      el('div', { class: 'field' }, [el('label', { text: 'Vencimento:' }), vencInput]),
-      fld('Versão de Origem', versaoSel)
-    ]);
     function aplicarNatureza() {
       const tem = !!natSel.value;
       sevField.style.display = tem ? '' : 'none';
-      linhaVencVersao.style.display = tem ? '' : 'none';
       if (tem && !sevSel.value) sevSel.value = 'Média';
     }
     natSel.addEventListener('change', aplicarNatureza);
 
-    const panel2 = panel('* Caminho / Natureza / Severidade / Vencimento / Versão', [
-      el('div', { class: 'row' }, [el('div', { class: 'field' }, [
+    // Caminho ocupa 100% da largura, com o par [✖ | 🔍] colado à direita e o * logo após.
+    const panel2 = panel({ req: true, html: 'Caminho/Natureza/Severidade/Vencimento/Versão' }, [
+      el('div', { class: 'row' }, [el('div', { class: 'field field-full' }, [
         el('label', { text: 'Caminho:' }), caminhoLF.group, el('span', { class: 'req req-after', text: '*' })
       ])]),
-      el('div', { class: 'row' }, [fld('Natureza', natSel), sevField]),
-      linhaVencVersao
+      el('div', { class: 'row' }, [fld('Natureza', natSel), sevField])
     ]);
-    aplicarNatureza(); // estado inicial: Severidade/Vencimento/Versão ocultos
+    aplicarNatureza(); // estado inicial: Severidade oculta
 
     // ---- Painel 3: Título/Descrição ----
-    const tituloInput = el('input', { type: 'text', style: 'width:500px;' });
+    const tituloInput = el('input', { type: 'text', class: 'ff' });
     const descDiv = el('div', {
       contenteditable: 'true',
       style: 'height:150px; background:#fff; border:1px solid #A8A8A8; padding:6px; overflow:auto;'
@@ -133,36 +148,42 @@
     // Ícones limpos (sem borda de botão) sobre a barra cinza do editor.
     const tbBtn = (label, title, onclick) => el('span', { class: 'tb-ico', title, text: label, onclick: (e) => { e.preventDefault(); onclick(); } });
     // Select de fonte GEORGIA à esquerda.
-    const fonteSel = el('select', { class: 'tb-font', title: 'Fonte' }, ['Georgia', 'Arial', 'Tahoma', 'Times New Roman', 'Verdana'].map(f => el('option', { value: f, text: f })));
+    const fonteSel = el('select', { class: 'tb-font', title: 'Fonte' }, ['Georgia', 'Arial', 'Tahoma', 'Times New Roman', 'Verdana'].map(f => el('option', { value: f, text: f.toUpperCase() })));
     fonteSel.value = 'Georgia';
     fonteSel.addEventListener('change', () => cmd('fontName', fonteSel.value));
+    const sep = () => el('span', { class: 'tb-sep' });
+    const corTexto = (function () { const i = el('input', { type: 'color', class: 'tb-color tb-color-a', title: 'Cor do texto' }); i.addEventListener('input', () => cmd('foreColor', i.value)); return i; })();
+    const corRealce = (function () { const i = el('input', { type: 'color', class: 'tb-color tb-color-ab', title: 'Realce (marca-texto)', value: '#ffff00' }); i.addEventListener('input', () => cmd('hiliteColor', i.value)); return i; })();
+    // Ícone clássico de planilha Excel (X verde) no final da toolbar.
+    const excelIco = el('span', { class: 'tb-ico tb-excel', title: 'Inserir tabela (Excel)', html:
+      '<svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="2" width="14" height="12" rx="1" fill="#1D6F42"/><path d="M4.5 5 L7.5 11 M7.5 5 L4.5 11" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><rect x="9" y="4.5" width="5" height="7" fill="none" stroke="#fff" stroke-width="0.8"/></svg>',
+      onclick: (e) => { e.preventDefault(); cmd('insertHTML', '<table border="1"><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></table>'); } });
     const toolbar = el('div', { class: 'desc-toolbar' }, [
-      fonteSel,
+      fonteSel, sep(),
       tbBtn('B', 'Negrito', () => cmd('bold')),
       tbBtn('I', 'Itálico', () => cmd('italic')),
-      tbBtn('U', 'Sublinhado', () => cmd('underline')),
+      tbBtn('U', 'Sublinhado', () => cmd('underline')), sep(),
       tbBtn('A▲', 'Aumentar fonte', () => cmd('fontSize', '5')),
-      tbBtn('A▼', 'Diminuir fonte', () => cmd('fontSize', '2')),
-      (function () { const i = el('input', { type: 'color', class: 'tb-color', title: 'Cor do texto' }); i.addEventListener('input', () => cmd('foreColor', i.value)); return i; })(),
-      (function () { const i = el('input', { type: 'color', class: 'tb-color', title: 'Realce', value: '#ffff00' }); i.addEventListener('input', () => cmd('hiliteColor', i.value)); return i; })(),
+      tbBtn('A▼', 'Diminuir fonte', () => cmd('fontSize', '2')), sep(),
+      corTexto, corRealce, sep(),
       tbBtn('⯇', 'Alinhar à esquerda', () => cmd('justifyLeft')),
       tbBtn('≡', 'Centralizar', () => cmd('justifyCenter')),
-      tbBtn('⯈', 'Alinhar à direita', () => cmd('justifyRight')),
-      tbBtn('•', 'Lista', () => cmd('insertUnorderedList')),
+      tbBtn('⯈', 'Alinhar à direita', () => cmd('justifyRight')), sep(),
+      tbBtn('🌐', 'Link', () => { const u = prompt('URL do link:'); if (u) cmd('createLink', u); }), sep(),
       tbBtn('1.', 'Lista numerada', () => cmd('insertOrderedList')),
-      tbBtn('🌐', 'Link', () => { const u = prompt('URL do link:'); if (u) cmd('createLink', u); }),
-      tbBtn('📊', 'Inserir tabela (Excel)', () => cmd('insertHTML', '<table border="1"><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></table>'))
+      tbBtn('•', 'Lista com marcadores', () => cmd('insertUnorderedList')), sep(),
+      excelIco
     ]);
 
-    const panel3 = panel('* Título / Descrição', [
-      el('div', { class: 'row' }, [el('div', { class: 'field' }, [
+    const panel3 = panel({ req: true, html: 'Título/Descrição' }, [
+      el('div', { class: 'row' }, [el('div', { class: 'field field-full' }, [
         el('label', { text: 'Título:' }), tituloInput, el('span', { class: 'req req-after', text: '*' })
       ])]),
       el('div', { style: 'margin-bottom:4px;' }, [el('label', { text: 'Descrição:' })]),
       toolbar,
       descDiv,
       el('div', { style: 'font-size:10px; color:#777; margin-top:4px;', text: 'Para facilitar os trabalhos posteriores, registre um Chamado para cada solicitação.' })
-    ]);
+    ], false, ['□']);
 
     // ---- Painel 4: Anexos (ABERTO por padrão) + upload + lista sincronizada com o modal ----
     const anexos = []; // { nome, tamanho, origem }
@@ -195,7 +216,8 @@
     });
     const uploadBtn = el('button', { class: 'btn', text: '+ Adicionar Anexo / Escolher Arquivo', onclick: (e) => { e.preventDefault(); uploadInput.click(); } });
     renderAnexos();
-    const panel4 = panel('Anexos', [uploadBtn, uploadInput, anexosLista], false);
+    // Anexos COLAPSADO por padrão (como no portal real).
+    const panel4 = panel('Anexos', [uploadBtn, uploadInput, anexosLista], true);
 
     // Recebe os anexos vindos do formulário modal e lista aqui.
     function syncAnexosDoModal(lista) {
@@ -262,9 +284,10 @@
       else if (window.App && App.openChamadoTab) App.openChamadoTab(res.protocolo, (root) => { root.textContent = 'Chamado ' + res.protocolo; });
     }
 
-    const confirmar = el('button', { class: 'btn btn-classic', html: UI.icoCheck() + 'Confirmar', onclick: criarChamadoDireto });
-    const cancelar = el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => App.navigate('portal') });
-    const footRow = el('div', { class: 'btn-row' }, [confirmar, cancelar]);
+    // Rodapé da PÁGINA (não-modal): botões PLANOS (ícone + texto, sem caixa), como a Central real.
+    const confirmar = el('button', { class: 'btn-flat ok', html: UI.icoCheck() + 'Confirmar', onclick: criarChamadoDireto });
+    const cancelar = el('button', { class: 'btn-flat cancel', html: UI.icoX() + 'Cancelar', onclick: () => App.navigate('portal') });
+    const footRow = el('div', { class: 'btn-row page-foot' }, [confirmar, cancelar]);
 
     root.appendChild(panel1);
     root.appendChild(panel2);

@@ -6,24 +6,28 @@ html, body {
   font-family: Tahoma, Verdana, Arial, sans-serif;
   font-size: 11px;
   color: #222;
-  height: 100%;
+  width: 100vw; min-height: 100vh; overflow-x: hidden;
 }
-body { padding-top: 60px; padding-bottom: 24px; background: #E5E5E5; }
+/* Tela cheia como o portal real: sem container flutuante, bordas de ponta a ponta. */
+body { padding-top: 60px; padding-bottom: 24px; margin: 0; border-radius: 0; background: #E5E5E5; width: 100vw; min-height: 100vh; }
 
-/* Faixa laranja sólida (36px) — começa direto aqui, sem barra de janela nativa */
+/* Faixa laranja sólida (36px) — ocupa 100% da largura, sem margens */
 #topbar {
-  position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 50;
-  background: #E87722;
+  position: fixed; top: 0; left: 0; right: 0; width: 100vw; height: 36px; z-index: 50;
+  background: #F26522;
   display: flex; align-items: center; justify-content: flex-end;
   padding: 0;
   -webkit-app-region: drag;   /* arrasta a janela frameless */
 }
 #topbar .topbar-drag { flex: 1; height: 100%; -webkit-app-region: drag; }
+/* Círculo branco com a silhueta cinza clássica de usuário (#B0B0B0) */
 #topbar .avatar {
-  width: 22px; height: 22px; border-radius: 50%; margin-right: 10px;
-  background: radial-gradient(circle at 35% 30%, #fff, #c9c9c9);
+  width: 26px; height: 26px; border-radius: 50%; margin-right: 12px;
+  background: #fff;
   border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.08);
   -webkit-app-region: no-drag;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'><circle cx='13' cy='9.5' r='4.2' fill='%23B0B0B0'/><path d='M4.5 23 c0 -5 4 -8 8.5 -8 s8.5 3 8.5 8' fill='%23B0B0B0'/></svg>");
+  background-repeat: no-repeat; background-position: center; background-size: 26px 26px;
 }
 /* Controles de janela ocultos por padrão (apenas o avatar aparece); revelados ao passar o mouse no topo. */
 #topbar .win-ctrls {
@@ -38,16 +42,16 @@ body { padding-top: 60px; padding-bottom: 24px; background: #E5E5E5; }
 #topbar .win-ctrls .wc:hover { background: rgba(255,255,255,.18); }
 #topbar .win-ctrls .wc-close:hover { background: #C62828; }
 
-/* Menu sub-superior clássico (24px, cinza claro) */
+/* Menu sub-superior clássico (24px, cinza claro) — 100% da largura */
 #menubar {
-  position: fixed; top: 36px; left: 0; right: 0; height: 24px; z-index: 49;
-  background: #F4F4F4; border-bottom: 1px solid #CCCCCC;
+  position: fixed; top: 36px; left: 0; right: 0; width: 100vw; height: 24px; z-index: 49;
+  background: #F3F3F3; border-bottom: 1px solid #D4D4D4;
   display: flex; align-items: center; justify-content: space-between; padding: 0 4px; overflow-x: auto;
 }
 #menubar .mi-left, #menubar .mi-right { display: flex; align-items: center; gap: 0; }
 #menubar .mi {
   display: inline-flex; align-items: center; gap: 4px;
-  text-decoration: none; color: #1a3d6e; font-size: 11px;
+  text-decoration: none; color: #222222; font-size: 11px;
   padding: 2px 8px; white-space: nowrap; border-right: 1px solid #E0E0E0; height: 24px; line-height: 20px;
 }
 #menubar .mi:hover { background: #E3E9EF; }
@@ -60,7 +64,7 @@ body { padding-top: 60px; padding-bottom: 24px; background: #E5E5E5; }
 
 /* Barra de abas inferior (abas compactas, ⊗ cinza) */
 #tabbar {
-  position: fixed; bottom: 0; left: 0; right: 0; height: 24px; z-index: 48;
+  position: fixed; bottom: 0; left: 0; right: 0; width: 100vw; height: 24px; z-index: 48;
   background: #D7D7D7; border-top: 1px solid #AEAEAE;
   display: flex; align-items: flex-end; gap: 2px; padding: 0 4px; overflow-x: auto;
 }
@@ -98,15 +102,28 @@ body { padding-top: 60px; padding-bottom: 24px; background: #E5E5E5; }
 
 /* Painéis colapsáveis ultra-compactos (Novo Chamado) — fiéis ao portal real:
    cabeçalho cinza claro sólido (#E6E6E6), borda 1px, corpo branco. */
-.panel { border: 1px solid #C4C4C4; background: #fff; margin-bottom: 5px; }
+/* Painéis fiéis ao portal: fundo BRANCO puro, borda externa, cabeçalho em gradiente metálico */
+.panel { border: 1px solid #C8C8C8; background: #FFFFFF; margin-bottom: 5px; }
 .panel > .panel-head {
-  height: 22px; background: #E6E6E6;
+  height: 24px; background: linear-gradient(to bottom, #EFEFEF 0%, #DCDCDC 100%);
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 7px; cursor: pointer; border-bottom: 1px solid #C4C4C4; font-weight: bold; color: #333;
-  font-size: 11px;
+  padding: 0 4px 0 7px; cursor: pointer; border-bottom: 1px solid #C0C0C0; font-weight: bold; color: #333333;
+  font-size: 11px; font-family: Tahoma, Arial, sans-serif;
 }
+.panel > .panel-head .sec-title { display: inline-flex; align-items: center; gap: 4px; }
+.panel > .panel-head .sec-ico { display: inline-flex; width: 14px; height: 14px; }
+.panel > .panel-head .sec-name { font-weight: bold; color: #333333; }
+.panel > .panel-head .req { color: #c00; font-weight: bold; margin: 0 1px; }
+/* Botões quadrados clássicos no canto direito da barra: [▲] (e [□] no Título/Descrição) */
+.panel > .panel-head .sec-btns { display: inline-flex; gap: 3px; }
+.panel > .panel-head .sec-btn {
+  width: 16px; height: 15px; display: inline-flex; align-items: center; justify-content: center;
+  background: linear-gradient(#F6F6F6, #DADADA); border: 1px solid #A6A6A6; border-radius: 1px;
+  color: #444; font-size: 9px; line-height: 1;
+}
+.panel > .panel-head .sec-btn:hover { background: linear-gradient(#fff, #E4E4E4); }
 .panel > .panel-head .arrow { color: #666; font-size: 10px; }
-.panel > .panel-body { padding: 8px 10px; background: #fff; }
+.panel > .panel-body { padding: 8px 10px; background: #FFFFFF; }
 .panel.collapsed > .panel-body { display: none; }
 /* Protocolo do chamado no topo (igual ao print: "Chamado: 2566660") */
 .proto { font-size: 11px; font-weight: bold; color: #333; padding: 4px 2px 6px; }
@@ -115,6 +132,18 @@ body { padding-top: 60px; padding-bottom: 24px; background: #E5E5E5; }
 .row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; flex-wrap: wrap; }
 .field { display: flex; align-items: center; gap: 4px; }
 .field > label { min-width: 90px; text-align: right; color: #333; }
+
+/* Campos de ponta a ponta (100%) como no portal real */
+.row-full { flex-wrap: nowrap; }
+.row-full > .field { flex: 1 1 0; min-width: 0; }
+.row-full > .field > label { min-width: 56px; }
+select.ff, input.ff { flex: 1 1 auto; width: 100%; min-width: 0; }
+/* Campo que estica até a borda direita (Caminho, Título) */
+.field-full { display: flex; align-items: center; gap: 4px; width: 100%; }
+.field-full > .input-group, .field-full > input.ff { flex: 1 1 auto; min-width: 0; }
+.caminho-group { display: flex; width: 100%; }
+.caminho-group .caminho-input { flex: 1 1 auto; min-width: 0; }
+.field-full .req-after { flex: 0 0 auto; }
 .req { color: #c00; font-weight: bold; margin-left: 2px; vertical-align: top; }
 input[type=text], input[type=date], input[type=number], select, textarea {
   height: 20px; border: 1px solid #ABADB3; padding: 1px 4px; font-family: Tahoma, Arial, sans-serif; font-size: 11px; background: #fff;
@@ -153,7 +182,7 @@ input:disabled, select:disabled, .locked { background: #EAEAEA; color: #666; }
   background: linear-gradient(#F0F0F0, #DCDCDC); border: 1px solid #BDBDBD;
   padding: 2px 4px; margin-bottom: 3px;
 }
-.desc-toolbar .tb-font { height: 18px; font-size: 10px; border: 1px solid #ABADB3; margin-right: 4px; }
+.desc-toolbar .tb-font { width: 115px; height: 18px; font-size: 10px; border: 1px solid #ABADB3; margin-right: 2px; }
 .desc-toolbar .tb-ico {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 20px; height: 18px; padding: 0 3px; cursor: pointer; font-size: 11px; color: #333;
@@ -162,14 +191,21 @@ input:disabled, select:disabled, .locked { background: #EAEAEA; color: #666; }
 .desc-toolbar .tb-ico:hover { background: rgba(0,0,0,.08); border-radius: 2px; }
 .desc-toolbar .tb-color { width: 20px; height: 18px; padding: 0; border: 1px solid #ABADB3; cursor: pointer; }
 
-/* Rodapé Novo Chamado: botões sem borda (apenas texto com ícone) */
+/* Rodapé Novo Chamado: botões PLANOS (ícone SVG + texto, sem caixa/borda) */
 .btn-flat {
   border: none; background: none; padding: 3px 10px; font-size: 11px; cursor: pointer;
-  font-family: inherit; color: #333;
+  font-family: inherit; color: #333; display: inline-flex; align-items: center; gap: 5px;
 }
 .btn-flat:hover { text-decoration: underline; }
 .btn-flat.ok { color: #1E6B34; }
 .btn-flat.cancel { color: #b00; }
+.btn-flat .ico { vertical-align: middle; }
+.btn-row.page-foot { margin-top: 10px; padding-right: 4px; }
+
+/* Separador vertical e ícone Excel verde na toolbar do editor */
+.desc-toolbar .tb-sep { width: 1px; height: 16px; background: #C4C4C4; margin: 0 3px; display: inline-block; }
+.desc-toolbar .tb-excel { min-width: 20px; }
+.desc-toolbar .tb-color-a { position: relative; }
 
 /* Input com botões embutidos (caminho / lookup) */
 .input-group { display: inline-flex; align-items: stretch; }
