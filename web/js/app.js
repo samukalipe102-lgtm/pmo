@@ -68,6 +68,7 @@
       case 'pricing': return (root) => Pricing.render(root, params || {});
       case 'gmail': return (root) => Gmail.render(root);
       case 'consultaSap': return (root) => ConsultaSap.render(root);
+      case 'despesasFaturar': return (root) => DespesasFaturar.render(root);
       default: return (root) => Portal.render(root);
     }
   }
@@ -82,6 +83,7 @@
     if (view === 'gmail') { openTab('gmail', 'Status Gmail', renderFor('gmail'), true); return; }
     if (view === 'novo') { openTab('novo', 'Novo Chamado', renderFor('novo'), true); return; }
     if (view === 'consultaSap') { openTab('consultaSap', 'Consulta SAP (PEPs)', renderFor('consultaSap'), true); return; }
+    if (view === 'despesasFaturar') { openTab('despesasFaturar', 'Despesas a Faturar', renderFor('despesasFaturar'), true); return; }
     if (view === 'pricing') {
       const key = params.protocolo ? 'pricing:' + params.protocolo : 'pricing';
       openTab(key, 'Pricing Tool', (root) => Pricing.render(root, params), true);

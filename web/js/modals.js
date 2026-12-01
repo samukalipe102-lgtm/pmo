@@ -133,6 +133,7 @@
 
     const inputs = {};       // key -> input/select/checkbox element
     const moneyVals = {};    // key -> numeric value for money fields
+    const fieldLines = {};   // key -> { line, field } (para reveal condicional de campos "Novo valor")
 
     // Agrupa por group
     const groups = {};
@@ -274,6 +275,9 @@
     // ---- Renderização de campo ----
     function renderField(f) {
       const line = el('div', { class: 'field', style: 'align-items:flex-start;' });
+      fieldLines[f.key] = { line, field: f };
+      // Campos marcados hidden (ex.: "Novo valor" revelado por checkbox) começam ocultos.
+      if (f.hidden) line.style.display = 'none';
       const lbl = el('label', { style: 'min-width:220px;' }, [
         document.createTextNode(f.label + ' '),
         f.required ? el('span', { class: 'req', text: '*' }) : null
@@ -286,6 +290,14 @@
       if (type === 'checkbox') {
         control = el('input', { type: 'checkbox' });
         inputs[f.key] = control;
+        // Checkbox condicional: ao marcar, revela o campo "Novo valor" pareado (f.reveal).
+        if (f.reveal) {
+          control.addEventListener('change', () => {
+            const alvo = fieldLines[f.reveal];
+            if (alvo) alvo.line.style.display = control.checked ? '' : 'none';
+            if (!control.checked && inputs[f.reveal]) inputs[f.reveal].value = '';
+          });
+        }
         const cbWrap = el('label', { style: 'min-width:auto; text-align:left; display:flex; align-items:center; gap:6px;' }, [
           control, document.createTextNode(f.label + (f.required ? ' *' : ''))
         ]);

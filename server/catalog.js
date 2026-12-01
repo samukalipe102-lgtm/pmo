@@ -46,16 +46,21 @@ export const SERVICES = [
     modalTitulo: 'BS FIN - Cadastro de Projeto Cobrável_New',
     pricing: true,
     fields: [
-      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
-      { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT', 'ADV DEALS'] },
-      { key: 'escritorioGerente', label: 'Escritório do Gerente Responsável', type: 'select', required: true, options: ESCRITORIOS_OPCOES },
-      { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true },
-      { key: 'socio', label: 'Sócio Responsável', type: 'lookup', required: true },
-      { key: 'tipoProjeto', label: 'Tipo de Projeto', type: 'select', required: true, options: ['Consultoria', 'Auditoria', 'Suporte a Auditoria', 'Tax Compliance'] },
-      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
-      { key: 'linkSalesforce', label: 'Link Oportunidade Salesforce', type: 'text', required: true },
-      { key: 'linkRisk', label: 'Link/Status Risk', type: 'text', required: true },
-      { key: 'observacoes', label: 'Observações', type: 'textarea', required: false }
+      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'], group: 'Informações PwC' },
+      { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT', 'ADV DEALS'], group: 'Informações PwC' },
+      { key: 'escritorioGerente', label: 'Escritório do Gerente Responsável', type: 'select', required: true, options: ESCRITORIOS_OPCOES, group: 'Informações PwC' },
+      { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true, group: 'Informações PwC' },
+      { key: 'socio', label: 'Sócio Responsável', type: 'lookup', required: true, group: 'Informações PwC' },
+      { key: 'tipoProjeto', label: 'Tipo de Projeto', type: 'select', required: true, options: ['Consultoria', 'Auditoria', 'Suporte a Auditoria', 'Tax Compliance'], group: 'Informações do Projeto' },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true, group: 'Informações do Projeto' },
+      { key: 'linkSalesforce', label: 'Link Oportunidade Salesforce', type: 'text', required: true, group: 'Informações do Projeto' },
+      { key: 'linkRisk', label: 'Link/Status Risk', type: 'text', required: true, group: 'Informações do Projeto' },
+      { key: 'observacoes', label: 'Observações', type: 'textarea', required: false, group: 'Informações do Projeto' },
+      // Checklist de Anexos Obrigatórios (confirmação de que os documentos foram anexados ao chamado).
+      { key: 'chkPropostaContrato', label: 'Proposta/Contrato assinado ou Minuta', type: 'checkbox', required: true, group: 'Checklist de Anexos Obrigatórios' },
+      { key: 'chkAceiteCliente', label: 'Aceite formal do cliente', type: 'checkbox', required: true, group: 'Checklist de Anexos Obrigatórios' },
+      { key: 'chkAcceptanceSummary', label: 'Tela do Acceptance Summary Aprovada', type: 'checkbox', required: true, group: 'Checklist de Anexos Obrigatórios' },
+      { key: 'chkAceiteAreas', label: 'Aceite formal entre áreas (suporte à Auditoria)', type: 'checkbox', group: 'Checklist de Anexos Obrigatórios' }
     ],
     instrucao: 'Anexar ao chamado: Proposta/Contrato assinado ou Minuta + Aceite formal do cliente e Tela do Acceptance Summary Aprovada. Aceite formal entre as áreas (caso trabalho de suporte a Auditoria).'
   },
@@ -131,17 +136,29 @@ export const SERVICES = [
       { key: 'secondOwnerAtual', label: 'Second Owner Atual PEP', type: 'text', required: false },
       { key: 'nomeAtual', label: 'Nome Atual Projeto/PEP', type: 'text', required: false },
       { key: 'fyAtual', label: 'FY Atual', type: 'text', required: false },
-      { key: 'chkSocioProjeto', label: 'Alteração de sócio do projeto?', type: 'checkbox' },
-      { key: 'chkSocioPep', label: 'Alteração de sócio do Pep?', type: 'checkbox' },
-      { key: 'chkGerenteProjeto', label: 'Alteração de gerente do projeto?', type: 'checkbox' },
-      { key: 'chkGerentePep', label: 'Alteração de gerente do Pep?', type: 'checkbox' },
-      { key: 'chkSecondOwnerPep', label: 'Alteração de second owner do Pep?', type: 'checkbox' },
-      { key: 'chkIncluirSecondOwner', label: 'Inclusão de Second Owner?', type: 'checkbox' },
-      { key: 'chkNomeProjeto', label: 'Alteração de nome do projeto?', type: 'checkbox' },
-      { key: 'chkNomePep', label: 'Alteração de nome do Pep?', type: 'checkbox' },
-      { key: 'chkTipoServico', label: 'Alteração do tipo de serviço?', type: 'checkbox' },
-      { key: 'chkFy', label: 'Alterar FY?', type: 'checkbox' },
-      { key: 'chkOrcamento', label: 'Alteração de orçamento?', type: 'checkbox' }
+      // Checkboxes condicionais: quando marcados, revelam o campo "Novo valor" correspondente (reveal).
+      { key: 'chkSocioProjeto', label: 'Alteração de sócio do projeto?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'novoSocioProjeto' },
+      { key: 'novoSocioProjeto', label: 'Novo Sócio do Projeto', type: 'lookup', group: 'Alterações Solicitadas', hidden: true },
+      { key: 'chkSocioPep', label: 'Alteração de sócio do Pep?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'novoSocioPep' },
+      { key: 'novoSocioPep', label: 'Novo Sócio do PEP', type: 'lookup', group: 'Alterações Solicitadas', hidden: true },
+      { key: 'chkGerenteProjeto', label: 'Alteração de gerente do projeto?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'novoGerenteProjeto' },
+      { key: 'novoGerenteProjeto', label: 'Novo Gerente do Projeto', type: 'lookup', group: 'Alterações Solicitadas', hidden: true },
+      { key: 'chkGerentePep', label: 'Alteração de gerente do Pep?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'novoGerentePep' },
+      { key: 'novoGerentePep', label: 'Novo Gerente do PEP', type: 'lookup', group: 'Alterações Solicitadas', hidden: true },
+      { key: 'chkSecondOwnerPep', label: 'Alteração de second owner do Pep?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'novoSecondOwner' },
+      { key: 'novoSecondOwner', label: 'Novo Second Owner', type: 'text', group: 'Alterações Solicitadas', hidden: true },
+      { key: 'chkIncluirSecondOwner', label: 'Inclusão de Second Owner?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'secondOwnerIncluir' },
+      { key: 'secondOwnerIncluir', label: 'Second Owner a Incluir', type: 'text', group: 'Alterações Solicitadas', hidden: true },
+      { key: 'chkNomeProjeto', label: 'Alteração de nome do projeto?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'novoNomeProjeto' },
+      { key: 'novoNomeProjeto', label: 'Novo Nome do Projeto', type: 'text', group: 'Alterações Solicitadas', hidden: true },
+      { key: 'chkNomePep', label: 'Alteração de nome do Pep?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'novoNomePep' },
+      { key: 'novoNomePep', label: 'Novo Nome do PEP', type: 'text', group: 'Alterações Solicitadas', hidden: true },
+      { key: 'chkTipoServico', label: 'Alteração do tipo de serviço?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'novoTipoServico' },
+      { key: 'novoTipoServico', label: 'Novo Tipo de Serviço', type: 'text', group: 'Alterações Solicitadas', hidden: true },
+      { key: 'chkFy', label: 'Alterar FY?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'novoFy' },
+      { key: 'novoFy', label: 'Novo FY', type: 'text', group: 'Alterações Solicitadas', hidden: true },
+      { key: 'chkOrcamento', label: 'Alteração de orçamento (Redistribuição/Aditivo)?', type: 'checkbox', group: 'Alterações Solicitadas', reveal: 'novoOrcamento' },
+      { key: 'novoOrcamento', label: 'Novo Orçamento / Detalhe', type: 'text', group: 'Alterações Solicitadas', hidden: true }
     ],
     alerta: 'Atenção: mensalmente, durante o Fechamento Fiscal, o sistema permanece fechado para alterações. O sistema reabrirá por volta do 5º dia útil do mês sequente.'
   },
@@ -370,6 +387,110 @@ export const SERVICES = [
       { key: 'chkCertidoes', label: 'Certidões Negativas', type: 'checkbox' },
       { key: 'chkComprovanteCnpj', label: 'Comprovante CNPJ/Endereço', type: 'checkbox' },
       { key: 'chkOutros', label: 'Outros', type: 'checkbox' }
+    ]
+  },
+
+  // ---- Caminhos adicionais da árvore oficial da Central (BS Finanças). IDs 15+ NÃO têm
+  // regra especial em demands/conclude (fluxo genérico de abertura de chamado), por isso não
+  // afetam as 14 regras por ID já consolidadas. ----
+  {
+    id: 15,
+    nome: '15. Alteração de PEP Rateável',
+    caminhoNome: 'Alteração de PEP Rateável',
+    produto: 'BS Finanças', processo: 'Projeto Cobrável', modulo: 'Alterações/Atualizações',
+    modalTitulo: 'BS FIN - Alteração de PEP Rateável', pricing: false,
+    fields: [
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
+      { key: 'pep', label: 'PEP Rateável', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true },
+      { key: 'novoRateio', label: 'Novo rateio (% por entidade/PEP)', type: 'textarea', required: true },
+      { key: 'justificativa', label: 'Justificativa', type: 'textarea', required: true }
+    ],
+    alerta: 'Atenção: durante o Fechamento Fiscal o sistema fica fechado para alterações (reabre por volta do 5º dia útil).'
+  },
+  {
+    id: 16,
+    nome: '16. Particularidades de Clientes',
+    caminhoNome: 'Particularidades de clientes',
+    produto: 'BS Finanças', processo: 'Faturamento', modulo: 'Honorários (NF)',
+    modalTitulo: 'BS FIN - Particularidades de Clientes', pricing: false,
+    fields: [
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup' },
+      { key: 'particularidade', label: 'Particularidade de faturamento', type: 'textarea', required: true },
+      { key: 'emailContato', label: 'E-mail de contato', type: 'text', required: true }
+    ]
+  },
+  {
+    id: 17,
+    nome: '17. Pré Notas Fiscais',
+    caminhoNome: 'Pré Notas Fiscais',
+    produto: 'BS Finanças', processo: 'Faturamento', modulo: 'Honorários (NF)',
+    modalTitulo: 'BS FIN - Pré Notas Fiscais', pricing: false,
+    fields: [
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
+      { key: 'codigoPep', label: 'PEP', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'valorBruto', label: 'Valor Bruto estimado', type: 'money', required: true },
+      { key: 'dataPrevista', label: 'Data prevista de emissão', type: 'date', required: true },
+      { key: 'historico', label: 'Histórico / Observações', type: 'textarea', required: true }
+    ]
+  },
+  {
+    id: 18,
+    nome: '18. Solicitação de Nota de Crédito (NC)',
+    caminhoNome: 'Solicitação de nota de crédito (NC)',
+    produto: 'BS Finanças', processo: 'Faturamento', modulo: 'Honorários (NF)',
+    modalTitulo: 'BS FIN - Solicitação de Nota de Crédito (NC)', pricing: false,
+    fields: [
+      { key: 'numeroNf', label: 'Nº da NF de referência', type: 'lookup', required: true },
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'valorCredito', label: 'Valor do crédito', type: 'money', required: true },
+      { key: 'motivo', label: 'Motivo da nota de crédito', type: 'textarea', required: true }
+    ]
+  },
+  {
+    id: 19,
+    nome: '19. Substituição de Notas Fiscais',
+    caminhoNome: 'Substituição de Notas Fiscais',
+    produto: 'BS Finanças', processo: 'Faturamento', modulo: 'Honorários (NF)',
+    modalTitulo: 'BS FIN - Substituição de Notas Fiscais', pricing: false,
+    fields: [
+      { key: 'numeroNf', label: 'Nº da NF a substituir', type: 'lookup', required: true },
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'campoCorrigir', label: 'O que deve mudar na substituição', type: 'text', required: true },
+      { key: 'motivo', label: 'Motivo da substituição', type: 'textarea', required: true }
+    ]
+  },
+  {
+    id: 20,
+    nome: '20. Confirmação de Informações',
+    caminhoNome: 'Confirmação de Informações',
+    produto: 'BS Finanças', processo: 'Faturamento', modulo: 'Outros',
+    modalTitulo: 'BS FIN - Confirmação de Informações', pricing: false,
+    fields: [
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup' },
+      { key: 'informacao', label: 'Informação a confirmar', type: 'textarea', required: true },
+      { key: 'emailContato', label: 'E-mail de contato', type: 'text', required: true }
+    ]
+  },
+  {
+    id: 21,
+    nome: '21. Sucumbência, Precatório e Processo Judicial',
+    caminhoNome: 'Sucumbência, Precatório e Processo Judicial',
+    produto: 'BS Finanças', processo: 'Faturamento', modulo: 'Outros',
+    modalTitulo: 'BS FIN - Sucumbência, Precatório e Processo Judicial', pricing: false,
+    fields: [
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
+      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup' },
+      { key: 'numeroProcesso', label: 'Número do processo judicial', type: 'text', required: true },
+      { key: 'tipo', label: 'Tipo', type: 'select', required: true, options: ['Sucumbência', 'Precatório', 'Processo Judicial'] },
+      { key: 'valor', label: 'Valor envolvido', type: 'money', required: true },
+      { key: 'detalhes', label: 'Detalhes / Instruções', type: 'textarea', required: true }
     ]
   }
 ];

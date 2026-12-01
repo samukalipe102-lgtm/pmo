@@ -82,30 +82,45 @@
       });
     }
 
+    // Natureza começa EM BRANCO ("Selecione uma Natureza"); Severidade/Vencimento/Versão só aparecem
+    // depois que uma Natureza é escolhida (igual ao portal real).
     const natSel = el('select', {}, [
+      el('option', { value: '', text: 'Selecione uma Natureza' }),
       el('option', { value: 'Solicitação', text: 'Solicitação' }),
       el('option', { value: 'Dúvida', text: 'Dúvida' })
     ]);
     const sevSel = el('select', {}, ['Baixa', 'Média', 'Alta', 'Crítica'].map(o => el('option', { value: o, text: o })));
-    sevSel.value = 'Média';
+    sevSel.value = 'Média'; // pré-selecionado em Média assim que aparece
 
-    const vencInput = el('input', { type: 'text', disabled: 'true', style: 'width:150px;' });
+    const vencInput = el('input', { type: 'text', disabled: 'true', style: 'width:150px;', title: 'O vencimento será calculado pelo sistema' });
     const venc = new Date(Date.now() + 10 * 60 * 1000);
     const pad = (n) => String(n).padStart(2, '0');
     vencInput.value = `${pad(venc.getDate())}/${pad(venc.getMonth() + 1)}/${venc.getFullYear()} ${pad(venc.getHours())}:${pad(venc.getMinutes())}`;
 
     const versaoSel = el('select', {}, ['v1.0', 'v2.0', 'v3.0'].map(o => el('option', { value: o, text: o })));
 
+    // Wrappers condicionais: Severidade (na mesma linha, à direita de Natureza) + linha Vencimento/Versão.
+    const sevField = fld('Severidade', sevSel);
+    const linhaVencVersao = el('div', { class: 'row' }, [
+      el('div', { class: 'field' }, [el('label', { text: 'Vencimento:' }), vencInput]),
+      fld('Versão de Origem', versaoSel)
+    ]);
+    function aplicarNatureza() {
+      const tem = !!natSel.value;
+      sevField.style.display = tem ? '' : 'none';
+      linhaVencVersao.style.display = tem ? '' : 'none';
+      if (tem && !sevSel.value) sevSel.value = 'Média';
+    }
+    natSel.addEventListener('change', aplicarNatureza);
+
     const panel2 = panel('* Caminho / Natureza / Severidade / Vencimento / Versão', [
       el('div', { class: 'row' }, [el('div', { class: 'field' }, [
         el('label', { text: 'Caminho:' }), caminhoLF.group, el('span', { class: 'req req-after', text: '*' })
       ])]),
-      el('div', { class: 'row' }, [fld('Natureza', natSel), fld('Severidade', sevSel)]),
-      el('div', { class: 'row' }, [
-        el('div', { class: 'field' }, [el('label', { text: 'Vencimento:' }), vencInput]),
-        fld('Versão de Origem', versaoSel)
-      ])
+      el('div', { class: 'row' }, [fld('Natureza', natSel), sevField]),
+      linhaVencVersao
     ]);
+    aplicarNatureza(); // estado inicial: Severidade/Vencimento/Versão ocultos
 
     // ---- Painel 3: Título/Descrição ----
     const tituloInput = el('input', { type: 'text', style: 'width:500px;' });
@@ -228,6 +243,7 @@
     // Criação efetiva do chamado (abertura direta, sem modal de confirmação nem toast verde).
     async function criarChamadoDireto() {
       if (!state.serviceId) { toast('Selecione um Caminho primeiro (🔍).', 'err'); return; }
+      if (!natSel.value) { toast('Selecione uma Natureza.', 'err'); natSel.focus(); return; }
       if (!state.lastFormData) { openServiceForm(); return; }
       const extra = buildExtra();
       const res = await API.criarChamado({

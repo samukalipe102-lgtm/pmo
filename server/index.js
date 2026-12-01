@@ -15,7 +15,7 @@ import { seedBase } from './seed.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 import { ESCRITORIOS_OFICIAIS, EMPRESAS_CONTRATADAS, ENTIDADES, SIGLAS_FILIAIS, entidadeDaEmpresa } from './escritorios-oficiais.js';
-import { carregarPeps, calcularKpis, consolidarPorEntidade, gerarXlsxConsultaSap, XLSX_MIME as SAP_XLSX_MIME, statusSapDe, aplicarStatusCascata, ehRaiz } from './sap.js';
+import { carregarPeps, calcularKpis, consolidarPorEntidade, gerarXlsxConsultaSap, XLSX_MIME as SAP_XLSX_MIME, statusSapDe, aplicarStatusCascata, ehRaiz, carregarDespesasFaturar, kpisDespesas } from './sap.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -415,6 +415,11 @@ export async function startServer({ userDataPath } = {}) {
   // Só os KPIs (cards do dashboard).
   app.get('/api/sap/kpis', (req, res) => {
     try { res.json(calcularKpis()); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  // Despesas a Faturar (SDC-BSFFT007_SAP): agrega despesas/ND/WO/transferido/a faturar + aging por PEP.
+  app.get('/api/sap/despesas-faturar', (req, res) => {
+    try { const linhas = carregarDespesasFaturar(); res.json({ linhas, kpis: kpisDespesas(linhas) }); }
+    catch (e) { res.status(500).json({ error: e.message }); }
   });
   // Exporta a planilha executiva de 3 abas (Dashboard, Consulta 20 colunas, Matriz Governança).
   app.get('/api/sap/export.xlsx', async (req, res) => {

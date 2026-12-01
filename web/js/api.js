@@ -37,6 +37,7 @@ const API = {
   sapPeps: () => API.get('/api/sap/peps'),
   patchPepStatus: (codigo, b) => fetch('/api/peps/' + encodeURIComponent(codigo) + '/status', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json()),
   apontarPep: (codigo, b) => fetch('/api/peps/' + encodeURIComponent(codigo) + '/apontamento', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json()),
+  despesasFaturar: () => API.get('/api/sap/despesas-faturar'),
   gmailStatus: () => API.get('/api/gmail/status'),
   gmailCreds: (b) => API.post('/api/gmail/creds', b),
   gmailAuthUrl: () => API.get('/api/gmail/auth-url'),
