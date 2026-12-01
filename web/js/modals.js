@@ -456,7 +456,11 @@
         if (!inp) return;
         if (inp.disabled || inp.readOnly) return; // idem para herdados/travados
         if (f.type === 'checkbox') { if (!inp.checked) missing.push(f.label); }
-        else if (!String(inp.value || '').trim()) missing.push(f.label);
+        else {
+          const val = String(inp.value || '').trim();
+          // "Selecione uma Opção" é placeholder — conta como vazio para campos obrigatórios.
+          if (!val || /^selecione\b/i.test(val)) missing.push(f.label);
+        }
       });
       // Serviço 9: grupo Aprovação Obrigatória bloqueia submit
       if (service.id === 9) {
@@ -488,6 +492,7 @@
       (service.fields || []).forEach(f => {
         const v = formData[f.key];
         if (v === undefined || v === null || v === '' || v === false) return;
+        if (typeof v === 'string' && /^selecione\b/i.test(v.trim())) return; // placeholder não entra no resumo
         let valor = v;
         if (f.type === 'checkbox') valor = 'Sim';
         else if (f.type === 'money') valor = 'R$ ' + fmtBRL(Number(v));

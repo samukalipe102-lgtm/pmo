@@ -71,12 +71,12 @@ export async function startServer({ userDataPath } = {}) {
       // de projetos/clientes (que vinham sem LoS/Sub-LoS e poluíam a grade).
       rows = db.prepare(`SELECT nome, email, escritorio, centro_custo, los, sub_los
         FROM colaboradores_lideranca WHERE cargo='Sócio' ORDER BY nome`).all()
-        .map(r => ({ nome: r.nome, socio: r.nome, valor: r.nome, email: r.email, escritorio: r.escritorio, centro_custo: r.centro_custo, los: r.los, sub_los: r.sub_los, funcao: funcaoDeArea(r.los, r.sub_los) }));
+        .map(r => ({ nome: r.nome, socio: r.nome, valor: r.nome, email: r.email, escritorio: r.escritorio, centro_custo: r.centro_custo, los: r.los, sub_los: subLosDisplay(r.los, r.sub_los, r.escritorio), sub_los_raw: r.sub_los, funcao: '-', area: funcaoDeArea(r.los, r.sub_los) }));
     }
     else if (tipo === 'gerentes') {
       rows = db.prepare(`SELECT nome, email, escritorio, centro_custo, los, sub_los
         FROM colaboradores_lideranca WHERE cargo='Gerente' ORDER BY nome`).all()
-        .map(r => ({ nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email, escritorio: r.escritorio, centro_custo: r.centro_custo, los: r.los, sub_los: r.sub_los, funcao: funcaoDeArea(r.los, r.sub_los) }));
+        .map(r => ({ nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email, escritorio: r.escritorio, centro_custo: r.centro_custo, los: r.los, sub_los: subLosDisplay(r.los, r.sub_los, r.escritorio), sub_los_raw: r.sub_los, funcao: '-', area: funcaoDeArea(r.los, r.sub_los) }));
     }
     else if (tipo === 'centrosCusto') rows = CENTROS_CATALOGO.map(c => ({ nome: c.codigo, valor: c.codigo, descricao: c.desc, __display: c.codigo }));
     else if (tipo === 'escritorios') rows = ESCRITORIOS_OFICIAIS.map(e => ({
@@ -691,8 +691,49 @@ export async function startServer({ userDataPath } = {}) {
 
 function safeJson(s) { try { return JSON.parse(s || '{}'); } catch { return {}; } }
 
-// Função/área real de um colaborador (coluna "Function" dos tamborzinhos Busca_socio/Busca_gerente).
-// Nunca retorna o escritório — deriva da LoS/Sub-LoS oficiais.
+// SubLos no FORMATO REAL do portal (coluna "SubLos" dos tamborzinhos Busca_socio/Busca_gerente).
+// Ex.: "001 SPO ASR-Auditoria Audit", "001 SPO ASR-DAT-Dig Assur & Transparency".
+// Estrutura: <código 3 díg> <sigla escritório 3 letras> <LoS curta>-<descrição> <sufixo>.
+function subLosDisplay(los, subLos, escritorio) {
+  const sl = String(subLos || '').toUpperCase();
+  const l = String(los || '').toUpperCase();
+  // Sigla de 3 letras do escritório (ex.: "PWCSC SP" -> "SPO" por SP; fallback "SPO").
+  const uf = (String(escritorio || '').trim().split(/\s+/).pop() || 'SP').toUpperCase();
+  const siglaUf = { SP: 'SPO', RJ: 'RJO', MG: 'BHZ', PR: 'CWB', RS: 'POA', DF: 'BSB', PE: 'REC', BA: 'SSA', GO: 'GYN', SC: 'FLN' };
+  const spo = siglaUf[uf] || 'SPO';
+  // Mapa LoS curta + descrição + sufixo conforme o portal real.
+  const MAP = [
+    [/DAT/, 'ASR-DAT-Dig', 'Assur & Transparency'],
+    [/CMAAS/, 'ASR-CMAAS', 'Cap Mkts Acctg Adv'],
+    [/RISK/, 'ASR-Risk', 'Risk Assurance'],
+    [/AUDIT/, 'ASR-Auditoria', 'Audit'],
+    [/TLS|LEGAL/, 'TAX-TLS', 'Tax & Legal'],
+    [/TRS/, 'TAX-TRS', 'Tax Rep & Strategy'],
+    [/M&A/, 'TAX-M&A', 'Tax M&A'],
+    [/TRANSFER|INTERNAT/, 'TAX-ITS', 'Intl Tax & TP'],
+    [/TAX/, 'TAX-Taxes', 'Tax Compliance'],
+    [/DEALS/, 'ADV-Deals', 'Deals'],
+    [/FORENSIC/, 'ADV-Forensics', 'Forensics'],
+    [/STRATEGY/, 'ADV-Strategy&', 'Strategy&'],
+    [/TECHNOLOGY|CYBER/, 'ADV-Tech', 'Technology'],
+    [/CONSULT/, 'ADV-Consulting', 'Consulting'],
+    [/FINANCE|PMO/, 'IFS-Finance', 'Finance / PMO'],
+    [/HUMAN/, 'IFS-HC', 'Human Capital'],
+    [/IT|OPERATION/, 'IFS-IT', 'IT / Operations'],
+    [/OGC|R&Q|QUALITY/, 'IFS-OGC', 'Risk & Quality']
+  ];
+  let corpo = null;
+  for (const [re, pref, suf] of MAP) { if (re.test(sl)) { corpo = pref + ' ' + suf; break; } }
+  if (!corpo) {
+    // fallback pela LoS
+    const byLos = { ASSURANCE: 'ASR-Auditoria Audit', TAX: 'TAX-Taxes Tax Compliance', ADVISORY: 'ADV-Consulting Consulting', IFS: 'IFS-Finance Finance / PMO' };
+    corpo = byLos[l] || (sl || '-');
+  }
+  return `001 ${spo} ${corpo}`;
+}
+
+// Função/área real de um colaborador. No portal real a coluna "Function" vem quase sempre
+// como "-" (a especialidade já está codificada na SubLos). Mantida para usos internos.
 function funcaoDeArea(los, subLos) {
   const sl = String(subLos || '').toUpperCase();
   if (/DEALS/.test(sl)) return 'Deals';

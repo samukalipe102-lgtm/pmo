@@ -334,6 +334,16 @@ table.sm-grid tbody tr:nth-child(even) td { background: #F4F4F4; }
 table.sm-grid tbody tr:hover td { background: #E8EFF9; cursor: pointer; }
 table.sm-grid tbody tr.sel td { background: #316AC5; color: #fff; }           /* seleção azul clássica */
 table.sm-grid tbody tr.sel td.sm-num { background: #27558f; color: #fff; }
+/* Estado "Carregando..." (spinner) do script, idêntico ao portal real */
+.script-modal .sm-loading {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 26px 0; font-family: Tahoma, Arial, sans-serif; font-size: 11px; color: #555; background: #fff;
+}
+.script-modal .sm-spinner {
+  width: 14px; height: 14px; border: 2px solid #C5C5C5; border-top-color: #2a4059;
+  border-radius: 50%; display: inline-block; animation: sm-spin 0.7s linear infinite;
+}
+@keyframes sm-spin { to { transform: rotate(360deg); } }
 .script-modal .m-foot { flex-direction: column; align-items: stretch; gap: 6px; }
 .script-modal .sm-hint { font-size: 10px; color: #666; font-style: italic; }
 .script-modal .m-foot .btn-row { justify-content: flex-end; }

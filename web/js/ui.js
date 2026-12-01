@@ -92,18 +92,62 @@ function scriptNameFor(tipo) {
   return m[tipo] || ('busca_' + tipo);
 }
 
+// ---- Formatação dos campos do script busca_jobs (replica o extrato real do portal) ----
+// Hash estável para derivar valores determinísticos a partir do código.
+function _hashCode(s) { let h = 0; s = String(s || ''); for (let i = 0; i < s.length; i++) { h = (h << 5) - h + s.charCodeAt(i); h |= 0; } return Math.abs(h); }
+// NUMERO_PROJETO no formato real "PC0080003635 000" (sem pontos; PC + 3 díg empresa + 7 díg + " 000").
+function fmtJobProjeto(codigo) {
+  const base = String(codigo || '').split(/-[BI]\./)[0];
+  const m = base.match(/^(PC|PI)\.?(\d{3})\.?(\d+)/i);
+  if (!m) return base;
+  const emp = m[2];
+  const num = m[3].padStart(7, '0').slice(-7);
+  return `${m[1].toUpperCase()}${emp}${num} 000`;
+}
+// JOB_NO no formato real "PC0080003635B0.." (raiz + sufixo B/I colado, sem pontos).
+function fmtJobNo(codigo) {
+  const cod = String(codigo || '');
+  const proj = fmtJobProjeto(cod).replace(/ 000$/, '');
+  const suf = cod.match(/-([BI])\.?(\d+)/i);
+  if (!suf) return proj + ' 000';
+  return `${proj}${suf[1].toUpperCase()}${String(suf[2]).padStart(2, '0')}`;
+}
+// TIPOSERVICO real: código "T783"/"T780" derivado estável do PEP.
+function tipoServicoJob(r) {
+  if (r.tipo_servico) return r.tipo_servico;
+  const cods = ['T783', 'T780', 'T781', 'T784', 'T720', 'T651'];
+  return cods[_hashCode(r.codigo) % cods.length];
+}
+// FY (ano fiscal) real: 2024/2025, derivado de vigência ou hash estável.
+function fyJob(r) {
+  if (r.fy) return String(r.fy);
+  if (r.vigencia_inicio) { const y = String(r.vigencia_inicio).slice(0, 4); if (/^\d{4}$/.test(y)) return y; }
+  return String(2024 + (_hashCode(r.codigo) % 2));
+}
+// JOBNAME / NOME_PROJETO quando não houver nome salvo: padrão "CLIENTE_SubLos_FYxx".
+function jobNameJob(r) {
+  const cli = String(r.cliente || 'PROJETO').split(/\s+/)[0].toUpperCase();
+  const sl = String(r.sub_los || r.los || 'TRC').replace(/\s+/g, '');
+  const fy = fyJob(r).slice(-2);
+  return `${cli}_${sl}_FY${fy}`;
+}
+
 // Colunas da grade do modal clássico, por tipo (replica o extrato real do portal).
 function colsForScript(tipo) {
   if (tipo === 'projetos' || tipo === 'peps') return [
-    { k: 'numeroProjeto', t: 'NUMERO_PROJETO', f: r => String(r.codigo || '').split(/-[BI]\./)[0] },
-    { k: 'jobNo', t: 'JOB_NO (PEP)', f: r => r.codigo },
-    { k: 'tiposervico', t: 'TIPOSERVICO', f: r => r.sub_los || r.los || '' },
+    { k: 'numeroProjeto', t: 'NUMERO_PROJETO', f: r => fmtJobProjeto(r.codigo) },
+    { k: 'jobNo', t: 'JOB_NO', f: r => fmtJobNo(r.codigo) },
+    { k: 'tiposervico', t: 'TIPOSERVICO', f: r => tipoServicoJob(r) },
+    { k: 'gerenteJob', t: 'Gerente_do_Job', f: r => r.gerente || '' },
+    { k: 'socioJob', t: 'Socio_do_job', f: r => r.socio || '' },
     { k: 'gerente', t: 'GERENTE_PROJETO', f: r => r.gerente || '' },
     { k: 'socio', t: 'SOCIO_PROJETO', f: r => r.socio || '' },
+    { k: 'fy', t: 'FY', f: r => fyJob(r) },
     { k: 'idcli', t: 'ID_CLIENTE', f: r => r.bp || '' },
     { k: 'nomecli', t: 'NOME_CLIENTE', f: r => r.cliente || '' },
-    { k: 'nomeproj', t: 'NOME_PROJETO', f: r => r.nome_projeto || r.jobname || '' },
-    { k: 'escr', t: 'ESCRITÓRIO', f: r => r.escritorio || '' }
+    { k: 'nomeproj', t: 'NOME_PROJETO', f: r => r.nome_projeto || jobNameJob(r) },
+    { k: 'jobname', t: 'JOBNAME', f: r => r.jobname || jobNameJob(r) },
+    { k: 'secondOwner', t: 'SECOND_OWNER', f: r => r.second_owner || 'N/A' }
   ];
   if (tipo === 'socios' || tipo === 'gerentes') return [
     { k: 'nome', t: 'Nome', f: r => r.nome },
@@ -152,9 +196,14 @@ async function openScriptModal(tipo, onPick) {
   function escolher(r) { r.__display = primaryForLookup(tipo, r); onPick(r); m.close(); }
 
   async function load(q) {
+    // Estado "Carregando..." (spinner) idêntico ao portal real enquanto o script retorna.
     tableWrap.innerHTML = '';
+    tableWrap.appendChild(el('div', { class: 'sm-loading' }, [
+      el('span', { class: 'sm-spinner' }), document.createTextNode('Carregando...')
+    ]));
     let rows = [];
     try { rows = await API.lookup(tipo, q); } catch (e) { /* ignore */ }
+    tableWrap.innerHTML = '';
     const table = el('table', { class: 'sm-grid' });
     const headTr = el('tr', {}, [el('th', { text: '#' })].concat(cols.map(c => el('th', { text: c.t }))));
     table.appendChild(el('thead', {}, [headTr]));

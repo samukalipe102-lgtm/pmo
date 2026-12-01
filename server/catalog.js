@@ -9,6 +9,15 @@ import { ESCRITORIOS_OFICIAIS } from './escritorios-oficiais.js';
 // Opções oficiais de Escritório (formato "PREFIXO SIGLA") compartilhadas pelos formulários.
 const ESCRITORIOS_OPCOES = ESCRITORIOS_OFICIAIS.map(e => e.escritorio);
 
+// Opções de "Escritório de Faturamento / Empresa" no formato oficial "CÓDIGO - Cidade - UF"
+// (código da entidade legal emissora + cidade/UF da filial). Substitui as opções legadas fixas.
+const ESCRITORIOS_FATURAMENTO = ['Selecione uma Opção'].concat(
+  [...new Map(ESCRITORIOS_OFICIAIS.map(e => {
+    const rot = `${e.empresaCodigo} - ${e.cidade} - ${e.uf}`;
+    return [rot, rot];
+  })).keys()]
+);
+
 export const SERVICES = [
   {
     id: 1,
@@ -193,10 +202,10 @@ export const SERVICES = [
       { key: 'subtipoPep', label: 'Subtipo do Pep', type: 'lookup', group: 'Informações do Projeto' },
       { key: 'cobrancaOverrun', label: 'Cobrança de Overrun', type: 'select', options: ['Selecione uma Opção', 'Sim', 'Não'], group: 'Informações do Projeto' },
       { key: 'reemissao', label: 'Essa emissão é um novo faturamento ou uma reemissão de NF cancelada ou a cancelar?', type: 'select', required: true, options: ['Novo faturamento', 'Reemissão de NF cancelada', 'Reemissão de NF a cancelar'], group: 'Informações do Projeto' },
-      { key: 'escritorioFaturamento', label: 'Escritório de Faturamento / Empresa', type: 'select', required: true, options: ['0008 - São Paulo - SP', '0008 - Belo Horizonte - MG', '0008 - Rio de Janeiro - RJ', '0008 - Campinas - SP', '0001 - São Paulo - SP', '0001 - Rio de Janeiro - RJ', '0001 - Curitiba - PR', '0012 - Belo Horizonte - MG', '0012 - São Paulo - SP'], group: 'Informações do Projeto' },
+      { key: 'escritorioFaturamento', label: 'Escritório de Faturamento / Empresa', type: 'select', required: true, options: ESCRITORIOS_FATURAMENTO, group: 'Informações do Projeto' },
       { key: 'numeroCliente', label: 'Número do Cliente', type: 'lookup', required: true, group: 'Informações do Projeto' },
       { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true, group: 'Informações do Projeto' },
-      { key: 'socio', label: 'Nome do Socio', type: 'lookup', required: true, group: 'Informações do Projeto', nota: 'Anexar documento ISA com dados fiscais.' },
+      { key: 'socio', label: 'Nome do Socio', type: 'lookup', required: true, group: 'Informações do Projeto', nota: 'Por favor, anexar Service Agreement (ISA). Requerido pela China.' },
       { key: 'codigoServicos', label: 'Código de Serviços', type: 'lookup', required: true, group: 'Impostos' },
       { key: 'moeda', label: 'Moeda do Faturamento', type: 'select', required: true, options: ['BRL', 'USD', 'EUR'], group: 'Impostos' },
       { key: 'emissao', label: 'Emissão', type: 'date', required: true, group: 'Programação do faturamento' },
@@ -358,15 +367,15 @@ export const SERVICES = [
     modalTitulo: 'BS FIN - Reabertura de Projeto Cobrável',
     pricing: false,
     fields: [
-      { key: 'codigoElementoPep', label: 'Código do elemento PEP', type: 'lookup', required: true },
-      { key: 'gerente', label: 'Nome do Gerente', type: 'lookup', required: true },
-      { key: 'socio', label: 'Nome do Sócio', type: 'lookup', required: true },
-      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'] },
-      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
-      { key: 'emailNotificacao', label: 'E-mail para Notificação', type: 'text', required: true },
-      { key: 'motivoReabertura', label: 'Motivo da reabertura', type: 'textarea', required: true }
+      { key: 'codigoElementoPep', label: 'Código do elemento PEP', type: 'lookup', required: true, group: 'Informações do Projeto' },
+      { key: 'gerente', label: 'Nome do Gerente', type: 'lookup', required: true, group: 'Informações do Projeto' },
+      { key: 'socio', label: 'Nome do Sócio', type: 'lookup', required: true, group: 'Informações do Projeto' },
+      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['Selecione uma Opção', 'TAX', 'ASSURANCE', 'ADVISORY', 'IFS'], group: 'Informações do Projeto' },
+      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true, group: 'Informações do Projeto' },
+      { key: 'emailNotificacao', label: 'E-mail para Notificação', type: 'text', required: true, group: 'Informações do Projeto' },
+      { key: 'motivoReabertura', label: 'Motivo da reabertura', type: 'textarea', required: true, group: 'Informações do Projeto' }
     ],
-    instrucao: 'Aprovação obrigatória do sócio. SLA de 3 dias úteis.'
+    instrucao: 'Informações Complementares: necessário aprovação do sócio(a). SLA: até 3 dias úteis.'
   },
   {
     id: 13,
