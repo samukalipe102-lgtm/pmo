@@ -18,10 +18,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      # Node pinado a uma versão LTS com binários PREBUILT do better-sqlite3 (evita a recompilação
+      # via node-gyp que falha quando o runner traz um Visual Studio que o node-gyp 9.x não detecta).
+      - name: Setup Node.js 22 (pinned)
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '22.18.0'
 
       # npm install já dispara o postinstall (electron-builder install-app-deps),
       # que recompila better-sqlite3 para o ABI do Electron usando a versão LOCAL
