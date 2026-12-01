@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 
-import { initDb, getDb, nextSequence, peekSequence } from './db.js';
+import { initDb, getDb, nextSequence, peekSequence, novoProtocolo } from './db.js';
 import { initConfig, getConfig, saveConfig } from './config.js';
 import { initGmail, isConnected, getAuthUrl, exchangeCode, sendEmail, connectInteractive } from './gmail.js';
 import { initConclude, concluirChamado, planoRedistribuicaoDoChamado, gerarEvidenciasRedistribuicao, redistribuirPricing } from './conclude.js';
@@ -250,13 +250,13 @@ export async function startServer({ userDataPath } = {}) {
   });
 
   // ---------- Chamados ----------
-  app.get('/api/next-protocolo', (req, res) => res.json({ protocolo: String(peekSequence('protocolo')) }));
+  app.get('/api/next-protocolo', (req, res) => res.json({ protocolo: novoProtocolo() }));
 
   app.post('/api/chamados', (req, res) => {
     const b = req.body || {};
     const servico = getService(b.servicoId);
     if (!servico) return res.status(400).json({ error: 'Serviço inválido' });
-    const protocolo = String(nextSequence('protocolo'));
+    const protocolo = novoProtocolo();
     const criado = new Date();
     const venc = new Date(criado.getTime() + 10 * 60 * 1000); // +10 min
     db.prepare(`INSERT INTO chamados

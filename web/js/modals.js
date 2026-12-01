@@ -311,8 +311,8 @@
         (f.options || []).forEach(o => control.appendChild(el('option', { value: o, text: o })));
         inputs[f.key] = control;
         const drum = el('div', {
-          class: 'ibtn drum', title: 'Consultar combinação LoS / Sub-LoS', text: '🛢', style: 'margin-left:2px;',
-          onclick: (ev) => UI.openLookupPop(ev.target, 'losCombo', (item) => {
+          class: 'ibtn drum', title: 'Pesquisar combinação LoS / Sub-LoS', text: '⚡', style: 'margin-left:2px;',
+          onclick: () => UI.openScriptModal('losCombo', (item) => {
             if (inputs.los) inputs.los.value = item.los;
             if (inputs.subLos) inputs.subLos.value = item.subLos;
             if (inputs.businessUnit) inputs.businessUnit.value = item.businessUnit;

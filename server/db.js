@@ -283,3 +283,15 @@ export function peekSequence(name) {
   const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get(name);
   return row ? row.value : 0;
 }
+
+// Número de CHAMADO aleatório de 7 dígitos (2100000..2999999), único na tabela chamados.
+// Substitui a sequência fixa (2566660, 2566661...) pelo comportamento do portal real.
+export function novoProtocolo() {
+  for (let tent = 0; tent < 1000; tent++) {
+    const n = String(2100000 + Math.floor(Math.random() * 900000)); // 2100000..2999999
+    const existe = db.prepare('SELECT 1 FROM chamados WHERE protocolo = ? LIMIT 1').get(n);
+    if (!existe) return n;
+  }
+  // fallback improvável: timestamp dentro da faixa
+  return String(2100000 + (Date.now() % 900000));
+}

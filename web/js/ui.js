@@ -64,8 +64,8 @@ function dragify(modal, handle) {
   document.addEventListener('mouseup', () => dragging = false);
 }
 
-// Campo de input com tamborzinho (consulta) + borracha (limpar).
-// opts: { value, placeholder, lookupTipo, onPick, extraBtns:[{icon,title,onclick}] }
+// Campo de input com o PAR CLÁSSICO: Tamborzinho com raio (⚡, abre a busca) + Borracha (🧽, limpa
+// o campo e os vinculados). opts: { value, placeholder, lookupTipo, onPick, onClear, extraBtns }
 function lookupField(opts = {}) {
   const input = el('input', { type: 'text', value: opts.value || '', placeholder: opts.placeholder || '' });
   if (opts.width) input.style.width = opts.width;
@@ -75,15 +75,108 @@ function lookupField(opts = {}) {
   });
   if (opts.lookupTipo) {
     group.appendChild(el('div', {
-      class: 'ibtn drum', title: 'Consultar / Pesquisar registro', text: '🛢',
-      onclick: (ev) => openLookupPop(ev.target, opts.lookupTipo, (item) => {
+      class: 'ibtn drum', title: 'Pesquisar registro (abre a janela de busca)', text: '⚡',
+      onclick: () => openScriptModal(opts.lookupTipo, (item) => {
         input.value = item.__display || item.codigo || item.nome || item.protocolo || '';
         if (opts.onPick) opts.onPick(item, input);
       })
     }));
   }
-  group.appendChild(el('div', { class: 'ibtn eraser', title: 'Limpar campo', text: '▱', onclick: () => { input.value = ''; if (opts.onClear) opts.onClear(input); } }));
+  group.appendChild(el('div', { class: 'ibtn eraser', title: 'Limpar o campo e os campos vinculados', text: '🧽', onclick: () => { input.value = ''; if (opts.onClear) opts.onClear(input); } }));
   return { group, input };
+}
+
+// Nome do "script" exibido no título do modal clássico de busca, por tipo de campo.
+function scriptNameFor(tipo) {
+  const m = { socios: 'Busca_socio', gerentes: 'Busca_gerente', clientes: 'busca_clientes', projetos: 'busca_jobs', peps: 'busca_jobs', chamados: 'busca_chamados', centrosCusto: 'busca_centro_custo', escritorios: 'busca_escritorios', empresas: 'busca_empresas', codigosServico: 'busca_servicos', notasFiscais: 'busca_notas_fiscais', losCombo: 'busca_los' };
+  return m[tipo] || ('busca_' + tipo);
+}
+
+// Colunas da grade do modal clássico, por tipo (replica o extrato real do portal).
+function colsForScript(tipo) {
+  if (tipo === 'projetos' || tipo === 'peps') return [
+    { k: 'numeroProjeto', t: 'NUMERO_PROJETO', f: r => String(r.codigo || '').split(/-[BI]\./)[0] },
+    { k: 'jobNo', t: 'JOB_NO (PEP)', f: r => r.codigo },
+    { k: 'tiposervico', t: 'TIPOSERVICO', f: r => r.sub_los || r.los || '' },
+    { k: 'gerente', t: 'GERENTE_PROJETO', f: r => r.gerente || '' },
+    { k: 'socio', t: 'SOCIO_PROJETO', f: r => r.socio || '' },
+    { k: 'idcli', t: 'ID_CLIENTE', f: r => r.bp || '' },
+    { k: 'nomecli', t: 'NOME_CLIENTE', f: r => r.cliente || '' },
+    { k: 'nomeproj', t: 'NOME_PROJETO', f: r => r.nome_projeto || r.jobname || '' },
+    { k: 'escr', t: 'ESCRITÓRIO', f: r => r.escritorio || '' }
+  ];
+  if (tipo === 'socios' || tipo === 'gerentes') return [
+    { k: 'nome', t: 'Nome', f: r => r.nome },
+    { k: 'los', t: 'Los', f: r => r.los || '' },
+    { k: 'sublos', t: 'SubLos', f: r => r.sub_los || '' },
+    { k: 'function', t: 'Function', f: r => (r.los && r.sub_los) ? `${r.los} / ${r.sub_los}` : (r.escritorio || '') }
+  ];
+  if (tipo === 'clientes') return [
+    { k: 'nome', t: 'NOME_CLIENTE', f: r => r.nome }, { k: 'cnpj', t: 'CNPJ', f: r => r.cnpj || '' },
+    { k: 'grupo', t: 'GRUPO_ECONOMICO', f: r => r.grupo_economico || '' }, { k: 'escr', t: 'ESCRITÓRIO', f: r => r.escritorio || '' }
+  ];
+  if (tipo === 'chamados') return [
+    { k: 'protocolo', t: 'CHAMADO', f: r => r.protocolo }, { k: 'servico', t: 'SERVIÇO', f: r => r.servico_nome || '' }, { k: 'cliente', t: 'CLIENTE', f: r => r.cliente || '' }
+  ];
+  if (tipo === 'notasFiscais') return [
+    { k: 'numero', t: 'NÚMERO', f: r => r.numero }, { k: 'serie', t: 'SÉRIE', f: r => r.serie || 'E' }, { k: 'cliente', t: 'CLIENTE', f: r => r.cliente || '' }, { k: 'status', t: 'STATUS', f: r => r.status || '' }
+  ];
+  // genérico (centrosCusto, escritorios, empresas, codigosServico, losCombo)
+  return [{ k: 'nome', t: 'DESCRIÇÃO', f: r => r.__display || r.nome || r.valor }];
+}
+
+// MODAL CLÁSSICO de busca: "Registros retornados pelo script [nome]" com filtro, grade numerada,
+// duplo clique/seleção e rodapé ✔ Selecionar / ✖ Fechar — idêntico ao portal real.
+async function openScriptModal(tipo, onPick) {
+  const script = scriptNameFor(tipo);
+  const cols = colsForScript(tipo);
+  const m = makeModal({ title: 'Registros retornados pelo script ' + script, width: Math.min(880, (cols.length * 130) + 80) });
+  m.root.classList.add('script-modal');
+
+  // Barra de filtro: Pesquisar ▾ + campo + X + 🔍
+  const campoBusca = el('input', { type: 'text', class: 'sm-search', placeholder: 'Informe um argumento de pesquisa' });
+  const bar = el('div', { class: 'sm-filterbar' }, [
+    el('span', { class: 'sm-lbl', text: 'Pesquisar ▾' }),
+    campoBusca,
+    el('span', { class: 'sm-x', title: 'Limpar', text: '✖', onclick: () => { campoBusca.value = ''; load(''); } }),
+    el('span', { class: 'sm-find', title: 'Filtrar', text: '🔍', onclick: () => load(campoBusca.value) })
+  ]);
+  m.body.appendChild(bar);
+
+  const tableWrap = el('div', { class: 'sm-tablewrap' });
+  m.body.appendChild(tableWrap);
+  let selecionado = null;
+
+  function escolher(r) { r.__display = primaryForLookup(tipo, r); onPick(r); m.close(); }
+
+  async function load(q) {
+    tableWrap.innerHTML = '';
+    let rows = [];
+    try { rows = await API.lookup(tipo, q); } catch (e) { /* ignore */ }
+    const table = el('table', { class: 'sm-grid' });
+    const headTr = el('tr', {}, [el('th', { text: '#' })].concat(cols.map(c => el('th', { text: c.t }))));
+    table.appendChild(el('thead', {}, [headTr]));
+    const tbody = el('tbody');
+    if (!rows.length) tbody.appendChild(el('tr', {}, [el('td', { colspan: String(cols.length + 1), text: '(nenhum registro retornado)' })]));
+    rows.forEach((r, i) => {
+      const tr = el('tr', {}, [el('td', { class: 'sm-num', text: String(i + 1) })].concat(cols.map(c => el('td', { text: String(c.f(r) ?? '') }))));
+      tr.addEventListener('click', () => { [...tbody.querySelectorAll('tr')].forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); selecionado = r; });
+      tr.addEventListener('dblclick', () => escolher(r));
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    tableWrap.appendChild(table);
+    selecionado = null;
+  }
+  campoBusca.addEventListener('input', () => load(campoBusca.value));
+  load('');
+
+  // Rodapé com a instrução oficial + botões.
+  m.foot.appendChild(el('div', { class: 'sm-hint', text: 'Para selecionar um registro, dê um duplo clique sobre a linha desejada ou, clique na linha e clique no botão selecionar.' }));
+  m.foot.appendChild(el('div', { class: 'btn-row' }, [
+    el('button', { class: 'btn primary', text: '✔ Selecionar', onclick: () => { if (!selecionado) { toast('Selecione uma linha.', 'err'); return; } escolher(selecionado); } }),
+    el('button', { class: 'btn', text: '✖ Fechar', onclick: () => m.close() })
+  ]));
 }
 
 // Popup de consulta rápida (tamborzinho) com registros reais.
@@ -150,4 +243,4 @@ function confirmModal(title, message, onYes) {
   ]));
 }
 
-window.UI = { el, toast, overlay, makeModal, lookupField, openLookupPop, confirmModal };
+window.UI = { el, toast, overlay, makeModal, lookupField, openLookupPop, openScriptModal, confirmModal };
