@@ -60,6 +60,8 @@ async function createWindow() {
     title: 'Central de Solicitações 0800 - PMO',
     show: true,
     frame: false,            // sem barra de janela nativa — começa direto na faixa laranja
+    transparent: false,      // NUNCA transparente (evita ver o desktop por trás)
+    roundedCorners: false,   // sem cantos arredondados nativos (Win11) — tela cheia real
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -67,6 +69,8 @@ async function createWindow() {
     }
   });
   Menu.setApplicationMenu(null);
+  // Abre MAXIMIZADO ocupando 100% da área útil do monitor (sem bordas/desktop visível).
+  try { mainWindow.maximize(); } catch (_) {}
   showSplash('Iniciando o sistema...');
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -81,6 +85,7 @@ async function createWindow() {
     serverInfo = await startServer({ userDataPath: app.getPath('userData') });
     log('Servidor no ar na porta ' + serverInfo.port);
     await mainWindow.loadURL(`http://127.0.0.1:${serverInfo.port}/`);
+    try { if (!mainWindow.isMaximized()) mainWindow.maximize(); } catch (_) {}
     if (isDev) mainWindow.webContents.openDevTools({ mode: 'detach' });
   } catch (err) {
     const msg = (err && (err.stack || err.message)) ? String(err.stack || err.message) : String(err);
