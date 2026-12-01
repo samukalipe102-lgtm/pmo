@@ -1,13 +1,41 @@
-// Seed inicial do banco (idempotente): popula sócios/gerentes/clientes/projetos/PEPs
-// usando APENAS as tabelas e colunas já existentes. Não altera schema nem rotas.
+// Seed inicial do banco (idempotente): popula sócios/gerentes/clientes/projetos/PEPs COMPLETOS.
+// Todos os campos ricos (BP, indústria, município, contatos, OPP, valor, status SAP, vigência,
+// horas) são DERIVADOS de forma determinística (server/derivados.js), para que o gerador de
+// demandas, os tamborzinhos, a Pricing Tool e a Consulta SAP leiam SEMPRE os mesmos valores.
 import { getDb } from './db.js';
-import { CLIENTES, INDUSTRIAS, PROJETOS_SEED, pick, CENTROS_CUSTO } from './seed-data.js';
+import { CLIENTES, INDUSTRIAS, PROJETOS_SEED } from './seed-data.js';
 import { LIDERANCA, SOCIOS_LID, GERENTES_LID } from './lideranca-data.js';
+import { entidadeDaEmpresa } from './escritorios-oficiais.js';
+import { CATEGORIAS_PRICING } from './redistribuicao.js';
+import {
+  bpDe, numeroGEDe, contatosDe, centroCustoDe, oppIdDe, oppLineItemDe,
+  oppNameDe, valorBrutoDe, statusSapDe, hashStr
+} from './derivados.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
 
+// BP de 5 dígitos ÚNICO: parte do bpDe(nome) e, em colisão, avança deterministicamente até achar livre.
+const _bpUsados = new Set();
+function bpUnico(nome) {
+  let n = Number(bpDe(nome));
+  for (let t = 0; t < 90000; t++) {
+    const cand = String(((n - 10000 + t) % 90000) + 10000);
+    if (!_bpUsados.has(cand)) { _bpUsados.add(cand); return cand; }
+  }
+  return bpDe(nome);
+}
+
+// Horas iniciais (De) de referência por categoria (iguais às usadas na abertura em conclude.js).
+const HORAS_INICIAIS = { 'Partner': 4, 'Associate Partner': 6, 'Director 2': 8, 'Director 1': 10, 'Senior Manager 2': 12, 'Senior Manager 1': 16, 'Manager 2': 24, 'Manager 1': 30, 'Senior Associate 2': 50, 'Senior Associate 1': 60, 'Associate 2': 80, 'Associate 1': 90, 'Administrativo/Specialist': 20, 'Intern/Aprendiz': 40 };
+
+// Escolha DETERMINÍSTICA de um líder (por cargo) a partir de uma semente — nunca aleatória.
+function liderPorSemente(cargo, seed) {
+  const lista = cargo === 'Sócio' ? SOCIOS_LID : GERENTES_LID;
+  return lista[hashStr(cargo + '|' + seed) % lista.length];
+}
+
 // Popula a FONTE ÚNICA (colaboradores_lideranca) e sincroniza as tabelas legadas socios/gerentes
-// com EXATAMENTE os mesmos nomes/e-mails/escritórios da planilha oficial (idempotente; corrige divergências).
+// com EXATAMENTE os mesmos nomes/e-mails/escritórios da planilha oficial (idempotente).
 export function seedPessoas() {
   const db = getDb();
   const insL = db.prepare(`INSERT INTO colaboradores_lideranca (nome,cargo,los,sub_los,escritorio,centro_custo,email)
@@ -28,42 +56,142 @@ export function seedPessoas() {
   tx();
 }
 
+// Município/UF de um escritório oficial "PREFIXO SIGLA" (para o campo Município Pagador).
+function municipioDoEscritorio(escritorio) {
+  const sig = String(escritorio || '').trim().split(/\s+/).pop();
+  const mapa = {
+    SP: 'São Paulo - SP', RJ: 'Rio de Janeiro - RJ', MG: 'Belo Horizonte - MG', PR: 'Curitiba - PR',
+    RS: 'Porto Alegre - RS', DF: 'Brasília - DF', PE: 'Recife - PE', BA: 'Salvador - BA',
+    GO: 'Goiânia - GO', SC: 'Florianópolis - SC', Campinas: 'Campinas - SP',
+    'Ribeirão Preto': 'Ribeirão Preto - SP', Sorocaba: 'Sorocaba - SP', SJC: 'São José dos Campos - SP', Maringá: 'Maringá - PR'
+  };
+  return mapa[sig] || 'São Paulo - SP';
+}
+
+// Grava um CLIENTE completo (determinístico). Idempotente: completa só o que estiver vazio.
+function persistirCliente(db, c) {
+  const ind = INDUSTRIAS[c.ind] || INDUSTRIAS[0];
+  const soc = liderPorSemente('Sócio', c.nome), ger = liderPorSemente('Gerente', c.nome);
+  const ct = contatosDe(c.nome);
+  // ~15% dos clientes são multinacionais (inter-territory): Cliente Network DIFERE da Razão Social.
+  const ehMultinacional = (hashStr('net|' + c.nome) % 100) < 15;
+  const clienteNetwork = ehMultinacional
+    ? `${String(c.nome).split(/\s+/)[0]} Global ${['Inc.', 'Ltd.', 'GmbH', 'Corp.', 'Holdings'][hashStr('gn|' + c.nome) % 5]}`
+    : c.nome;
+  const campos = {
+    cnpj: c.cnpj,
+    grupo_economico: c.grupo,
+    socio: soc.nome,
+    gerente: ger.nome,
+    los: soc.los,
+    escritorio: soc.escritorio,
+    bp: bpUnico(c.nome),
+    cliente_network: clienteNetwork,
+    numero_grupo_economico: numeroGEDe(c.grupo),
+    industria_cod: ind.cod,
+    industria_desc: ind.desc,
+    municipio_pagador: municipioDoEscritorio(soc.escritorio),
+    contato_nome: ct.contatoNome,
+    contato_email: ct.contatoEmail,
+    ap_email: ct.apEmail,
+    ap_telefone: ct.apTelefone
+  };
+  const ex = db.prepare('SELECT * FROM clientes WHERE nome = ?').get(c.nome);
+  if (!ex) {
+    db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,criado_em)
+      VALUES (@nome,@cnpj,@grupo_economico,@socio,@gerente,@los,@escritorio,@bp,@cliente_network,@numero_grupo_economico,@industria_cod,@industria_desc,@municipio_pagador,@contato_nome,@contato_email,@ap_email,@ap_telefone,@criado_em)`)
+      .run({ nome: c.nome, ...campos, criado_em: nowBR() });
+  } else {
+    const sets = []; const vals = {};
+    for (const [k, v] of Object.entries(campos)) { if (v != null && v !== '' && (ex[k] == null || ex[k] === '')) { sets.push(`${k}=@${k}`); vals[k] = v; } }
+    if (sets.length) db.prepare(`UPDATE clientes SET ${sets.join(',')} WHERE id=@id`).run({ ...vals, id: ex.id });
+  }
+}
+
+// Cria o registro de Pricing Tool (horas_json das 14 categorias) para um PEP — horas REAIS por PEP.
+function seedPricingDoPep(db, { pep, cliente, los, subLos, escritorio, empresaRotulo, opp, valor, socio, gerente }) {
+  const ja = db.prepare("SELECT id FROM pricing WHERE data LIKE ? LIMIT 1").get('%"codigoProjetoPrincipal":"' + pep + '"%');
+  if (ja) return ja.id;
+  const horas_json = CATEGORIAS_PRICING.map(c => {
+    const h = HORAS_INICIAIS[c.categoria] || 0;
+    return { categoria: c.categoria, horas: h, rate_custo: c.custo, rate_venda: c.venda, custo_total: Math.round(h * c.custo * 100) / 100, honorario_linha: Math.round(h * c.venda * 100) / 100 };
+  });
+  const totalHoras = horas_json.reduce((s, r) => s + r.horas, 0);
+  const honorarioBruto = horas_json.reduce((s, r) => s + r.honorario_linha, 0);
+  const data = {
+    clientePwcBrasil: cliente, codigoProjetoPrincipal: pep,
+    empresaContratada: empresaRotulo, escritorioContratado: escritorio,
+    los, subLos, opportunityId: opp, perfil: 'PC',
+    valorProposta: valor || honorarioBruto,
+    socioProjeto: socio, gerenteProjeto: gerente,
+    horas_json, totalHoras, honorarioBruto, taxaMedia: totalHoras > 0 ? honorarioBruto / totalHoras : 0,
+    parcelas: [], somaPercentual: 0
+  };
+  const info = db.prepare('INSERT INTO pricing (protocolo,status,data,criado_em,atualizado_em) VALUES (?,?,?,?,?)')
+    .run(null, 'Aprovada', JSON.stringify(data), nowBR(), nowBR());
+  return info.lastInsertRowid;
+}
+
 export function seedBase() {
   const db = getDb();
   seedPessoas(); // catálogo fixo de pessoas sempre garantido
   const jaTem = db.prepare('SELECT COUNT(*) c FROM projetos_peps').get().c;
   if (jaTem > 0) return; // já populado (não duplica)
 
-  const insCliente = db.prepare(`INSERT OR IGNORE INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,criado_em)
-    VALUES (?,?,?,?,?,?,?,?)`);
-  const insPep = db.prepare(`INSERT OR IGNORE INTO projetos_peps (codigo,tipo,projeto_pai,cliente,socio,gerente,centro_custo,escritorio,empresa,los,situacao,protocolo,criado_em)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const insPep = db.prepare(`INSERT OR IGNORE INTO projetos_peps
+    (codigo,tipo,projeto_pai,cliente,socio,gerente,centro_custo,escritorio,empresa,los,sub_los,situacao,protocolo,
+     cnpj,bp,grupo_economico,opportunity_id,opp_line_item,valor_bruto,nome_projeto,status_sap,
+     vigencia_inicio,vigencia_fim,contato_nome,contato_email,contato_telefone,financeiro_email,
+     pricing_tool_id,faturado_acumulado,horas_realizadas,criado_em)
+    VALUES (@codigo,@tipo,@projeto_pai,@cliente,@socio,@gerente,@centro_custo,@escritorio,@empresa,@los,@sub_los,'Ativo',NULL,
+     @cnpj,@bp,@grupo_economico,@opportunity_id,@opp_line_item,@valor_bruto,@nome_projeto,@status_sap,
+     @vigencia_inicio,@vigencia_fim,@contato_nome,@contato_email,@contato_telefone,@financeiro_email,
+     @pricing_tool_id,@faturado_acumulado,@horas_realizadas,@criado_em)`);
 
-  const nomesSoc = SOCIOS_LID.map(s => s.nome), nomesGer = GERENTES_LID.map(g => g.nome);
   const tx = db.transaction(() => {
-    // Clientes (com sócio/gerente da base ÚNICA de liderança, para os tamborzinhos virem consistentes)
-    CLIENTES.forEach((c) => {
-      insCliente.run(c.nome, c.cnpj, c.grupo, pick(nomesSoc), pick(nomesGer), 'TAX', 'PWCSC SP', nowBR());
-    });
+    // 1) Clientes COMPLETOS (fonte dos tamborzinhos e da cascata da Pricing).
+    CLIENTES.forEach(c => persistirCliente(db, c));
 
-    // Projetos/PEPs iniciais com empresa + filial de abertura
-    PROJETOS_SEED.forEach((p) => {
-      const cli = pick(CLIENTES);
-      const socio = pick(nomesSoc), gerente = pick(nomesGer);
-      insPep.run(p.projeto, 'projeto', null, cli.nome, socio, gerente, pick(CENTROS_CUSTO), p.filial, p.empresa, 'TAX', 'Ativo', null, nowBR());
-      insPep.run(p.pep, 'pep_principal', p.projeto, cli.nome, socio, gerente, pick(CENTROS_CUSTO), p.filial, p.empresa, 'TAX', 'Ativo', null, nowBR());
+    // 2) Projetos/PEPs COMPLETOS, vinculados a um cliente REAL (nunca sorteado).
+    PROJETOS_SEED.forEach(p => {
+      const cli = CLIENTES.find(x => x.nome === p.cliente) || CLIENTES[0];
+      const cliRow = db.prepare('SELECT * FROM clientes WHERE nome=?').get(cli.nome) || {};
+      const soc = liderPorSemente('Sócio', cli.nome), ger = liderPorSemente('Gerente', cli.nome);
+      const ent = entidadeDaEmpresa(p.empresa);
+      const empresaRotulo = ent ? `${ent.codigo} - ${ent.nome}` : p.empresa;
+      const los = soc.los, subLos = soc.subLos;
+      const opp = oppIdDe(p.pep), oppLine = oppLineItemDe(p.pep);
+      const valor = valorBrutoDe(p.pep);
+      const nomeProj = oppNameDe(cli.nome, los, subLos, p.fy);
+      const ini = `${p.fy - 1}-12-01`, fim = `${p.fy}-11-30`;
+      const ct = contatosDe(cli.nome);
+      // Horas reais do PEP (Pricing Tool) — cria o registro e amarra pelo pricing_tool_id.
+      const pricingId = seedPricingDoPep(db, { pep: p.pep, cliente: cli.nome, los, subLos, escritorio: p.filial, empresaRotulo, opp, valor, socio: soc.nome, gerente: ger.nome });
+      const base = {
+        cliente: cli.nome, socio: soc.nome, gerente: ger.nome,
+        centro_custo: cliRow.centro_custo || centroCustoDe(cli.nome), escritorio: p.filial, empresa: p.empresa,
+        los, sub_los: subLos, cnpj: cli.cnpj, bp: bpDe(cli.nome), grupo_economico: cli.grupo,
+        opportunity_id: opp, opp_line_item: oppLine, valor_bruto: valor, nome_projeto: nomeProj,
+        status_sap: statusSapDe(p.pep), vigencia_inicio: ini, vigencia_fim: fim,
+        contato_nome: ct.contatoNome, contato_email: ct.contatoEmail, contato_telefone: ct.contatoTelefone, financeiro_email: ct.apEmail,
+        pricing_tool_id: pricingId, faturado_acumulado: 0, horas_realizadas: 0, criado_em: nowBR()
+      };
+      insPep.run({ codigo: p.projeto, tipo: 'projeto', projeto_pai: null, ...base });
+      insPep.run({ codigo: p.pep, tipo: 'pep_principal', projeto_pai: p.projeto, ...base });
     });
   });
   tx();
 }
 
-// Garante que um cliente/sócio/gerente de uma demanda esteja na base (auto-cadastro contínuo).
+// Garante que um cliente de uma demanda esteja na base COMPLETO (auto-cadastro contínuo).
 export function garantirCliente(c) {
   const db = getDb();
   if (!c || !c.nome) return;
   const ex = db.prepare('SELECT id FROM clientes WHERE nome = ?').get(c.nome);
-  if (!ex) {
-    db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,criado_em)
-      VALUES (?,?,?,?,?,?,?,?)`).run(c.nome, c.cnpj || null, c.grupo || null, c.socio || null, c.gerente || null, c.los || 'TAX', c.escritorio || 'PWCSC SP', nowBR());
-  }
+  if (ex) return;
+  const ct = contatosDe(c.nome);
+  db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,contato_nome,contato_email,ap_email,ap_telefone,criado_em)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    c.nome, c.cnpj || null, c.grupo || null, c.socio || null, c.gerente || null, c.los || 'TAX', c.escritorio || 'PWCSC SP',
+    c.bp || bpDe(c.nome), c.clienteNetwork || c.nome, numeroGEDe(c.grupo), ct.contatoNome, ct.contatoEmail, ct.apEmail, ct.apTelefone, nowBR());
 }
