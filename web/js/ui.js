@@ -35,6 +35,36 @@ function overlay(show) {
   document.getElementById('overlay').classList.toggle('hidden', !show);
 }
 
+// Caixinha central "[⚙️] Carregando..." exibida por `ms` (padrão 800ms). Retorna Promise.
+function loadingBox(texto = 'Carregando...', ms = 800) {
+  const box = el('div', { class: 'loading-box' }, [
+    el('span', { class: 'lb-gear', text: '⚙️' }),
+    el('span', { class: 'lb-txt', text: texto })
+  ]);
+  const wrap = el('div', { class: 'loading-wrap' }, [box]);
+  document.body.appendChild(wrap);
+  return new Promise(res => setTimeout(() => { wrap.remove(); res(); }, ms));
+}
+
+// Overlay clássico "Aguarde... / <texto>" com barra de progresso estilo Windows.
+// Retorna uma função async done() que mantém a barra por ~1.2s e então fecha.
+function progressOverlay(titulo = 'Aguarde...', texto = 'Salvando Formulário') {
+  const bar = el('div', { class: 'cpb-fill' });
+  const box = el('div', { class: 'classic-progress' }, [
+    el('div', { class: 'cp-title', text: titulo }),
+    el('div', { class: 'cp-text', text: texto }),
+    el('div', { class: 'cpb-track' }, [bar])
+  ]);
+  const wrap = el('div', { class: 'classic-progress-overlay' }, [box]);
+  document.body.appendChild(wrap);
+  const inicio = Date.now();
+  return async function done() {
+    const restante = Math.max(0, 1200 - (Date.now() - inicio));
+    await new Promise(r => setTimeout(r, restante));
+    wrap.remove();
+  };
+}
+
 // Cria um modal clássico arrastável. Retorna {root, body, foot, close}.
 function makeModal({ title, width = 520, maxHeight = '85vh' }) {
   overlay(true);
@@ -311,4 +341,4 @@ function confirmModal(title, message, onYes) {
   ]));
 }
 
-window.UI = { el, toast, overlay, makeModal, lookupField, openLookupPop, openScriptModal, confirmModal, icoCheck, icoX };
+window.UI = { el, toast, overlay, makeModal, lookupField, openLookupPop, openScriptModal, confirmModal, icoCheck, icoX, loadingBox, progressOverlay };

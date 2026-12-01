@@ -512,10 +512,15 @@
     }
 
     gridRow([
-      lookupFieldCol({ key: 'clientePwcBrasil', label: 'Cliente PwC Brasil', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'nome', onPick: (item) => preencherAutoCliente(item, true) }),
+      // Cliente PwC Brasil: DIGITAÇÃO LIVRE (o tamborzinho é só busca opcional de cliente recorrente).
+      lookupFieldCol({ key: 'clientePwcBrasil', label: 'Cliente PwC Brasil', type: 'lookup', required: true, lookupTipo: 'clientes', datalistTipo: 'clientes', datalistField: 'nome', ph: 'Digite o nome do cliente', onPick: (item) => preencherAutoCliente(item, true) }),
+      // BP: digitação livre (5 dígitos). Nunca bloqueado — em nova abertura o operador informa o BP da nova OPP.
+      field({ key: 'bpCliente', label: 'BP', type: 'text', ph: '5 dígitos (ex: 56205)' }),
       field({ key: 'clienteNetwork', label: 'Cliente Network (BP, Nome)', type: 'text', required: true }),
       field({ key: 'clienteNetworkMesmo', label: 'Cliente Network é o mesmo do Cliente PwC Brasil?', type: 'select', required: true, options: ['Sim', 'Não'], onChange: () => aplicarClienteNetworkMesmo() }),
-      field({ key: 'municipioClientePagador', label: 'Município do Cliente Pagador', type: 'text', required: true, locked: true, cap: 'Automático' }),
+      field({ key: 'municipioClientePagador', label: 'Município do Cliente Pagador', type: 'text', required: true })
+    ]);
+    gridRow([
       field({ key: 'clienteInterTerritory', label: 'Cliente inter-territory PwC?', type: 'select', required: true, options: SN, help: 'Indica se o cliente é de outro território PwC (inter-territory).' })
     ]);
     // Campo condicional: "Cliente Network é o mesmo do Cliente PwC Brasil?".

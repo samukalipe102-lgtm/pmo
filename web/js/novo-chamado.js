@@ -63,7 +63,10 @@
       s.appendChild(el('option', { value: '', text: placeholder || 'Selecione uma Opção' }));
       (arr || []).forEach(o => s.appendChild(el('option', { value: o, text: o })));
     }
-    fillSelect(prodSel, sel.produtos, 'Selecione um Produto');
+    // Lista OFICIAL de Produtos do portal (inclui produtos sem processo cadastrado aqui).
+    const PRODUTOS_OFICIAIS = ['Advisory Risk & Quality', 'ARMS', 'BS Finanças', 'BS Risk Management', 'CF&R Apoio a Auditoria', 'Facilities', 'Joblist', 'Jurídico', 'Recursos Humanos', 'Resource Management', 'Treasury Risk'];
+    const produtosMerge = [...new Set(PRODUTOS_OFICIAIS.concat(sel.produtos || []))];
+    fillSelect(prodSel, produtosMerge, 'Selecione um Produto');
     fillSelect(procSel, [], 'Selecione um Processo');
     fillSelect(modSel, [], 'Selecione um Módulo');
 
@@ -80,8 +83,18 @@
       el('label', { text: labelTxt + ':' }), control, el('span', { class: 'req req-after', text: '*' })
     ]);
 
+    // Barra de paginação clássica (rodapé do painel Produto): |◀ ◀ Página 1 de 1 ▶ ▶| 🔄
+    const pagerBar = el('div', { class: 'pager' }, [
+      el('span', { class: 'pg-btn', text: '◀◀', title: 'Primeira' }),
+      el('span', { class: 'pg-btn', text: '◀', title: 'Anterior' }),
+      el('span', { class: 'pg-info', text: 'Página 1 de 1' }),
+      el('span', { class: 'pg-btn', text: '▶', title: 'Próxima' }),
+      el('span', { class: 'pg-btn', text: '▶▶', title: 'Última' }),
+      el('span', { class: 'pg-btn', text: '🔄', title: 'Atualizar' })
+    ]);
     const panel1 = panel({ req: true, html: 'Produto/Processo/Módulo' }, [
-      el('div', { class: 'row row-full' }, [fld('Produto', prodSel), fld('Processo', procSel), fld('Módulo', modSel)])
+      el('div', { class: 'row row-full' }, [fld('Produto', prodSel), fld('Processo', procSel), fld('Módulo', modSel)]),
+      pagerBar
     ]);
 
     // ---- Painel 2: Caminho/Natureza/Severidade/Vencimento/Versão ----
@@ -89,53 +102,80 @@
     const caminhoInput = el('input', { type: 'text', class: 'caminho-input', placeholder: 'Selecione um Caminho', readonly: 'true' });
     const caminhoGroup = el('div', { class: 'input-group caminho-group' }, [
       caminhoInput,
-      el('div', { class: 'ibtn clear-x', title: 'Limpar o caminho', text: '✖', onclick: () => { caminhoInput.value = ''; state.serviceId = null; state.caminho = ''; } }),
+      el('div', { class: 'ibtn clear-x', title: 'Limpar o caminho', text: '✖', onclick: () => { caminhoInput.value = ''; state.serviceId = null; state.caminho = ''; state.lastFormData = null; if (typeof resetFluxoCaminho === 'function') resetFluxoCaminho(); } }),
       el('div', { class: 'ibtn find-search', title: 'Pesquisar caminho (árvore Caminhos)', text: '🔍', onclick: () => openTree() })
     ]);
     const caminhoLF = { group: caminhoGroup, input: caminhoInput };
 
     function openTree() {
       Modals.openTree({ produto: prodSel.value, processo: procSel.value, modulo: modSel.value }, (serviceId, caminhoNome) => {
-        state.serviceId = serviceId;
-        state.caminho = caminhoNome;
-        caminhoLF.input.value = caminhoNome;
-        tituloInput.value = caminhoNome;
-        openServiceForm();
+        confirmarCaminho(serviceId, caminhoNome);
       });
     }
 
-    // Natureza começa EM BRANCO ("Selecione uma Natureza"); Severidade/Vencimento/Versão só aparecem
-    // depois que uma Natureza é escolhida (igual ao portal real).
-    const natSel = el('select', {}, [
-      el('option', { value: '', text: 'Selecione uma Natureza' }),
-      el('option', { value: 'Solicitação', text: 'Solicitação' }),
-      el('option', { value: 'Dúvida', text: 'Dúvida' })
+    // Natureza/Severidade/Vencimento/Versão começam DESABILITADAS (cinza) até o Caminho ser escolhido.
+    const natSel = el('select', { disabled: 'true' }, [
+      el('option', { value: '', text: 'Selecione uma Natureza' })
     ]);
-    const sevSel = el('select', {}, ['Baixa', 'Média', 'Alta', 'Crítica'].map(o => el('option', { value: o, text: o })));
-    sevSel.value = 'Média'; // pré-selecionado em Média assim que aparece
-    natSel.style.width = '220px';
-    sevSel.style.width = '220px';
+    const sevSel = el('select', { disabled: 'true' }, [
+      el('option', { value: '', text: 'Selecione uma Severidade' }),
+      ...['Baixa', 'Média', 'Alta', 'Crítica'].map(o => el('option', { value: o, text: o }))
+    ]);
+    const vencInput = el('input', { type: 'text', disabled: 'true', title: 'Calculado pelo sistema' });
+    const venc = new Date(Date.now() + 10 * 60 * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    vencInput.value = `${pad(venc.getDate())}/${pad(venc.getMonth() + 1)}/${venc.getFullYear()} ${pad(venc.getHours())}:${pad(venc.getMinutes())}`;
+    const versaoSel = el('select', { disabled: 'true' }, [el('option', { value: '', text: 'Selecione uma Versão' }), el('option', { value: 'v1.0', text: 'v1.0' })]);
+    natSel.style.width = '220px'; sevSel.style.width = '220px'; versaoSel.style.width = '220px';
 
-    // Vencimento/Versão NÃO são exibidos (como no portal real) — versão mantida só no payload.
-    const versaoSel = el('select', {}, [el('option', { value: 'v1.0', text: 'v1.0' })]);
-
-    // Severidade aparece ao lado da Natureza somente após escolher uma Natureza.
+    // Severidade/Vencimento/Versão: visíveis (desabilitados) ANTES do caminho; somem APÓS confirmar o caminho.
     const sevField = fld('Severidade', sevSel);
-    function aplicarNatureza() {
-      const tem = !!natSel.value;
-      sevField.style.display = tem ? '' : 'none';
-      if (tem && !sevSel.value) sevSel.value = 'Média';
+    const vencField = el('div', { class: 'field' }, [el('label', { text: 'Vencimento:' }), vencInput]);
+    const versaoField = fld('Versão de Origem', versaoSel);
+    const linhaSevVenc = el('div', { class: 'row' }, [sevField, vencField, versaoField]);
+
+    // Caminho confirmado: preenche Caminho/Título, OCULTA Sev/Venc/Versão e HABILITA a Natureza.
+    // NÃO abre o modal BS FIN ainda — só ao escolher a Natureza.
+    function confirmarCaminho(serviceId, caminhoNome) {
+      state.serviceId = serviceId;
+      state.caminho = caminhoNome;
+      state.lastFormData = null;
+      caminhoLF.input.value = caminhoNome;
+      tituloInput.value = caminhoNome;
+      linhaSevVenc.style.display = 'none';            // remove Severidade/Vencimento/Versão
+      natSel.innerHTML = '';
+      natSel.appendChild(el('option', { value: '', text: 'Selecione uma Natureza' }));
+      natSel.appendChild(el('option', { value: 'Dúvida', text: 'Dúvida' }));
+      natSel.appendChild(el('option', { value: 'Solicitação', text: 'Solicitação' }));
+      natSel.disabled = false;
+      natSel.value = '';
+      setFormularioNome(caminhoNome);                  // alimenta a seção "Responder Formulários"
     }
-    natSel.addEventListener('change', aplicarNatureza);
+
+    // Volta ao estado inicial (ao limpar o Caminho): Natureza desabilitada + Sev/Venc/Versão visíveis cinza.
+    function resetFluxoCaminho() {
+      linhaSevVenc.style.display = '';
+      natSel.innerHTML = '';
+      natSel.appendChild(el('option', { value: '', text: 'Selecione uma Natureza' }));
+      natSel.disabled = true;
+      tituloInput.value = '';
+      setFormularioNome(null);
+    }
+
+    // Ao escolher a Natureza: overlay "Carregando..." 0.8s e então abre o modal BS FIN do caminho.
+    natSel.addEventListener('change', () => {
+      if (!natSel.value || !state.serviceId) return;
+      UI.loadingBox('Carregando...', 800).then(() => openServiceForm());
+    });
 
     // Caminho ocupa 100% da largura, com o par [✖ | 🔍] colado à direita e o * logo após.
     const panel2 = panel({ req: true, html: 'Caminho/Natureza/Severidade/Vencimento/Versão' }, [
       el('div', { class: 'row' }, [el('div', { class: 'field field-full' }, [
         el('label', { text: 'Caminho:' }), caminhoLF.group, el('span', { class: 'req req-after', text: '*' })
       ])]),
-      el('div', { class: 'row' }, [fld('Natureza', natSel), sevField])
+      el('div', { class: 'row' }, [fld('Natureza', natSel)]),
+      linhaSevVenc
     ]);
-    aplicarNatureza(); // estado inicial: Severidade oculta
 
     // ---- Painel 3: Título/Descrição ----
     const tituloInput = el('input', { type: 'text', class: 'ff' });
@@ -219,6 +259,37 @@
     // Anexos COLAPSADO por padrão (como no portal real).
     const panel4 = panel('Anexos', [uploadBtn, uploadInput, anexosLista], true);
 
+    // ---- Painel 5: Formulários (Responder Formulários) ----
+    const formNomeCell = el('td');
+    const formRespCell = el('td', { style: 'text-align:center;' });
+    const formNomeLink = el('a', { href: '#', class: 'form-link', text: '—', onclick: (e) => { e.preventDefault(); if (state.serviceId) openServiceForm(); } });
+    formNomeCell.appendChild(formNomeLink);
+    const formTable = el('table', { class: 'grid form-grid' }, [
+      el('thead', {}, [el('tr', {}, [el('th', { text: 'Nome do Formulário' }), el('th', { style: 'width:90px; text-align:center;', text: 'Respondido' })])]),
+      el('tbody', {}, [el('tr', {}, [formNomeCell, formRespCell])])
+    ]);
+    const panel5 = panel('Formulários', [
+      el('div', { style: 'font-weight:bold; color:#333; margin-bottom:6px;', text: 'Responder Formulários' }),
+      formTable
+    ], false);
+
+    // Nome do formulário do caminho atual (link azul) + ícone 🚫/✔️ na coluna Respondido.
+    function setFormularioNome(caminhoNome) {
+      if (!caminhoNome) { formNomeLink.textContent = '—'; formNomeLink.classList.remove('active'); setFormularioRespondido(false); return; }
+      // Título do modal BS FIN do serviço (quando houver), senão o nome do caminho.
+      const titulo = (state.modalTitulo || caminhoNome);
+      formNomeLink.textContent = titulo;
+      formNomeLink.classList.add('active');
+      setFormularioRespondido(false);
+    }
+    function setFormularioRespondido(ok) {
+      formRespCell.innerHTML = '';
+      formRespCell.appendChild(ok
+        ? el('span', { class: 'form-ok', title: 'Formulário respondido', html: UI.icoCheck() })
+        : el('span', { class: 'form-no', title: 'Formulário ainda não respondido', text: '🚫' }));
+    }
+    setFormularioRespondido(false);
+
     // Recebe os anexos vindos do formulário modal e lista aqui.
     function syncAnexosDoModal(lista) {
       (lista || []).forEach(a => { if (!anexos.some(x => x.nome === a.nome)) anexos.push({ nome: a.nome, tamanho: a.tamanho, origem: 'modal' }); });
@@ -253,11 +324,12 @@
         // 1ª etapa: o modal confirma -> preenche Descrição + sincroniza anexos (NÃO cria ainda).
         onConfirm: async (formData, meta) => {
           state.lastFormData = formData;
+          if (meta.modalTitulo) { state.modalTitulo = meta.modalTitulo; formNomeLink.textContent = meta.modalTitulo; formNomeLink.classList.add('active'); }
           preencherDescricao(meta.caminhoNome, meta.resumo);
           syncAnexosDoModal(meta.anexos);
-          // garante o painel Anexos aberto
+          setFormularioRespondido(true);   // 🚫 -> ✔️ após confirmar o modal
           panel4.classList.remove('collapsed');
-          toast('Dados carregados. Revise e clique em ✔ Confirmar para abrir o chamado.', 'ok');
+          toast('Formulário respondido. Revise e clique em ✔ Confirmar para registrar o chamado.', 'ok');
         }
       });
     }
@@ -268,17 +340,24 @@
       if (!natSel.value) { toast('Selecione uma Natureza.', 'err'); natSel.focus(); return; }
       if (!state.lastFormData) { openServiceForm(); return; }
       const extra = buildExtra();
-      const res = await API.criarChamado({
-        servicoId: state.serviceId,
-        natureza: extra.natureza,
-        severidade: extra.severidade,
-        versaoOrigem: extra.versaoOrigem,
-        titulo: extra.titulo,
-        descricao: extra.descricao,
-        formData: state.lastFormData,
-        anexos: anexos.map(a => ({ nome: a.nome, tamanho: a.tamanho, origem: a.origem })),
-        solicitanteEmail: '', solicitanteNome: '', gmailThreadId: '', gmailSubject: ''
-      });
+      // Overlay clássico "Registrando Chamado..." enquanto grava.
+      const done = UI.progressOverlay('Aguarde...', 'Registrando Chamado...');
+      let res;
+      try {
+        res = await API.criarChamado({
+          servicoId: state.serviceId,
+          natureza: extra.natureza,
+          severidade: extra.severidade,
+          versaoOrigem: extra.versaoOrigem,
+          titulo: extra.titulo,
+          descricao: extra.descricao,
+          formData: state.lastFormData,
+          anexos: anexos.map(a => ({ nome: a.nome, tamanho: a.tamanho, origem: a.origem })),
+          solicitanteEmail: '', solicitanteNome: '', gmailThreadId: '', gmailSubject: ''
+        });
+      } finally {
+        await done();   // mantém a barra por ~1.2s e fecha
+      }
       // Abre e FOCA a aba do chamado (renderiza o detalhe). Sem modal, sem toast flutuante.
       if (window.Lista && Lista.openChamado) Lista.openChamado(res.protocolo);
       else if (window.App && App.openChamadoTab) App.openChamadoTab(res.protocolo, (root) => { root.textContent = 'Chamado ' + res.protocolo; });
@@ -293,6 +372,7 @@
     root.appendChild(panel2);
     root.appendChild(panel3);
     root.appendChild(panel4);
+    root.appendChild(panel5);
     root.appendChild(footRow);
   }
 

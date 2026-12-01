@@ -73,6 +73,8 @@
   // Mapeia cada campo ao seu tamborzinho ESPECÍFICO (ordem importa: do mais específico ao genérico).
   function lookupTipoFor(key, fieldType) {
     const k = String(key).toLowerCase();
+    // Campos que NÃO são lookup embora o nome contenha "projeto"/"cliente" (selects/textos puros).
+    if (/^tipoprojeto$|^tiposervico$|^tipocobranca$|^tipofatura$|^tipodespesa$/.test(k)) return null;
     // 1. Escritório / Filial
     if (/escritorio|filial/.test(k)) return 'escritorios';
     // 6. Empresa / Entity (antes de "cliente" para não confundir)
@@ -278,6 +280,19 @@
       fieldLines[f.key] = { line, field: f };
       // Campos marcados hidden (ex.: "Novo valor" revelado por checkbox) começam ocultos.
       if (f.hidden) line.style.display = 'none';
+
+      // Campo informativo (texto fixo / aviso + link) — não é input, não entra no collect.
+      if (f.type === 'info') {
+        line.style.display = f.hidden ? 'none' : '';
+        line.style.alignItems = 'flex-start';
+        const bloco = el('div', { class: 'modal-info' + (f.strong ? ' strong' : '') }, [
+          el('div', { html: f.html || '' })
+        ]);
+        if (f.link) bloco.appendChild(el('a', { class: 'modal-info-link', href: f.link.href || '#', target: '_blank', text: f.link.text || '' }));
+        line.appendChild(bloco);
+        return line;
+      }
+
       const lbl = el('label', { style: 'min-width:220px;' }, [
         document.createTextNode(f.label + ' '),
         f.required ? el('span', { class: 'req', text: '*' }) : null,
@@ -371,6 +386,14 @@
         control = el('select', { style: 'min-width:220px;' });
         (f.options || []).forEach(o => control.appendChild(el('option', { value: o, text: o })));
         inputs[f.key] = control;
+        // Select condicional: revela um campo/aviso (f.reveal) quando o valor == f.revealOn.
+        if (f.reveal) {
+          control.addEventListener('change', () => {
+            const alvo = fieldLines[f.reveal];
+            const mostrar = f.revealOn ? (control.value === f.revealOn) : !!control.value;
+            if (alvo) alvo.line.style.display = mostrar ? '' : 'none';
+          });
+        }
         line.appendChild(lbl);
         line.appendChild(control);
       } else if (type === 'money') {
@@ -478,12 +501,15 @@
       const formData = collect();
       const meta = {
         caminhoNome: service.caminhoNome || service.nome,
+        modalTitulo: service.modalTitulo || service.caminhoNome || service.nome,
         resumo: resumoCampos(formData),     // [{label, valor}] com rótulos legíveis
         anexos: anexosModal.slice()          // [{nome, tamanho}]
       };
+      // Overlay clássico "Aguarde... / Salvando Formulário" por ~1.2s antes de fechar o modal.
+      const done = UI.progressOverlay('Aguarde...', 'Salvando Formulário');
       Promise.resolve(opts.onConfirm ? opts.onConfirm(formData, meta) : null)
-        .then(() => m.close())
-        .catch(e => toast('Erro: ' + e.message, 'err'));
+        .then(async () => { await done(); m.close(); })
+        .catch(async (e) => { await done(); toast('Erro: ' + e.message, 'err'); });
     }
 
     // Converte os dados preenchidos em pares rótulo→valor legíveis (para a Descrição do chamado).

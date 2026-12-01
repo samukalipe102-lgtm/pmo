@@ -52,24 +52,25 @@ export const SERVICES = [
     produto: 'BS Finanças',
     processo: 'Projeto Cobrável',
     modulo: 'Criação de Projetos e/ou Peps',
-    modalTitulo: 'BS FIN - Cadastro de Projeto Cobrável_New',
+    modalTitulo: 'BS FIN - Cadastro de Projeto Cobrável _ New',
     pricing: true,
     fields: [
-      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['TAX', 'ASSURANCE', 'ADVISORY', 'IFS'], group: 'Informações PwC' },
-      { key: 'subLos', label: 'Sub-LoS', type: 'select', required: true, options: ['TAX TAXES', 'TAX TLS', 'ASR AUDIT', 'ADV DEALS'], group: 'Informações PwC' },
-      { key: 'escritorioGerente', label: 'Escritório do Gerente Responsável', type: 'select', required: true, options: ESCRITORIOS_OPCOES, group: 'Informações PwC' },
+      // Bloco 1 — Informações PwC (todos com tamborzinho + borracha).
+      { key: 'los', label: 'LoS', type: 'lookup', required: true, group: 'Informações PwC' },
+      { key: 'subLos', label: 'Sub-LoS', type: 'lookup', required: true, group: 'Informações PwC' },
+      { key: 'escritorioGerente', label: 'Escritório do Gerente Responsável', type: 'lookup', required: true, group: 'Informações PwC' },
       { key: 'gerente', label: 'Gerente Responsável', type: 'lookup', required: true, group: 'Informações PwC' },
-      { key: 'socio', label: 'Sócio Responsável', type: 'lookup', required: true, group: 'Informações PwC' },
-      { key: 'tipoProjeto', label: 'Tipo de Projeto', type: 'select', required: true, options: ['Consultoria', 'Auditoria', 'Suporte a Auditoria', 'Tax Compliance'], group: 'Informações do Projeto' },
+      // Bloco 2 — Informações do Projeto. Tipo de Projeto = select Novo/Existente (com aviso AUDIT ao escolher "Novo").
+      { key: 'tipoProjeto', label: 'Tipo de Projeto', type: 'select', required: true, options: ['Selecione uma Opção', 'Novo', 'Existente'], group: 'Informações do Projeto', reveal: 'avisoAudit', revealOn: 'Novo' },
+      { key: 'avisoAudit', type: 'info', group: 'Informações do Projeto', hidden: true,
+        html: 'AS. Para projetos de AUDIT não recorrentes – "NOVO" (A000 e A003), é obrigatório preencher o formulário de classificação e anexar o PDF do formulário preenchido a este chamado.',
+        link: { text: 'Classificação do Cliente e Rotação Audit – Preencher o formulário', href: 'https://sites.google.com/pwc.com/one-sdc-brasil/bst/classificacao-audit' } },
       { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true, group: 'Informações do Projeto' },
-      { key: 'linkSalesforce', label: 'Link Oportunidade Salesforce', type: 'text', required: true, group: 'Informações do Projeto' },
-      { key: 'linkRisk', label: 'Link/Status Risk', type: 'text', required: true, group: 'Informações do Projeto' },
-      { key: 'observacoes', label: 'Observações', type: 'textarea', required: false, group: 'Informações do Projeto' },
-      // Checklist de Anexos Obrigatórios (confirmação de que os documentos foram anexados ao chamado).
-      { key: 'chkPropostaContrato', label: 'Proposta/Contrato assinado ou Minuta', type: 'checkbox', required: true, group: 'Checklist de Anexos Obrigatórios' },
-      { key: 'chkAceiteCliente', label: 'Aceite formal do cliente', type: 'checkbox', required: true, group: 'Checklist de Anexos Obrigatórios' },
-      { key: 'chkAcceptanceSummary', label: 'Tela do Acceptance Summary Aprovada', type: 'checkbox', required: true, group: 'Checklist de Anexos Obrigatórios' },
-      { key: 'chkAceiteAreas', label: 'Aceite formal entre áreas (suporte à Auditoria)', type: 'checkbox', group: 'Checklist de Anexos Obrigatórios' }
+      { key: 'socio', label: 'Sócio Responsável', type: 'lookup', required: true, group: 'Informações do Projeto' },
+      // Bloco 3 — Informações Complementares (Observações + texto fixo em negrito).
+      { key: 'observacoes', label: 'Observações', type: 'textarea', required: false, group: 'Informações Complementares' },
+      { key: 'textoAnexosObrig', type: 'info', group: 'Informações Complementares', strong: true,
+        html: 'Anexar ao chamado: Proposta/Contrato assinado ou Minuta + Aceite formal do cliente e Tela do Acceptance Summary Aprovada. Aceite formal entre as áreas (caso trabalho de suporte a Auditoria).' }
     ],
     instrucao: 'Anexar ao chamado: Proposta/Contrato assinado ou Minuta + Aceite formal do cliente e Tela do Acceptance Summary Aprovada. Aceite formal entre as áreas (caso trabalho de suporte a Auditoria).'
   },

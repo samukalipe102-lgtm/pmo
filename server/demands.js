@@ -368,8 +368,12 @@ export async function gerarDemanda(servicoId) {
     apTelefoneNF: ctx.apTelefone, contatoTelefoneNF: ctx.apTelefone
   });
 
-  // Auto-cadastro contínuo: garante o cliente desta demanda na base COMPLETO (tamborzinhos).
-  garantirCliente({ nome: cli.nome, cnpj: cli.cnpj, grupo: cli.grupo, socio, gerente, los: ctx.los, escritorio: filial, bp: bpCliente, clienteNetwork: ctx.clienteNetwork });
+  // Auto-cadastro contínuo: garante o cliente na base para os tamborzinhos — EXCETO em ABERTURA (01/02),
+  // onde o cliente só deve ser cadastrado quando o operador REGISTRAR a abertura (não antes), para a
+  // Pricing Tool permanecer limpa e sem autopreenchimento indevido de projeto antigo.
+  if (!ehAbertura) {
+    garantirCliente({ nome: cli.nome, cnpj: cli.cnpj, grupo: cli.grupo, socio, gerente, los: ctx.los, escritorio: filial, bp: bpCliente, clienteNetwork: ctx.clienteNetwork });
+  }
 
   // ---- Serviço 05 — subtipo Redistribuição de Horas ----
   // A demanda sintética do 05 é sempre de Redistribuição de Horas (fluxo pedido pelo cliente):

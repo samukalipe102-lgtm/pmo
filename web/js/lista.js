@@ -160,12 +160,77 @@
     try { ch = await API.chamado(protocolo); } catch (e) { root.innerHTML = ''; toast('Erro: ' + e.message, 'err'); return; }
     root.innerHTML = '';
 
-    const statusBadge = el('span', { class: 'status-badge status-' + (ch.status || '').replace(/\s/g, ''), text: ch.status || '' });
-    root.appendChild(el('div', { class: 'row' }, [
-      el('span', { class: 'proto', text: 'Chamado ' + ch.protocolo }),
-      statusBadge,
-      el('span', { text: ch.servico_nome || '' })
+    const pep = (ch.conclusao && (ch.conclusao.codigoPepGerado || ch.conclusao.codigoPep)) || (ch.form_data && (ch.form_data.codigoPep || ch.form_data.numeroPep || ch.form_data.pep)) || '';
+
+    // ---- Layout com menu lateral (Menu de Opções) + área principal ----
+    const layout = el('div', { class: 'cd-layout' });
+
+    // Menu lateral esquerdo
+    const side = el('div', { class: 'cd-side' });
+    side.appendChild(el('div', { class: 'cd-sidebox' }, [
+      el('div', { class: 'cd-sidebox-title', text: 'Menu de Opções' }),
+      el('div', { class: 'cd-sidebox-body' }, [
+        el('a', { href: '#', class: 'cd-sidelink', text: 'Ir para o Chamado', onclick: (e) => { e.preventDefault(); root.scrollIntoView({ behavior: 'smooth' }); } })
+      ])
     ]));
+    const sinalizadores = ['Tramites Não Lidos', 'Indicados como Sugestão', 'Representado sem Distribuidor', 'Dependendo de minha Aprovação', 'Dependendo de Aprovação', 'Minhas Aprovações', 'Chamados reprovados'];
+    side.appendChild(el('div', { class: 'cd-sidebox' }, [
+      el('div', { class: 'cd-sidebox-title', text: 'Sinalizadores' }),
+      el('div', { class: 'cd-sidebox-body' }, sinalizadores.map(s => el('div', { class: 'cd-sinal', text: s })))
+    ]));
+    layout.appendChild(side);
+
+    const main = el('div', { class: 'cd-main' });
+    layout.appendChild(main);
+    root.appendChild(layout);
+
+    // Breadcrumb + título
+    main.appendChild(el('div', { class: 'cd-breadcrumb', html: 'Lista de Chamados ▶ <b>' + ch.protocolo + '</b>' }));
+    main.appendChild(el('div', { class: 'cd-title', html: '<b>' + ch.protocolo + '</b> - ' + (ch.caminho || ch.servico_nome || '') + (pep ? ' / ' + pep : '') }));
+    main.appendChild(el('div', { class: 'cd-subhead' }, [
+      el('span', { html: 'Aberto por <b>Samuel Filipe</b> em ' + fmtDateTime(ch.criado_em) + ' 📎' }),
+      el('span', { class: 'cd-subhead-right', html: 'Solicitante: <b>' + (ch.solicitante_nome || ch.solicitante_email || '—') + '</b> &nbsp;|&nbsp; Versão de Origem: <b>' + (ch.versao_origem || 'v1.0') + '</b>' })
+    ]));
+
+    // Barra de menus superiores: Registrar novo Trâmite | Chamado ▾ | Trâmites ▾ | Ações ▾
+    const dd = (label, itens) => {
+      const menu = el('div', { class: 'cd-dd-menu' }, itens.map(i => el('div', { class: 'cd-dd-item', text: i })));
+      const wrap = el('span', { class: 'cd-dd' }, [el('span', { class: 'cd-menu', text: label }), menu]);
+      wrap.addEventListener('click', (e) => { e.stopPropagation(); document.querySelectorAll('.cd-dd.open').forEach(x => { if (x !== wrap) x.classList.remove('open'); }); wrap.classList.toggle('open'); });
+      return wrap;
+    };
+    document.addEventListener('click', () => document.querySelectorAll('.cd-dd.open').forEach(x => x.classList.remove('open')));
+    main.appendChild(el('div', { class: 'cd-actionbar' }, [
+      el('span', { class: 'cd-menu cd-menu-strong', text: 'Registrar novo Trâmite' }),
+      dd('Chamado ▾', ['Detalhes', 'Visualizar Chamado', 'Iniciar Chat', 'Copiar solicitação', 'Equipamentos', 'Traduzir texto', 'Log de chamados', 'Formulários']),
+      dd('Trâmites ▾', ['Exibir Trâmites', 'Registrar novo Trâmite', 'Trâmites não lidos']),
+      dd('Ações ▾', ['Registrar novo Trâmite', 'Visualizar Anexos', 'Chamado ▶', 'Trâmites ▶'])
+    ]));
+
+    // Bloco "Informações do Chamado" em 3 colunas.
+    const statusBadge = el('span', { class: 'status-badge status-' + (ch.status || '').replace(/\s/g, ''), text: ch.status || '' });
+    const infoFs = el('fieldset', { class: 'cd-info' }, [el('legend', { text: 'Informações do Chamado' })]);
+    const isNode = (v) => v && typeof v === 'object' && typeof v.nodeType === 'number';
+    const col = (pares) => el('div', { class: 'cd-info-col' }, pares.map(([k, v]) => el('div', { class: 'cd-info-item' }, [el('span', { class: 'cd-info-k', text: k + ':' }), (isNode(v) ? v : el('span', { class: 'cd-info-v', text: v == null || v === '' ? '—' : String(v) }))])));
+    infoFs.appendChild(el('div', { class: 'cd-info-cols' }, [
+      col([['Produto', ch.produto || 'BS Finanças'], ['Responsável', 'Samuel Filipe'], ['LoS', (ch.form_data && ch.form_data.los) || '—']]),
+      col([['Caminho', ch.caminho || ch.servico_nome || '—'], ['Status', statusBadge], ['Versão de Liberação', ch.versao_origem || 'v1.0']]),
+      col([['Natureza', ch.natureza || '—'], ['Prioridade', ch.severidade || 'Média']])
+    ]));
+    main.appendChild(infoFs);
+
+    // Barra de paginação de trâmites.
+    const nTram = (ch.timeline || []).length || 1;
+    main.appendChild(el('div', { class: 'cd-tram-pager' }, [
+      el('span', { class: 'pg-btn', text: '◀◀' }), el('span', { class: 'pg-btn', text: '◀' }),
+      el('span', { class: 'pg-info', text: 'Trâmite 1 de ' + nTram }),
+      el('span', { class: 'pg-btn', text: '▶' }), el('span', { class: 'pg-btn', text: '▶▶' }),
+      el('span', { style: 'margin-left:10px;', html: 'Data: <b>' + fmtDateTime(ch.criado_em) + '</b> &nbsp; Gerador: <b>Samuel Filipe</b>' }),
+      el('span', { class: 'cd-menu', style: 'margin-left:auto;', text: 'Exibir Trâmites ▾' })
+    ]));
+
+    // Daqui em diante, os blocos de conteúdo continuam dentro de `main` (reatribui root->main abaixo).
+    root = main;
 
     // Mapa de rótulos (catálogo do serviço + humanizador).
     const labelMap = await labelMapFor(ch.servico_id);
