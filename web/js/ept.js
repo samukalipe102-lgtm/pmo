@@ -15,7 +15,6 @@
     ['Senior Associate 1', 101.62, 272.86], ['Associate 2', 71.02, 190.69], ['Associate 1', 66.49, 178.54],
     ['Administrativo/Specialist', 74.78, 200.79], ['Intern/Aprendiz', 31.94, 85.77]
   ];
-  const CATS_PADRAO = CATS.slice(7).map(c => c[0]); // Manager 1 .. Intern/Aprendiz (layout padrão)
   const TIPOS_SERVICO = ['T0001 - TAX-FS CTX Corport Tax', 'T0002 - TAX-FS Transaction Services', 'T0008 - TAX-CIT Customs Int Trade', 'T0009 - TAX-CTX Corporate Tax', 'T0010 - TAX-ITS International Tax', 'T0011 - TAX-VAT Value-Added Tax', 'T0012 - TAX-TIG Tax IncentivGroup', 'T0013 - TAX-TP Transfer Pricing', 'T0015 - TAX-Deals Tax'];
   const PRODUTOS = ['T409 - TAX - CTX - CONTROVERSY - REVIEWS & REPORTS', 'T450 - TAX - CTX - CORPORATE STRUCTURING', 'T452 - TAX - VAT - PIS/COFINS - CONSULTING', 'T466 - TAX - CTX - CORPORATE TAX CONSULTING', 'T469 - TAX - SUSTAINABILITY (ESG)', 'T508 - TAX - ITX - ECREDAC/CAT', 'T515 - TAX - TIG - INOVAÇÃO TECNOLÓGICA (LEI DO BEM)', 'T516 - TAX - TIG - LEI DA INFORMÁTICA', 'T517 - TAX - TIG - ROTA 2030', 'T525 - TAX - VAT - ICMS / IPI / ISS - CONSULTING & STRUCTURING', 'T527 - TAX - VAT - ICMS/IPI/ISS - CREDIT RECOVERY/MONETIZATION', 'T576 - TAX - CIT - COMEX - SPECIAL REGIMES', 'T601 - TAX - ITS - REVIEW, TAX ON FOREIGN INCOME', 'T625 - TAX - ITS - INBOUND & OUTBOUND STRUCTURING', 'T627 - TAX - ITS - GENERAL INTERNATIONAL TAX ADVISE', 'T629 - TAX - TP - VALUE CHAIN TRANSFORMATION - VCT', 'T630 - TAX - ITS - PILLAR TWO', 'T651 - TAX - TP - REVIEW', 'T675 - TAX - TP - PLANNING & CONSULTING', 'T676 - TAX - TP - DOCUMENTATION'];
   const STATUS_BADGE = { 'Rascunho': ['DRAFT', 'draft'], 'Em revisão': ['IN REVIEW', 'review'], 'Aprovada': ['APPROVED', 'approved'] };
@@ -33,6 +32,9 @@
   const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
   const brl = (v) => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const n2 = (v) => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Distribuição de Horas: "-" quando não há horas; senão Horas × Taxa.
+  const celHora = (h, taxa) => (num(h) > 0 ? n2(num(h) * taxa) : '-');
+  const fmtHoras = (h) => (Number(h) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
   const vazio = (v) => v == null || String(v).trim() === '';
   const dBR = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
   function addDias(iso, n) { if (!iso) return ''; const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + (Number(n) || 0)); return d.toISOString().slice(0, 10); }
@@ -245,7 +247,7 @@
   function novoPep() {
     return { escritorio: '', despesasIncluidas: '', socioPep: '', gerentePep: '', tipoServico: '', fiscalYear: fyAtual(), codPepFyAtual: '',
       servicoReferido: 'Não', entidadeRefere: '', produto: '', nomePep: '', subTipo: 'Standard', percentualProBono: '', cpi: '', observacao: '',
-      horas: {}, despesasViagem: 0, mostrarTodas: false,
+      horas: {}, despesasViagem: 0,
       rateio: [{ socio: '', pctSocio: 100, gerente: '', pctGerente: 100, secondOwner: '', pctSecond: 0 }] };
   }
   function padrao() {
@@ -603,28 +605,28 @@
       // reg extra: receita bruta >= 1
       reqs.push({ sec: 3, lb: 'Receita Bruta do Elemento PEP ' + (i + 1) + ' (≥ R$ 1,00)', ok: () => calcular(d).peps[i].bruto >= 1, w: null });
 
-      // --- tabela de horas ---
-      const visiveis = CATS.filter(([cat]) => p.mostrarTodas || CATS_PADRAO.includes(cat) || num(p.horas[cat]) > 0);
+      // --- Distribuição de Horas: as 14 categorias sempre visíveis (slide oficial) ---
+      blk.appendChild(el('div', { class: 'ep-sub-h', text: 'Distribuição de Horas' }));
       const t = el('table', { class: 'ep-tbl ep-horas' });
-      t.appendChild(el('thead', {}, [el('tr', {}, ['Categoria', 'Horas', 'Taxa de custo', 'Taxa de venda', 'Custo (R$)', 'Receita bruta (R$)'].map(h => el('th', { text: h })))]));
+      t.appendChild(el('thead', {}, [el('tr', {}, ['Categoria do profissional', 'Horas', 'Taxa de custo', 'Taxa de venda', 'Custo CEM (R$)', 'Preço sugerido'].map(h => el('th', { text: h })))]));
       const tb = el('tbody');
-      visiveis.forEach(([cat, rc, rv]) => {
-        const inp = el('input', { type: 'number', min: '0', step: '1', value: num(p.horas[cat]) ? String(num(p.horas[cat])) : '', placeholder: '0', 'data-cat': cat });
-        if (ro) inp.disabled = true;
+      CATS.forEach(([cat, rc, rv]) => {
         const h = num(p.horas[cat]);
-        const tdC = el('td', { class: 'num', 'data-calc': 'hc' + i + cat, text: n2(h * rc) });
-        const tdV = el('td', { class: 'num', 'data-calc': 'hv' + i + cat, text: n2(h * rv) });
-        inp.addEventListener('input', () => { const v = Math.max(0, num(inp.value)); p.horas[cat] = v; tdC.textContent = n2(v * rc); tdV.textContent = n2(v * rv); atualizar(); });
+        const inp = el('input', { type: 'number', min: '0', step: '1', value: String(h), 'data-cat': cat });
+        if (ro) inp.disabled = true;
+        const tdC = el('td', { class: 'num', 'data-calc': 'hc' + i + cat, text: celHora(h, rc) });
+        const tdV = el('td', { class: 'num', 'data-calc': 'hv' + i + cat, text: celHora(h, rv) });
+        inp.addEventListener('input', () => { const v = Math.max(0, num(inp.value)); p.horas[cat] = v; tdC.textContent = celHora(v, rc); tdV.textContent = celHora(v, rv); atualizar(); });
         inp.addEventListener('change', redraw);
         tb.appendChild(el('tr', {}, [el('td', { text: cat }), el('td', {}, [inp]), el('td', { class: 'num', text: n2(rc) }), el('td', { class: 'num', text: n2(rv) }), tdC, tdV]));
       });
       t.appendChild(tb);
-      t.appendChild(el('tfoot', {}, [el('tr', {}, [
-        el('td', { text: 'Total' }), el('td', { 'data-calc': 'ph' + i, text: String(cp.h) }), el('td'), el('td'),
+      t.appendChild(el('tfoot', {}, [el('tr', { class: 'ep-horas-tot' }, [
+        el('td', { text: 'Total' }), el('td', { 'data-calc': 'ph' + i, text: fmtHoras(cp.h) }),
+        el('td', { class: 'num', text: '-' }), el('td', { class: 'num', text: '-' }),
         el('td', { class: 'num', 'data-calc': 'pc' + i, text: n2(cp.custo) }), el('td', { class: 'num', 'data-calc': 'pv' + i, text: n2(cp.venda) })
       ])]));
       blk.appendChild(el('div', { class: 'ep-tbl-wrap' }, [t]));
-      if (!ro) blk.appendChild(el('button', { class: 'ep-link', text: p.mostrarTodas ? '− Ocultar categorias Partner a Manager 2' : '+ Exibir categorias Partner a Manager 2', onclick: () => { p.mostrarTodas = !p.mostrarTodas; redraw(); } }));
 
       // --- Rateio da Receita ---
       blk.appendChild(el('div', { class: 'ep-sub-h', text: 'Rateio da Receita' }));
@@ -813,7 +815,7 @@
       set('em', brl(cc.em)); set('emPct', n2(cc.emPct) + '%'); set('taxaLiq', brl(cc.taxaLiq));
       set('bruto6', brl(cc.bruto)); set('totH', String(cc.totH)); set('taxaBruta', brl(cc.taxaBruta));
       cc.peps.forEach((cp, i) => {
-        set('pepBruto' + i, brl(cp.bruto)); set('ph' + i, String(cp.h)); set('pc' + i, n2(cp.custo)); set('pv' + i, n2(cp.venda));
+        set('pepBruto' + i, brl(cp.bruto)); set('ph' + i, fmtHoras(cp.h)); set('pc' + i, n2(cp.custo)); set('pv' + i, n2(cp.venda));
         set('rb' + i, brl(cp.bruto)); set('ri' + i, brl(cp.imposto)); set('rl' + i, brl(cp.liquido)); set('rc' + i, brl(cp.custo)); set('re' + i, brl(cp.em));
       });
       d.peps.forEach((p, i) => p.rateio.forEach((r, j) => ['pctSocio', 'pctGerente', 'pctSecond'].forEach(k => set('rr' + i + '_' + j + '_' + k, brl(cc.peps[i].bruto * num(r[k]) / 100)))));

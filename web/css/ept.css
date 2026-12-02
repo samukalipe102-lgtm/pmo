@@ -145,3 +145,6 @@
 #content .ep-res tbody tr:last-child td { font-weight: bold; border-top: 2px solid #F7941D; }
 #content .ep-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0 4px; }
 #content .ep-saved { margin-left: auto; }
+
+/* Distribuição de Horas: linha de Total cinza claro */
+#content .ep-tbl.ep-horas tfoot tr.ep-horas-tot td { background: #E5E5E5 !important; border-top: 1px solid #C8C8C8 !important; font-weight: bold; }
