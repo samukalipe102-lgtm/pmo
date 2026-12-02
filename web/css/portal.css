@@ -558,9 +558,9 @@ fieldset, .panel, .cd-info-box, .cd-content { border-color: #C5C5C5; }
 .modal .m-head {
   height: 24px !important; background: linear-gradient(to bottom, #EAEAEA, #CFCFCF) !important;
   color: #333 !important; font-weight: bold !important; border-bottom: 1px solid #B5B5B5;
-  font-size: 12px !important; padding: 0 4px 0 8px !important;
+  font-size: 11px !important; padding: 0 4px 0 8px !important;
 }
-.modal .m-head > span { color: #333 !important; font-size: 12px !important; font-weight: bold !important; }
+.modal .m-head > span { color: #333 !important; font-size: 11px !important; font-weight: bold !important; }
 .modal .m-head .m-btns { gap: 2px !important; }
 .modal .m-head .m-btns span {
   width: 17px !important; height: 16px !important; background: linear-gradient(#FDFDFD, #E2E2E2) !important;
@@ -575,12 +575,12 @@ fieldset, .panel, .cd-info-box, .cd-content { border-color: #C5C5C5; }
   display: block; width: max-content; max-width: 100%; min-width: 600px;
   background: transparent !important; border: 1px solid #C5C5C5 !important; margin: 6px 0 10px !important; padding: 4px 10px 10px !important;
 }
-.bsfin-modal fieldset.bsfin-fs > legend { color: #7A7A7A !important; font-weight: bold !important; font-size: 12px !important; padding: 0 3px !important; }
+.bsfin-modal fieldset.bsfin-fs > legend { color: #7A7A7A !important; font-weight: bold !important; font-size: 11px !important; padding: 0 3px !important; }
 .bsfin-modal .bsfin-col { display: flex; flex-direction: column; gap: 0; }
 .bsfin-modal .bsfin-row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px 8px; align-items: flex-start; }
 .bsfin-modal .field { display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: 3px !important; margin: 0 0 8px !important; }
 .bsfin-modal .bsfin-lbl, .bsfin-modal .bsfin-opt, .bsfin-modal .bsfin-text, .bsfin-modal .modal-info, .bsfin-modal .bsfin-text * {
-  font-family: Georgia, "Times New Roman", serif !important; font-size: 12px !important; color: #222 !important;
+  font-family: Tahoma, Arial, sans-serif !important; font-size: 11px !important; color: #222 !important;
 }
 .bsfin-modal .bsfin-lbl { min-width: 0 !important; text-align: left !important; }
 .bsfin-modal .bsfin-lbl .req { color: #E00 !important; }
@@ -590,7 +590,7 @@ fieldset, .panel, .cd-info-box, .cd-content { border-color: #C5C5C5; }
 .bsfin-modal .modal-info { background: none !important; border: none !important; padding: 2px 0 !important; width: auto !important; }
 .bsfin-modal input[type=text], .bsfin-modal input[type=date], .bsfin-modal input[type=number], .bsfin-modal select, .bsfin-modal textarea {
   height: 24px; border: 1px solid #B5B5B5 !important; background: linear-gradient(#F6F6F6, #FFFFFF 40%) !important;
-  max-width: 100%; font-size: 12px !important;
+  max-width: 100%; font-size: 11px !important;
 }
 .bsfin-modal textarea { height: 60px !important; }
 .bsfin-modal select { color: #555; }
@@ -728,3 +728,24 @@ table.sm-grid tbody tr.sel td { background: #C9DDF4 !important; color: #222 !imp
 .desc-editor table.desc-xls { border-collapse: collapse; margin: 4px 0; }
 .desc-editor table.desc-xls td { border: 1px solid #B5B5B5; padding: 2px 6px; }
 .desc-hint { font-size: 10px; color: #444; margin-top: 3px; }
+
+
+/* =====================================================================================
+   TIPOGRAFIA FINAL: Tahoma 11px em TODA a interface; Georgia SOMENTE no texto do chamado.
+   ===================================================================================== */
+#topbar *, #menubar *, #tabbar *, #content *:not(font):not(text), .modal, .modal *:not(text), .lookup-pop, .lookup-pop *,
+.toast, .loading-box, .loading-box *, .classic-progress, .classic-progress * {
+  font-family: Tahoma, Arial, sans-serif !important;
+}
+#menubar *, #tabbar *, .modal *, .lookup-pop *, table.sm-grid th, table.sm-grid td,
+fieldset, legend, label, input, select, textarea, button { font-size: 11px !important; }
+/* Exceções serifadas (texto digitado / lido do chamado) */
+#content .desc-editor { font-family: Georgia, "Times New Roman", serif !important; font-size: 13px !important; }
+#content .desc-editor div, #content .desc-editor span, #content .desc-editor p, #content .desc-editor li,
+#content .desc-editor td, #content .desc-editor a, #content .desc-editor b, #content .desc-editor i,
+#content .desc-editor u, #content .desc-editor sup, #content .desc-editor sub, #content .desc-editor ul, #content .desc-editor ol { font-family: inherit !important; }
+#content .cd-content, #content .cd-content * { font-family: Georgia, "Times New Roman", serif !important; font-size: 13px !important; }
+/* Mantém tamanhos especiais da interface */
+#content .cd-title { font-size: 14px !important; }
+#content .desc-hint { font-size: 10px !important; }
+.modal .m-head .m-btns span { font-size: 10px !important; }
