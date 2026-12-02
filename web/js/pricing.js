@@ -275,7 +275,7 @@
       const group = el('div', { class: 'input-group' }, [input]);
       if (f.lookupTipo) {
         group.appendChild(el('div', {
-          class: 'ibtn drum', title: 'Pesquisar registro (abre a janela de busca)', text: '⚡',
+          class: 'ibtn drum', title: 'Pesquisar registro (abre a janela de busca)', html: UI.icoDrum(),
           onclick: () => UI.openScriptModal(f.lookupTipo, (item) => {
             input.value = item.__display || item.nome || item.codigo || item.valor || '';
             if (f.onPick) f.onPick(item, input);
@@ -346,7 +346,7 @@
       const group = el('div', { class: 'input-group' }, [select]);
       if (f.lookupTipo) {
         group.appendChild(el('div', {
-          class: 'ibtn drum', title: 'Pesquisar registro (abre a janela de busca)', text: '⚡',
+          class: 'ibtn drum', title: 'Pesquisar registro (abre a janela de busca)', html: UI.icoDrum(),
           onclick: () => UI.openScriptModal(f.lookupTipo, (item) => { if (f.onPick) f.onPick(item, select); })
         }));
       }

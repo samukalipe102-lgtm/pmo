@@ -512,3 +512,176 @@ table.form-grid td { border: 1px solid #E2E2E2; padding: 4px 8px; }
 .cd-modal .m-body { background: #EAEAEA; }
 .cd-modal-resumo { background: #fff; border: 1px solid #D4D4D4; padding: 6px 8px; font-size: 12px; color: #222; }
 .cd-email-box { background: #fff; border: 1px solid #D4D4D4; padding: 6px 8px; margin-top: 4px; }
+
+
+/* =====================================================================================
+   IDENTIDADE VISUAL LEGADA (ASP.NET / Windows Classic) — sobrescreve tudo acima.
+   ===================================================================================== */
+
+/* Zero cantos arredondados e zero sombras em TODOS os elementos. */
+*, *::before, *::after { border-radius: 0 !important; box-shadow: none !important; text-shadow: none !important; }
+/* Exceções que são redondas no sistema real: avatar, spinners e o "?" de ajuda. */
+#topbar .avatar, .sm-spinner, .help-q, .lb-gear { border-radius: 50% !important; }
+
+/* Tipografia do portal: Tahoma 11px em menus, labels, inputs, tabelas e barras. */
+html, body, input, select, textarea, button, table, td, th, label, legend, a, span, div {
+  font-family: Tahoma, Arial, sans-serif !important;
+}
+body, input, select, textarea, button, table, td, th { font-size: 11px !important; }
+
+/* Barras do portal */
+#topbar { background: #F26522 !important; height: 36px; }
+#menubar { background: #EAEAEA !important; border-bottom: 1px solid #C5C5C5 !important; }
+#menubar .mi { color: #222 !important; border-right: 1px solid #D0D0D0 !important; }
+#menubar .mi:hover { background: #DCDCDC !important; }
+#tabbar { background: #E4E4E4 !important; border-top: 1px solid #B5B5B5 !important; }
+#tabbar .tab { background: #EDEDED !important; border: 1px solid #B5B5B5 !important; border-bottom: none !important; padding: 3px 9px !important; }
+#tabbar .tab.active { background: #FFFFFF !important; }
+#tabbar .tab .x {
+  width: 12px !important; height: 12px !important; line-height: 10px !important; font-size: 9px !important;
+  border: 1px solid #8E8E8E !important; background: #F2F2F2 !important; color: #444 !important;
+}
+
+/* Blocos e fieldsets com bordas retas */
+fieldset, .panel, .cd-info-box, .cd-content { border-color: #C5C5C5; }
+.status-badge { background: none !important; color: #222 !important; padding: 0 !important; font-size: 11px !important; }
+
+/* Botões clássicos */
+.btn, .btn-classic {
+  background: linear-gradient(#FAFAFA, #E3E3E3) !important; border: 1px solid #A8A8A8 !important;
+  color: #222 !important; font-weight: normal !important; padding: 3px 9px !important;
+}
+.btn:hover, .btn-classic:hover { background: linear-gradient(#FFFFFF, #ECECEC) !important; border-color: #7F7F7F !important; }
+
+/* ---------- Janelas (modais) ---------- */
+.modal { border: 1px solid #8F8F8F !important; background: #E6E6E6 !important; }
+.modal .m-head {
+  height: 24px !important; background: linear-gradient(to bottom, #EAEAEA, #CFCFCF) !important;
+  color: #333 !important; font-weight: bold !important; border-bottom: 1px solid #B5B5B5;
+  font-size: 12px !important; padding: 0 4px 0 8px !important;
+}
+.modal .m-head > span { color: #333 !important; font-size: 12px !important; font-weight: bold !important; }
+.modal .m-head .m-btns { gap: 2px !important; }
+.modal .m-head .m-btns span {
+  width: 17px !important; height: 16px !important; background: linear-gradient(#FDFDFD, #E2E2E2) !important;
+  border: 1px solid #9A9A9A !important; color: #333 !important; font-size: 10px !important; font-weight: bold !important;
+}
+.modal .m-body { background: #E6E6E6 !important; }
+.modal .m-foot { background: #F0F0F0 !important; border-top: 1px solid #CFCFCF !important; }
+
+/* Formulários BS FIN — rótulo ACIMA do campo, campos longos, fieldsets à esquerda */
+.bsfin-modal .m-body { padding: 4px 10px 10px !important; overflow: auto !important; }
+.bsfin-modal fieldset.bsfin-fs {
+  display: block; width: max-content; max-width: 100%; min-width: 600px;
+  background: transparent !important; border: 1px solid #C5C5C5 !important; margin: 6px 0 10px !important; padding: 4px 10px 10px !important;
+}
+.bsfin-modal fieldset.bsfin-fs > legend { color: #7A7A7A !important; font-weight: bold !important; font-size: 12px !important; padding: 0 3px !important; }
+.bsfin-modal .bsfin-col { display: flex; flex-direction: column; gap: 0; }
+.bsfin-modal .bsfin-row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px 8px; align-items: flex-start; }
+.bsfin-modal .field { display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: 3px !important; margin: 0 0 8px !important; }
+.bsfin-modal .bsfin-lbl, .bsfin-modal .bsfin-opt, .bsfin-modal .bsfin-text, .bsfin-modal .modal-info, .bsfin-modal .bsfin-text * {
+  font-family: Georgia, "Times New Roman", serif !important; font-size: 12px !important; color: #222 !important;
+}
+.bsfin-modal .bsfin-lbl { min-width: 0 !important; text-align: left !important; }
+.bsfin-modal .bsfin-lbl .req { color: #E00 !important; }
+.bsfin-modal .bsfin-opt { display: flex !important; align-items: center; gap: 6px; margin: 2px 0 2px 2px; cursor: pointer; }
+.bsfin-modal .bsfin-text { margin: 6px 0; line-height: 1.45; max-width: 1050px; }
+.bsfin-modal .bsfin-text.strong, .bsfin-modal .modal-info.strong { font-weight: bold !important; }
+.bsfin-modal .modal-info { background: none !important; border: none !important; padding: 2px 0 !important; width: auto !important; }
+.bsfin-modal input[type=text], .bsfin-modal input[type=date], .bsfin-modal input[type=number], .bsfin-modal select, .bsfin-modal textarea {
+  height: 24px; border: 1px solid #B5B5B5 !important; background: linear-gradient(#F6F6F6, #FFFFFF 40%) !important;
+  max-width: 100%; font-size: 12px !important;
+}
+.bsfin-modal textarea { height: 60px !important; }
+.bsfin-modal select { color: #555; }
+
+/* Par clássico tamborzinho + borracha: ícones soltos ao lado do input (sem caixa) */
+.input-group.lf { align-items: center; }
+.input-group.lf input { border-right: 1px solid #B5B5B5 !important; }
+.input-group .ibtn.drum, .input-group .ibtn.eraser {
+  border: none !important; background: transparent !important; width: 22px !important; height: 22px; margin-left: 3px; cursor: pointer;
+}
+.input-group .ibtn.drum:hover, .input-group .ibtn.eraser:hover { background: transparent !important; filter: brightness(1.1); }
+.input-group .ibtn.eraser { margin-left: 1px; }
+
+/* ---------- Janela "Registros retornados pelo script ..." ---------- */
+.script-modal .m-body { background: #FFFFFF !important; }
+.script-modal .sm-filterbar { background: linear-gradient(#F4F4F4, #E6E6E6) !important; border-bottom: 1px solid #CFCFCF !important; padding: 4px 6px !important; }
+.script-modal .sm-lbl { font-weight: normal !important; color: #222 !important; display: inline-flex; align-items: center; }
+.script-modal .sm-caret { font-size: 9px; margin-left: 2px; }
+.script-modal .sm-search { flex: 0 0 210px !important; height: 20px !important; border: 1px solid #A8A8A8 !important; }
+.script-modal .sm-x, .script-modal .sm-find { width: 20px !important; height: 20px !important; border: 1px solid #A8A8A8 !important; background: linear-gradient(#FAFAFA, #E3E3E3) !important; color: #555; }
+table.sm-grid th { background: linear-gradient(#FAFAFA, #E8E8E8) !important; color: #222 !important; font-weight: normal !important; border: 1px solid #D4D4D4 !important; }
+table.sm-grid td { border: none !important; border-bottom: 1px solid #EFEFEF !important; }
+table.sm-grid td.sm-num { background: #FFFFFF !important; color: #666 !important; text-align: right !important; }
+table.sm-grid tbody tr:nth-child(even) td { background: #F7F7F7 !important; }
+table.sm-grid tbody tr.sel td { background: #C9DDF4 !important; color: #222 !important; }
+.script-modal .sm-hint { font-style: normal !important; color: #777 !important; }
+/* Estado "Carregando..." igual ao print: área escura + caixinha branca central */
+.script-modal .sm-loading { display: flex !important; align-items: center; justify-content: center; background: #555 !important; min-height: 240px; padding: 0 !important; }
+.script-modal .sm-loading-box { background: #FFFFFF; border: 1px solid #999; padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; color: #222; }
+.script-modal .sm-loading .sm-spinner { border-color: #CFCFCF !important; border-top-color: #4A90D9 !important; }
+
+/* ---------- Caixas de carregamento / progresso (sem sombras/raios) ---------- */
+.loading-box { border: 1px solid #999 !important; }
+.classic-progress { background: #EFEFEF !important; border: 1px solid #888 !important; }
+
+/* =====================================================================================
+   TELA "CHAMADO ABERTO" — layout do portal real
+   ===================================================================================== */
+.cd-loading { padding: 10px; color: #555; }
+.cd-layout { display: flex !important; width: 100% !important; min-height: calc(100vh - 92px) !important; align-items: stretch !important; gap: 0 !important; }
+.cd-side { width: 205px !important; flex: 0 0 205px !important; background: #EFEFEF !important; border-right: 1px solid #BFBFBF !important; padding: 0 !important; }
+.cd-side-head { background: #DFDFDF; font-weight: bold; padding: 4px 6px; display: flex; justify-content: space-between; border-bottom: 1px solid #C8C8C8; color: #222; }
+.cd-side-item { display: flex; justify-content: space-between; padding: 4px 6px; border-bottom: 1px solid #DADADA; color: #222; cursor: pointer; }
+.cd-side-item:hover { background: #E6E6E6; }
+.cd-side-grp { font-weight: bold; }
+.cd-side-tog { color: #555; font-weight: bold; }
+.cd-side-list { padding: 2px 0 6px 18px; }
+.cd-side-sinal { font-style: italic; color: #333; padding: 2px 0; cursor: pointer; }
+.cd-side-sinal:hover { text-decoration: underline; }
+
+.cd-main { flex: 1 !important; background: #FFFFFF !important; padding: 6px 12px !important; overflow-y: auto !important; min-width: 0; }
+.cd-toprow { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; padding-bottom: 4px; border-bottom: 1px solid #DDDDDD !important; margin-bottom: 6px; }
+.cd-breadcrumb { color: #333 !important; }
+.cd-topmenus { display: flex; align-items: center; gap: 0; flex-wrap: wrap; }
+.cd-menu { background: none !important; color: #1A3D6E !important; padding: 2px 7px !important; cursor: pointer; white-space: nowrap; }
+.cd-menu:hover { text-decoration: underline; background: none !important; }
+.cd-menu-ok { color: #0B5E20 !important; font-weight: bold !important; }
+.cd-dd-menu { border: 1px solid #8F8F8F !important; background: #FFFFFF !important; }
+.cd-dd-item:hover { background: #C9DDF4 !important; color: #222 !important; }
+
+.cd-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 4px 0 8px; flex-wrap: wrap; }
+.cd-title { font-size: 14px !important; font-weight: bold; color: #222; }
+.cd-subtitle { color: #444; margin-top: 2px; }
+.cd-header-right { display: flex; flex-direction: column; gap: 3px; }
+.cd-hfield { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+.cd-hfield label { color: #333; }
+.cd-hsel { width: 190px; height: 20px; border: 1px solid #ABADB3; background: #F3F3F3; color: #222; }
+
+.cd-info-box { background: #E8EEF5 !important; border: 1px solid #C2CEDB !important; padding: 6px 10px !important; display: grid !important; grid-template-columns: 1fr 1fr 1fr; gap: 2px 16px; margin-bottom: 8px !important; }
+.cd-info-item { display: flex; gap: 6px; padding: 2px 0; }
+.cd-info-k { color: #445; min-width: 112px; text-align: right; }
+.cd-info-v { color: #111; font-weight: normal !important; }
+
+/* Caixa de conteúdo do trâmite (Georgia 13px, como no sistema real) */
+.cd-content {
+  background: #FFFFFF; border: 1px solid #B8B8B8 !important; height: calc(100vh - 330px); min-height: 220px; overflow-y: scroll;
+  padding: 8px 10px; line-height: 1.5;
+}
+.cd-content, .cd-content * { font-family: Georgia, "Times New Roman", serif !important; font-size: 13px !important; color: #111; }
+.cd-content p { margin: 0 0 6px; }
+.cd-obs { background: #FFF200 !important; }
+.cd-anexo-link { color: #0645AD !important; text-decoration: underline !important; display: inline !important; }
+.cd-anexos-p { margin-top: 10px !important; }
+
+.cd-tram-pager { display: flex !important; align-items: center; gap: 4px; background: #E6E6E6 !important; border: 1px solid #C5C5C5 !important; border-top: none !important; padding: 3px 6px !important; margin: 0 !important; }
+.cd-tram-pager .pg-btn { min-width: 20px; height: 18px; border: 1px solid #A6A6A6 !important; background: linear-gradient(#FAFAFA, #E0E0E0) !important; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 9px !important; }
+.cd-tram-pager .pg-info { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; }
+.cd-tram-input { width: 22px !important; height: 18px !important; text-align: center; padding: 0 !important; }
+.cd-tram-meta { margin-left: 10px; color: #333; white-space: pre; }
+.cd-tram-exibir { margin-left: auto !important; }
+
+/* Modais de conclusão / trâmite */
+.cd-modal .m-body { background: #EAEAEA !important; }
+.cd-modal-resumo, .cd-email-box { border: 1px solid #C5C5C5 !important; }

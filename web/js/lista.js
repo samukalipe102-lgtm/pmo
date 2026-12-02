@@ -155,36 +155,11 @@
 
   async function renderDetail(root, protocolo) {
     root.innerHTML = '';
-    root.appendChild(el('div', { text: '⏳ Carregando chamado...' }));
+    root.appendChild(el('div', { class: 'cd-loading', text: 'Carregando...' }));
     let ch;
     try { ch = await API.chamado(protocolo); } catch (e) { root.innerHTML = ''; toast('Erro: ' + e.message, 'err'); return; }
     root.innerHTML = '';
 
-    const pep = (ch.conclusao && (ch.conclusao.codigoPepGerado || ch.conclusao.codigoPep)) || (ch.form_data && (ch.form_data.codigoPep || ch.form_data.numeroPep || ch.form_data.pep)) || '';
-
-    // ---- Layout com menu lateral (Menu de Opções) + área principal ----
-    const layout = el('div', { class: 'cd-layout' });
-
-    // Menu lateral esquerdo
-    const side = el('div', { class: 'cd-side' });
-    side.appendChild(el('div', { class: 'cd-sidebox' }, [
-      el('div', { class: 'cd-sidebox-title', text: 'Menu de Opções' }),
-      el('div', { class: 'cd-sidebox-body' }, [
-        el('a', { href: '#', class: 'cd-sidelink', text: 'Ir para o Chamado', onclick: (e) => { e.preventDefault(); root.scrollIntoView({ behavior: 'smooth' }); } })
-      ])
-    ]));
-    const sinalizadores = ['Tramites Não Lidos', 'Indicados como Sugestão', 'Representado sem Distribuidor', 'Dependendo de minha Aprovação', 'Dependendo de Aprovação', 'Minhas Aprovações', 'Chamados reprovados'];
-    side.appendChild(el('div', { class: 'cd-sidebox' }, [
-      el('div', { class: 'cd-sidebox-title', text: 'Sinalizadores' }),
-      el('div', { class: 'cd-sidebox-body' }, sinalizadores.map(s => el('div', { class: 'cd-sinal', text: s })))
-    ]));
-    layout.appendChild(side);
-
-    const main = el('div', { class: 'cd-main' });
-    layout.appendChild(main);
-    root.appendChild(layout);
-
-    // Mapa de rótulos (catálogo do serviço + humanizador).
     const labelMap = await labelMapFor(ch.servico_id);
     const rotulo = (k) => labelMap[k] || humanizeKey(k);
     const fmtVal = (k, v) => {
@@ -194,92 +169,129 @@
       if (/valor|honorario|bruto|despesa/i.test(k) && typeof v === 'number') return 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
       return String(v);
     };
+    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const pep = (ch.conclusao && (ch.conclusao.codigoPepGerado || ch.conclusao.codigoPep)) || (ch.form_data && (ch.form_data.codigoPep || ch.form_data.numeroPep || ch.form_data.pep)) || '';
+    const aberto = ch.status === 'Aberto';
+    const operador = 'Samuel Filipe';
 
+    // ===== Layout: menu lateral único (205px) + área principal =====
+    const layout = el('div', { class: 'cd-layout' });
+    const side = el('div', { class: 'cd-side' }, [
+      el('div', { class: 'cd-side-head' }, [el('span', { text: 'Menu de Opções' }), el('span', { class: 'cd-side-tog', text: '«' })]),
+      el('div', { class: 'cd-side-item' }, [el('span', { html: '▶ Ir para o Chamado' }), el('span', { class: 'cd-side-tog', text: '+' })]),
+      el('div', { class: 'cd-side-item cd-side-grp' }, [el('span', { html: '🗂️ Sinalizadores' }), el('span', { class: 'cd-side-tog', text: '-' })]),
+      el('div', { class: 'cd-side-list' }, ['Tramites Não Lidos', 'Indicados como Sugestão', 'Representado sem Distribuidor', 'Dependendo de minha Aprovação', 'Dependendo de Aprovação', 'Minhas Aprovações', 'Chamados reprovados']
+        .map(t => el('div', { class: 'cd-side-sinal', text: t })))
+    ]);
+    const main = el('div', { class: 'cd-main' });
+    layout.appendChild(side);
+    layout.appendChild(main);
+    root.appendChild(layout);
+
+    // ===== Linha superior: breadcrumb + menus planos =====
     const dd = (label, itens) => {
       const menu = el('div', { class: 'cd-dd-menu' }, itens.map(i => el('div', { class: 'cd-dd-item', html: i.html || i, onclick: i.onclick || null })));
-      const wrap = el('span', { class: 'cd-dd' }, [el('span', { class: 'cd-menu', text: label }), menu]);
+      const wrap = el('span', { class: 'cd-dd' }, [el('span', { class: 'cd-menu', html: label }), menu]);
       wrap.addEventListener('click', (e) => { e.stopPropagation(); document.querySelectorAll('.cd-dd.open').forEach(x => { if (x !== wrap) x.classList.remove('open'); }); wrap.classList.toggle('open'); });
       return wrap;
     };
     document.addEventListener('click', () => document.querySelectorAll('.cd-dd.open').forEach(x => x.classList.remove('open')));
-
-    const aberto = ch.status === 'Aberto';
     const concluir = () => openConcluirModal(ch, root, protocolo);
     const novoTramite = () => openTramiteModal(ch, root, protocolo);
     const abrirFormulario = () => { if (window.Modals && Modals.openService) Modals.openService(ch.servico_id, { protocolo, readonly: true, prefill: ch.form_data || {} }); };
-
-    const acoesConcluir = aberto
-      ? [{ html: '✔️ Concluir Chamado', onclick: concluir }, { html: 'Registrar novo Trâmite', onclick: novoTramite }, 'Visualizar Anexos', 'Chamado ▶', 'Trâmites ▶']
-      : ['Registrar novo Trâmite', 'Visualizar Anexos', 'Chamado ▶', 'Trâmites ▶'];
+    const itemConcluir = aberto ? [{ html: '✔️ Concluir Chamado', onclick: concluir }] : [];
 
     main.appendChild(el('div', { class: 'cd-toprow' }, [
-      el('div', { class: 'cd-breadcrumb', html: 'Lista de Chamados ▶ <b>' + ch.protocolo + '</b>' }),
+      el('div', { class: 'cd-breadcrumb', html: 'Lista de Chamados ▶ ' + esc(ch.protocolo) }),
       el('div', { class: 'cd-topmenus' }, [
-        aberto ? el('span', { class: 'cd-menu cd-menu-ok', html: UI.icoCheck() + 'Concluir Chamado', onclick: concluir }) : null,
-        el('span', { class: 'cd-menu cd-menu-strong', text: 'Registrar novo Trâmite', onclick: novoTramite }),
-        dd('Chamado ▾', ['Detalhes', 'Visualizar Chamado', 'Iniciar Chat', 'Copiar solicitação', 'Equipamentos', 'Traduzir texto', 'Log de chamados', { html: 'Formulários', onclick: abrirFormulario }]),
-        dd('Trâmites ▾', [{ html: 'Registrar novo Trâmite', onclick: novoTramite }, 'Exibir Trâmites', 'Trâmites não lidos']),
-        dd('Ações ▾', acoesConcluir)
+        aberto ? el('span', { class: 'cd-menu cd-menu-ok', html: '✔️ Concluir Chamado', onclick: concluir }) : null,
+        el('span', { class: 'cd-menu', html: '📝 Registrar novo Trâmite', onclick: novoTramite }),
+        dd('📋 Chamado ▾', ['Detalhes', 'Visualizar Chamado', 'Iniciar Chat', 'Copiar solicitação', 'Equipamentos', 'Traduzir texto', 'Log de chamados', { html: 'Formulários', onclick: abrirFormulario }]),
+        dd('💬 Trâmites ▾', [{ html: 'Registrar novo Trâmite', onclick: novoTramite }, 'Exibir Trâmites', 'Trâmites não lidos']),
+        dd('⚡ Ações ▾', itemConcluir.concat([{ html: 'Registrar novo Trâmite', onclick: novoTramite }, 'Visualizar Anexos', 'Chamado ▶', 'Trâmites ▶']))
       ])
     ]));
 
-    main.appendChild(el('div', { class: 'cd-title', html: '<b>' + ch.protocolo + '</b> - ' + (ch.caminho || ch.servico_nome || '') + (pep ? ' / ' + pep : '') }));
-    main.appendChild(el('div', { class: 'cd-subhead' }, [
-      el('span', { html: 'Aberto por <b>Samuel Filipe</b> em ' + fmtDateTime(ch.criado_em) + ' 📎' }),
-      el('span', { class: 'cd-subhead-right', html: 'Solicitante: <b>' + (ch.solicitante_nome || ch.solicitante_email || '—') + '</b> &nbsp;|&nbsp; Versão de Origem: <b>' + (ch.versao_origem || 'v1.0') + '</b>' })
+    // ===== Cabeçalho do chamado =====
+    const selRO = (v) => { const s = el('select', { class: 'cd-hsel', disabled: 'true' }, [el('option', { text: v || ' ' })]); return s; };
+    main.appendChild(el('div', { class: 'cd-header' }, [
+      el('div', { class: 'cd-header-left' }, [
+        el('div', { class: 'cd-title', text: ch.protocolo + ' - ' + (ch.caminho || ch.servico_nome || '') + (pep ? '/' + pep : (ch.titulo && ch.titulo !== ch.caminho ? '/' + ch.titulo : '')) }),
+        el('div', { class: 'cd-subtitle', text: 'Aberto por ' + operador + ' em ' + fmtDateTimeSeg(ch.criado_em) + ' 📎' })
+      ]),
+      el('div', { class: 'cd-header-right' }, [
+        el('div', { class: 'cd-hfield' }, [el('label', { text: 'Solicitante:' }), selRO(ch.solicitante_nome || ch.solicitante_email || operador)]),
+        el('div', { class: 'cd-hfield' }, [el('label', { text: 'Versão de Origem:' }), selRO(ch.versao_origem || 'v1.0')])
+      ])
     ]));
 
-    const statusBadge = el('span', { class: 'status-badge status-' + (ch.status || '').replace(/\s/g, ''), text: ch.status || '' });
-    const isNode = (v) => v && typeof v === 'object' && typeof v.nodeType === 'number';
-    const col = (pares) => el('div', { class: 'cd-info-col' }, pares.map(([k, v]) => el('div', { class: 'cd-info-item' }, [el('span', { class: 'cd-info-k', text: k + ':' }), (isNode(v) ? v : el('span', { class: 'cd-info-v', text: v == null || v === '' ? '—' : String(v) }))])));
+    // ===== Informações do Chamado (3 colunas, status em texto simples) =====
+    const par = (k, v) => el('div', { class: 'cd-info-item' }, [el('span', { class: 'cd-info-k', text: k + ':' }), el('span', { class: 'cd-info-v', text: v == null || v === '' ? '' : String(v) })]);
     main.appendChild(el('div', { class: 'cd-info-box' }, [
-      el('div', { class: 'cd-info-legend', text: 'Informações do Chamado' }),
-      el('div', { class: 'cd-info-cols' }, [
-        col([['Produto', ch.produto || 'BS Finanças'], ['Responsável', 'Samuel Filipe'], ['LoS', (ch.form_data && ch.form_data.los) || '—']]),
-        col([['Caminho', ch.caminho || ch.servico_nome || '—'], ['Status', statusBadge], ['Versão de Liberação', ch.versao_origem || 'v1.0']]),
-        col([['Natureza', ch.natureza || '—'], ['Prioridade', ch.severidade || 'Média']])
-      ])
+      el('div', { class: 'cd-info-col' }, [par('Produto', ch.produto || 'BS Finanças'), par('Responsável', operador), par('LoS', (ch.form_data && ch.form_data.los) || '')]),
+      el('div', { class: 'cd-info-col' }, [par('Caminho', ch.caminho || ch.servico_nome || ''), par('Status', ch.status || ''), par('Versão de Liberação', ch.versao_origem || 'v1.0')]),
+      el('div', { class: 'cd-info-col' }, [par('Natureza', ch.natureza || ''), par('Prioridade', ch.severidade || 'Média')])
     ]));
 
-    const nTram = (ch.timeline || []).length || 1;
-    main.appendChild(el('div', { class: 'cd-tram-pager' }, [
-      el('span', { class: 'pg-btn', text: '◀◀' }), el('span', { class: 'pg-btn', text: '◀' }),
-      el('span', { class: 'pg-info', text: 'Trâmite 1 de ' + nTram }),
-      el('span', { class: 'pg-btn', text: '▶' }), el('span', { class: 'pg-btn', text: '▶▶' }),
-      el('span', { style: 'margin-left:10px;', html: 'Data: <b>' + fmtDateTime(ch.criado_em) + '</b> &nbsp; Gerador: <b>Samuel Filipe</b>' }),
-      el('span', { class: 'cd-menu', style: 'margin-left:auto;', text: 'Exibir Trâmites ▾' })
-    ]));
-
-    const corpo = el('div', { class: 'cd-body' });
-    if (ch.descricao) {
-      const d = el('div', { class: 'cd-desc', html: ch.descricao });
-      d.querySelectorAll('*').forEach(n => { if (n.children.length === 0 && /^\s*OBS:/i.test(n.textContent || '')) n.classList.add('cd-obs'); });
-      corpo.appendChild(d);
-    } else {
-      corpo.appendChild(el('div', { class: 'cd-desc', text: ch.titulo || ch.servico_nome || '' }));
-    }
-    if ((ch.anexos || []).length) {
-      corpo.appendChild(el('div', { class: 'cd-anexos' }, [el('div', { class: 'cd-anexos-title', text: '📎 Anexos vinculados' })]
-        .concat((ch.anexos || []).map(a =>
-          el('a', { class: 'cd-anexo-link', href: a.caminho_rel ? ('/api/pdf/' + a.caminho_rel) : '#', target: '_blank', html: iconeAnexo(a.nome) + ' ' + a.nome + ' <span class="cd-anexo-org">(' + (a.origem || '') + ')</span>' })
-        ))));
-    }
-    main.appendChild(corpo);
-
+    // ===== Trâmites: 1 = abertura (descrição + anexos); demais = timeline; último = conclusão oficial =====
+    const linkAnexo = (a) => '<a class="cd-anexo-link" target="_blank" href="' + (a.caminho_rel ? '/api/pdf/' + esc(a.caminho_rel) : '#') + '">' + esc(a.nome) + '</a>';
+    const anexosAbertura = (ch.anexos || []).filter(a => a.origem !== 'gerado');
+    const anexosGerados = (ch.anexos || []).filter(a => a.origem === 'gerado');
+    const tramites = [];
+    tramites.push({
+      data: fmtDateTimeSeg(ch.criado_em), gerador: operador,
+      html: (ch.descricao || esc(ch.titulo || ch.servico_nome || '')) +
+        (anexosAbertura.length ? '<p class="cd-anexos-p">Anexos: ' + anexosAbertura.map(linkAnexo).join(' &nbsp; ') + '</p>' : '')
+    });
+    (ch.timeline || []).filter(t => t.tipo !== 'criacao').forEach(t => {
+      tramites.push({ data: t.ts || '', gerador: operador, html: '<p><b>' + esc(t.tipo) + ':</b> ' + esc(t.descricao) + '</p>' });
+    });
     if (!aberto && ch.conclusao && Object.keys(ch.conclusao).length) {
       const linhas = Object.entries(ch.conclusao).filter(([k]) => k !== 'servicoId')
-        .map(([k, v]) => `<div><b>${rotulo(k)}:</b> ${fmtVal(k, v)}</div>`).join('');
-      main.appendChild(el('div', { class: 'cd-tramite' }, [
-        el('div', { class: 'cd-tramite-head', html: '✔️ Conclusão registrada — ' + fmtDateTime(ch.concluido_em) + ' • Samuel Filipe' }),
-        el('div', { class: 'cd-tramite-body', html: linhas || 'Chamado concluído.' })
-      ]));
+        .map(([k, v]) => '<p><b>' + esc(rotulo(k)) + ':</b> ' + esc(fmtVal(k, v)) + '</p>').join('');
+      tramites.push({
+        data: fmtDateTimeSeg(ch.concluido_em), gerador: operador,
+        html: '<p><b>Chamado concluído.</b></p>' + linhas +
+          (anexosGerados.length ? '<p class="cd-anexos-p">Documentos gerados: ' + anexosGerados.map(linkAnexo).join(' &nbsp; ') + '</p>' : '')
+      });
     }
 
-    if ((ch.timeline || []).length) {
-      const hist = el('div', { class: 'cd-hist' }, [el('div', { class: 'cd-hist-title', text: 'Histórico de Trâmites' })]);
-      (ch.timeline || []).forEach(t => hist.appendChild(el('div', { class: 'cd-hist-row', html: '<span class="cd-hist-ts">' + (t.ts || '') + '</span> <span class="cd-hist-tipo">' + (t.tipo || '') + '</span> ' + (t.descricao || '') })));
-      main.appendChild(hist);
+    const conteudo = el('div', { class: 'cd-content' });
+    const tramInput = el('input', { type: 'text', class: 'cd-tram-input', value: '1' });
+    const tramTotal = el('span', { text: String(tramites.length) });
+    const tramData = el('b');
+    const tramGer = el('b');
+    let atual = 0;
+    function mostrar(i) {
+      atual = Math.max(0, Math.min(tramites.length - 1, i));
+      const t = tramites[atual];
+      conteudo.innerHTML = t.html;
+      // Destaque amarelo em linhas iniciadas por "OBS:".
+      conteudo.querySelectorAll('p, li, div, span').forEach(n => { if (/^\s*OBS:/i.test(n.textContent || '') && !n.querySelector('p,li,div')) n.classList.add('cd-obs'); });
+      tramInput.value = String(atual + 1);
+      tramData.textContent = t.data;
+      tramGer.textContent = t.gerador;
     }
+    tramInput.addEventListener('change', () => mostrar(Number(tramInput.value) - 1));
+    const pgBtn = (txt, fn, title) => el('span', { class: 'pg-btn', text: txt, title, onclick: fn });
+    main.appendChild(conteudo);
+    main.appendChild(el('div', { class: 'cd-tram-pager' }, [
+      pgBtn('|◀', () => mostrar(0), 'Primeiro'), pgBtn('◀', () => mostrar(atual - 1), 'Anterior'),
+      el('span', { class: 'pg-info' }, [document.createTextNode('Trâmite '), tramInput, document.createTextNode(' de '), tramTotal]),
+      pgBtn('▶', () => mostrar(atual + 1), 'Próximo'), pgBtn('▶|', () => mostrar(tramites.length - 1), 'Último'),
+      el('span', { class: 'cd-tram-meta' }, [document.createTextNode('Data: '), tramData, document.createTextNode('  Gerador: '), tramGer]),
+      el('span', { class: 'cd-menu cd-tram-exibir', html: '🗂️ Exibir Trâmites ▾' })
+    ]));
+    mostrar(0);
+  }
+
+  // Data/hora com segundos: DD/MM/AAAA HH:MM:SS (aceita ISO ou texto pt-BR já formatado).
+  function fmtDateTimeSeg(v) {
+    if (!v) return '';
+    const d = new Date(v);
+    if (isNaN(d)) return String(v).replace(',', '');
+    const p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
 
   // ---------- Modal clássico "Concluir Chamado" ----------

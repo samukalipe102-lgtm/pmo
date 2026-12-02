@@ -15,6 +15,30 @@ function el(tag, attrs = {}, children = []) {
   return e;
 }
 
+// Tamborzinho clássico: cilindro de banco de dados cinza com raio amarelo.
+function icoDrum() {
+  return '<svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true">'
+    + '<ellipse cx="7" cy="4" rx="5.5" ry="2.2" fill="#E4E7EB" stroke="#7D8590"/>'
+    + '<path d="M1.5 4 V13 C1.5 14.3 4 15.3 7 15.3 C10 15.3 12.5 14.3 12.5 13 V4" fill="#C9CED5" stroke="#7D8590"/>'
+    + '<path d="M1.5 7 C1.5 8.3 4 9.2 7 9.2 C10 9.2 12.5 8.3 12.5 7 M1.5 10 C1.5 11.3 4 12.2 7 12.2 C10 12.2 12.5 11.3 12.5 10" fill="none" stroke="#9AA1AA"/>'
+    + '<path d="M13.5 6.5 L10.5 11.5 H13 L11.5 16.5 L16.5 10 H13.8 L15.5 6.5 Z" fill="#F7C325" stroke="#B58600" stroke-width="0.7"/></svg>';
+}
+// Borracha escolar rosa/azul inclinada.
+function icoEraser() {
+  return '<svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true">'
+    + '<path d="M6.5 15 L2 10.5 L9.5 3 L15.5 9 L9.5 15 Z" fill="#E9506E" stroke="#9E2C45" stroke-width="0.8"/>'
+    + '<path d="M2 10.5 L5.3 7.2 L11.3 13.2 L9.5 15 L6.5 15 Z" fill="#8FA9E3" stroke="#3E5AA6" stroke-width="0.8"/>'
+    + '<line x1="6.5" y1="15" x2="16" y2="15" stroke="#7a7a7a" stroke-width="0.8"/></svg>';
+}
+// Clipe de anexo (botão "Anexos" dos formulários).
+function icoClip() {
+  return '<svg class="ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M10.5 4 L5 9.5 C4 10.5 5.5 12 6.5 11 L12 5.5 C13.6 3.9 11.1 1.4 9.5 3 L3.8 8.7 C1.4 11.1 4.9 14.6 7.3 12.2 L12 7.5" fill="none" stroke="#666" stroke-width="1.3" stroke-linecap="round"/></svg>';
+}
+// Funil azul do "Pesquisar ▾" das janelas de busca.
+function icoFunnel() {
+  return '<svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" style="vertical-align:-2px;margin-right:3px"><path d="M1 1.5 H13 L8.3 7 V12.5 L5.7 11 V7 Z" fill="#9CC9EF" stroke="#3B7FBF" stroke-width="0.9"/></svg>';
+}
+
 // Ícones SVG clássicos: check verde grosso (✔️) e X vermelho grosso (❌), para os botões clássicos.
 function icoCheck() {
   return '<svg class="ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">'
@@ -73,8 +97,9 @@ function makeModal({ title, width = 520, maxHeight = '85vh' }) {
   const head = el('div', { class: 'm-head' }, [
     el('span', { text: title }),
     el('div', { class: 'm-btns' }, [
-      el('span', { title: 'Maximizar', text: '🗖' }),
-      el('span', { title: 'Fechar', text: '✖', onclick: () => close() })
+      el('span', { title: 'Minimizar', text: '_' }),
+      el('span', { title: 'Maximizar', html: '<svg viewBox="0 0 10 10" width="9" height="9"><rect x="1" y="1.5" width="8" height="7" fill="none" stroke="#333" stroke-width="1.2"/><line x1="1" y1="2.6" x2="9" y2="2.6" stroke="#333" stroke-width="1.4"/></svg>' }),
+      el('span', { title: 'Fechar', html: '<svg viewBox="0 0 10 10" width="9" height="9"><path d="M2 2 L8 8 M8 2 L2 8" stroke="#333" stroke-width="1.5"/></svg>', onclick: () => close() })
     ])
   ]);
   const root = el('div', { class: 'modal' }, [head, body, foot]);
@@ -109,20 +134,20 @@ function dragify(modal, handle) {
 function lookupField(opts = {}) {
   const input = el('input', { type: 'text', value: opts.value || '', placeholder: opts.placeholder || '' });
   if (opts.width) input.style.width = opts.width;
-  const group = el('div', { class: 'input-group' }, [input]);
+  const group = el('div', { class: 'input-group lf' }, [input]);
   (opts.extraBtns || []).forEach(b => {
     group.appendChild(el('div', { class: 'ibtn', title: b.title, text: b.icon, onclick: () => b.onclick(input) }));
   });
   if (opts.lookupTipo) {
     group.appendChild(el('div', {
-      class: 'ibtn drum', title: 'Pesquisar registro (abre a janela de busca)', text: '⚡',
+      class: 'ibtn drum', title: 'Pesquisar registro (abre a janela de busca)', html: icoDrum(),
       onclick: () => openScriptModal(opts.lookupTipo, (item) => {
         input.value = item.__display || item.codigo || item.nome || item.protocolo || '';
         if (opts.onPick) opts.onPick(item, input);
       })
     }));
   }
-  group.appendChild(el('div', { class: 'ibtn eraser', title: 'Limpar o campo e os campos vinculados', text: '🧽', onclick: () => { input.value = ''; if (opts.onClear) opts.onClear(input); } }));
+  group.appendChild(el('div', { class: 'ibtn eraser', title: 'Limpar o campo e os campos vinculados', html: icoEraser(), onclick: () => { input.value = ''; if (opts.onClear) opts.onClear(input); } }));
   return { group, input };
 }
 
@@ -229,10 +254,10 @@ async function openScriptModal(tipo, onPick) {
   // Barra de filtro: Pesquisar ▾ + campo + X + 🔍
   const campoBusca = el('input', { type: 'text', class: 'sm-search', placeholder: 'Informe um argumento de pesquisa' });
   const bar = el('div', { class: 'sm-filterbar' }, [
-    el('span', { class: 'sm-lbl', text: 'Pesquisar ▾' }),
+    el('span', { class: 'sm-lbl', html: icoFunnel() + 'Pesquisar<span class="sm-caret">▾</span>' }),
     campoBusca,
     el('span', { class: 'sm-x', title: 'Limpar', text: '✖', onclick: () => { campoBusca.value = ''; load(''); } }),
-    el('span', { class: 'sm-find', title: 'Filtrar', text: '🔍', onclick: () => load(campoBusca.value) })
+    el('span', { class: 'sm-find', title: 'Filtrar', html: '<svg viewBox="0 0 14 14" width="12" height="12"><circle cx="8.5" cy="5.5" r="3.8" fill="none" stroke="#333" stroke-width="1.6"/><line x1="5.8" y1="8.2" x2="1.8" y2="12.2" stroke="#333" stroke-width="2"/></svg>', onclick: () => load(campoBusca.value) })
   ]);
   m.body.appendChild(bar);
 
@@ -246,7 +271,7 @@ async function openScriptModal(tipo, onPick) {
     // Estado "Carregando..." (spinner) idêntico ao portal real enquanto o script retorna.
     tableWrap.innerHTML = '';
     tableWrap.appendChild(el('div', { class: 'sm-loading' }, [
-      el('span', { class: 'sm-spinner' }), document.createTextNode('Carregando...')
+      el('span', { class: 'sm-loading-box' }, [el('span', { class: 'sm-spinner' }), document.createTextNode('Carregando...')])
     ]));
     let rows = [];
     try { rows = await API.lookup(tipo, q); } catch (e) { /* ignore */ }
@@ -341,4 +366,4 @@ function confirmModal(title, message, onYes) {
   ]));
 }
 
-window.UI = { el, toast, overlay, makeModal, lookupField, openLookupPop, openScriptModal, confirmModal, icoCheck, icoX, loadingBox, progressOverlay };
+window.UI = { el, toast, overlay, makeModal, lookupField, openLookupPop, openScriptModal, confirmModal, icoCheck, icoX, icoClip, icoDrum, icoEraser, loadingBox, progressOverlay };
