@@ -902,3 +902,49 @@ table.cl-grid td.cl-vazio { color: #777; text-align: center; cursor: default; }
 .modal.bsfin-modal .m-foot, .modal.bsfin-modal .m-foot * {
   font-family: Tahoma, Arial, sans-serif !important; font-size: 11px !important;
 }
+
+
+/* =====================================================================================
+   v1.37 — Seletor universal: TUDO dentro do corpo do formulário em Georgia 12px.
+   Especificidade alta (html body .modal...) para vencer qualquer regra anterior.
+   ===================================================================================== */
+html body .modal.bsfin-modal .modal-bsfin-content,
+html body .modal.bsfin-modal .modal-bsfin-content * {
+  font-family: Georgia, serif !important;
+  font-size: 12px !important;
+}
+html body .modal.bsfin-modal .m-head, html body .modal.bsfin-modal .m-head *,
+html body .modal.bsfin-modal .m-foot, html body .modal.bsfin-modal .m-foot * {
+  font-family: Tahoma, Arial, sans-serif !important;
+  font-size: 11px !important;
+}
+
+
+/* =====================================================================================
+   v1.37 — Tela Novo Chamado: Georgia em seções, labels, campos, editor e tabela
+   "Responder Formulários". Tahoma só nos botões (Confirmar/Cancelar/Anexos) e na
+   barra de ferramentas do editor.
+   ===================================================================================== */
+html body #content .novo-chamado,
+html body #content .novo-chamado *:not(svg):not(text):not(path):not(rect):not(circle):not(ellipse):not(line):not(g) {
+  font-family: Georgia, serif !important;
+}
+html body #content .novo-chamado .panel-head .sec-name,
+html body #content .novo-chamado .panel-head .req { font-size: 12px !important; }
+html body #content .novo-chamado label, html body #content .novo-chamado input,
+html body #content .novo-chamado select, html body #content .novo-chamado option,
+html body #content .novo-chamado .form-grid th, html body #content .novo-chamado .form-grid td,
+html body #content .novo-chamado .form-grid a, html body #content .novo-chamado .proto { font-size: 12px !important; }
+html body #content .novo-chamado .desc-editor, html body #content .novo-chamado .desc-editor * { font-size: 13px !important; }
+html body #content .novo-chamado .desc-hint { font-size: 11px !important; }
+html body #content .novo-chamado.novo-chamado.novo-chamado.novo-chamado.novo-chamado.novo-chamado.novo-chamado.novo-chamado :is(button, button *, .desc-toolbar, .desc-toolbar *) {
+  font-family: Tahoma, Arial, sans-serif !important; font-size: 11px !important;
+}
+/* Editor: herda Georgia, mas respeita a fonte escolhida no [GEORGIA ▾] (<font face>) */
+html body #content .novo-chamado .desc-editor * { font-family: inherit !important; }
+html body #content .novo-chamado .desc-editor font[face="Arial"] { font-family: Arial, sans-serif !important; }
+html body #content .novo-chamado .desc-editor font[face="Tahoma"] { font-family: Tahoma, sans-serif !important; }
+html body #content .novo-chamado .desc-editor font[face="Times New Roman"] { font-family: "Times New Roman", serif !important; }
+html body #content .novo-chamado .desc-editor font[face="Verdana"] { font-family: Verdana, sans-serif !important; }
+html body #content .novo-chamado .desc-editor font[face="Courier New"] { font-family: "Courier New", monospace !important; }
+html body #content .novo-chamado .desc-editor font[face="Georgia"] { font-family: Georgia, serif !important; }

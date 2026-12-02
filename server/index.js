@@ -32,7 +32,8 @@ export async function startServer({ userDataPath } = {}) {
 
   const app = express();
   app.use(express.json({ limit: '25mb' }));
-  app.use(express.static(WEB_DIR));
+  // Sem cache: a janela sempre carrega o CSS/JS da versão instalada.
+  app.use(express.static(WEB_DIR, { etag: false, lastModified: false, setHeaders: (res) => res.setHeader('Cache-Control', 'no-store') }));
 
   const db = getDb();
 

@@ -117,7 +117,7 @@
     opts = opts || {};
     const m = makeModal({ title: 'Carregando...', width: Math.min(1180, Math.round(window.innerWidth * 0.92)), maxHeight: '88vh' });
     m.root.classList.add('bsfin-modal');
-    m.body.classList.add('modal-bsfin-body');
+    m.body.classList.add('modal-bsfin-body', 'modal-bsfin-content');
     m.body.appendChild(el('div', { text: 'Carregando...' }));
 
     let service;
@@ -172,7 +172,7 @@
     // Textos finais (SLA, Atenção do Fechamento Fiscal, Informações Complementares) — texto simples.
     if (textoFinal.length) {
       let destino = fieldsets['Informações Complementares'];
-      if (!destino && textoFinal.some(t => t.compl)) {
+      if (!destino) {
         destino = el('fieldset', { class: 'bsfin-fs' }, [el('legend', { text: 'Informações Complementares' })]);
         m.body.appendChild(destino);
       }
@@ -180,7 +180,7 @@
       const norm = (x) => String(x || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
       const jaExibidos = (service.fields || []).filter(f => f.type === 'info').map(f => norm(f.html));
       textoFinal.filter(t => !jaExibidos.includes(norm(t.txt))).forEach(t => {
-        const alvo = (t.compl || t.strong) && destino ? destino : m.body;
+        const alvo = destino || m.body;   // nenhum texto fica solto fora de Informações Complementares
         paras(t.txt).forEach(p => { if (t.strong) p.classList.add('strong'); alvo.appendChild(p); });
       });
     }

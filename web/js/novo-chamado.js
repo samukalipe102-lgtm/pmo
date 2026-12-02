@@ -40,6 +40,7 @@
 
   async function render(root) {
     root.innerHTML = '';
+    root.classList.add('novo-chamado');
 
     const state = { serviceId: null, caminho: '' };
 
