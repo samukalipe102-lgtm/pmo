@@ -12,6 +12,7 @@
   function mount(renderFn) {
     const root = content();
     root.innerHTML = '';
+    root.classList.remove('novo-chamado'); // limpa a classe herdada de versões anteriores
     try {
       if (typeof renderFn === 'function') renderFn(root);
     } catch (e) {

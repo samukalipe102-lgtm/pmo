@@ -38,9 +38,13 @@
 
   function reqStar() { return el('span', { class: 'req', text: '*' }); }
 
-  async function render(root) {
-    root.innerHTML = '';
-    root.classList.add('novo-chamado');
+  async function render(host) {
+    // A tela vive num contêiner PRÓPRIO dentro de #content: as regras "#content .novo-chamado ..."
+    // (Georgia) só casam com um descendente — antes a classe ia no próprio #content e não casava.
+    host.innerHTML = '';
+    host.classList.remove('novo-chamado');
+    const root = el('div', { class: 'novo-chamado' });
+    host.appendChild(root);
 
     const state = { serviceId: null, caminho: '' };
 

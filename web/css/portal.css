@@ -948,3 +948,29 @@ html body #content .novo-chamado .desc-editor font[face="Times New Roman"] { fon
 html body #content .novo-chamado .desc-editor font[face="Verdana"] { font-family: Verdana, sans-serif !important; }
 html body #content .novo-chamado .desc-editor font[face="Courier New"] { font-family: "Courier New", monospace !important; }
 html body #content .novo-chamado .desc-editor font[face="Georgia"] { font-family: Georgia, serif !important; }
+
+
+/* =====================================================================================
+   v1.40 — Georgia por SELETOR DE TAG em todos os rótulos e campos (Novo Chamado, BS FIN,
+   Lista, lookups...). Especificidade (1,0,3): vence a regra legada "#content *:not(font):not(text)"
+   (1,0,2) e ".modal *:not(text)" (0,1,1). Pricing Tool, Dashboards e Teams mantêm o visual
+   moderno porque suas regras (#content .ep-root * etc.) são mais específicas (1,1,0).
+   Botões e barras de título continuam em Tahoma.
+   ===================================================================================== */
+html body :is(#content, #modal-root, #toast-root) :is(label, legend, input, select, option, textarea),
+html body .lookup-pop :is(label, legend, input, select, option, textarea),
+html body :is(#content, #modal-root) .novo-chamado :is(label, span, select, input, textarea, td, th, legend),
+html body #modal-root .modal-bsfin-content :is(label, span, legend, select, input, textarea, td, th) {
+  font-family: Georgia, "Times New Roman", serif !important;
+  font-size: 12px !important;
+}
+html body :is(#content, #modal-root) :is(input, textarea)::placeholder,
+html body .lookup-pop :is(input, textarea)::placeholder {
+  font-family: Georgia, "Times New Roman", serif !important;
+  font-size: 12px !important;
+}
+/* Exceções explícitas: botões/toolbar do editor do Novo Chamado e o editor de descrição */
+html body #content .novo-chamado.novo-chamado.novo-chamado :is(button, button *, .desc-toolbar, .desc-toolbar *) {
+  font-family: Tahoma, Arial, sans-serif !important; font-size: 11px !important;
+}
+html body #content .novo-chamado .desc-editor span { font-size: 13px !important; font-family: inherit !important; }
