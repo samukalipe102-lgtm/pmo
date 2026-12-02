@@ -51,6 +51,7 @@ function migrate() {
   addCols('demandas_recebidas', [['opp_line_item', 'TEXT'], ['projeto_pep_id', 'INTEGER']]);
   // chat_mensagens: flag de leitura (para badge de não lidas).
   addCols('chat_mensagens', [['lida', 'INTEGER DEFAULT 1']]);
+  addCols('colaboradores_lideranca', [['codigo', 'TEXT']]);
 }
 
 function createSchema() {

@@ -151,8 +151,8 @@ export function listarCanais() {
 
 export function contatos(q) {
   const s = String(q || '').trim().toLowerCase();
-  let rows = getDb().prepare('SELECT nome,cargo,los,sub_los,escritorio,centro_custo,email FROM colaboradores_lideranca ORDER BY nome').all();
-  if (s) rows = rows.filter(r => [r.nome, r.email, r.los, r.sub_los, r.escritorio, r.cargo].some(v => String(v || '').toLowerCase().includes(s)));
+  let rows = getDb().prepare('SELECT codigo,nome,cargo,los,sub_los,escritorio,centro_custo,email FROM colaboradores_lideranca ORDER BY codigo').all();
+  if (s) rows = rows.filter(r => [r.codigo, r.nome, r.email, r.los, r.sub_los, r.escritorio, r.cargo].some(v => String(v || '').toLowerCase().includes(s)));
   return rows;
 }
 

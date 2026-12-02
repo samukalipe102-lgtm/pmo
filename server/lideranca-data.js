@@ -48,6 +48,9 @@ export const LIDERANCA = [
   { nome: 'Thiago Martins', cargo: 'Gerente', los: 'ASSURANCE', subLos: 'ASR AUDIT', escritorio: 'PWCAI Maringá', centroCusto: 'CC3950', email: 'thiago.martins@corp.com.br' }
 ];
 
+// Código oficial da planilha: SOC-01..SOC-18 (Sócios) e GER-01..GER-19 (Gerentes), na ordem acima.
+(() => { let sc = 0, gc = 0; LIDERANCA.forEach(p => { p.codigo = p.cargo === 'Sócio' ? 'SOC-' + String(++sc).padStart(2, '0') : 'GER-' + String(++gc).padStart(2, '0'); }); })();
+
 export const SOCIOS_LID = LIDERANCA.filter(x => x.cargo === 'Sócio');
 export const GERENTES_LID = LIDERANCA.filter(x => x.cargo === 'Gerente');
 export function emailDe(nome) {

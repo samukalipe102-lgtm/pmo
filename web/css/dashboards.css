@@ -1,0 +1,120 @@
+/* Dashboards cadastrais (CAD-FIN-CADASTRODEPEPS / CAD-FIN-CADASTRODECLIENTES) — estilo PwC corporativo.
+   Seletores com #content + !important para vencer as regras legadas globais. */
+#content .db-root, #content .db-root * { font-family: Arial, Helvetica, sans-serif !important; font-size: 12px !important; box-sizing: border-box; }
+#content .db-root { height: calc(100vh - 96px); min-height: 480px; display: flex; flex-direction: column; background: #F5F5F5; color: #2D2D2D; border: 1px solid #DDDDDD; }
+#content .db-root.db-full { position: fixed; inset: 0; z-index: 200; height: 100vh; }
+#content .db-root .hidden { display: none !important; }
+#content .db-root button { cursor: pointer; }
+
+/* Barra "Dashboards / NOME" */
+#content .db-bar { height: 38px; flex: 0 0 38px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: #FFFFFF; border-bottom: 1px solid #DDDDDD; }
+#content .db-crumb, #content .db-crumb * { font-size: 13px !important; }
+#content .db-crumb-a { color: #7D7D7D; }
+#content .db-bar-acts { display: flex; align-items: center; gap: 4px; }
+#content .db-root .db-ico { width: 30px; height: 28px; border: none; background: transparent; color: #4B4B4B; font-size: 15px !important; border-radius: 4px !important; }
+#content .db-root .db-ico:hover { background: #F0F0F0; color: #D04A02; }
+#content .db-root .db-close { height: 28px; padding: 0 12px; margin-left: 8px; border: 1px solid #D04A02 !important; background: #FFFFFF; color: #D04A02; font-weight: bold; border-radius: 4px !important; }
+#content .db-root .db-close:hover { background: #D04A02; color: #FFFFFF; }
+#content .db-conf { display: flex; gap: 8px; align-items: flex-start; background: #FFF5EB; border-bottom: 1px solid #F3C49B; color: #7A3300; padding: 6px 14px; line-height: 1.4; }
+#content .db-conf-i { font-weight: bold; color: #D04A02; }
+
+#content .db-main { flex: 1; min-height: 0; display: flex; }
+#content .db-scroll { flex: 1; min-width: 0; overflow: auto; padding: 12px; }
+#content .db-page { background: #FFFFFF; border: 1px solid #E0E0E0; min-width: 980px; padding-bottom: 14px; }
+
+/* Cabeçalho do relatório */
+#content .db-head { display: grid; grid-template-columns: 160px 1fr 200px; align-items: center; padding: 12px 18px 10px; }
+#content .db-title { text-align: center; }
+#content .db-title span { display: inline-block; font-size: 22px !important; font-weight: bold; color: #2D2D2D; padding-bottom: 6px; border-bottom: 3px solid #D04A02 !important; }
+#content .db-upd { text-align: right; display: flex; flex-direction: column; gap: 2px; }
+#content .db-upd-l { color: #7D7D7D; font-size: 11px !important; text-transform: uppercase; }
+#content .db-upd-v { font-weight: bold; }
+#content .db-trail { background: #000000; color: #FFFFFF; padding: 6px 18px; font-weight: bold; letter-spacing: .2px; }
+
+/* Grade de filtros (5 colunas) */
+#content .db-fgrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 14px; padding: 14px 18px 6px; }
+#content .db-dd { position: relative; min-width: 0; }
+#content .db-dd-l { font-size: 10px !important; font-weight: bold; color: #4B4B4B; text-transform: uppercase; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#content .db-dd-b { height: 28px; border: 1px solid #C8C8C8; background: #FFFFFF; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; cursor: pointer; border-radius: 2px !important; }
+#content .db-dd-b:hover, #content .db-dd-b:focus { border-color: #D04A02; outline: none; }
+#content .db-dd-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#content .db-dd-c { color: #7D7D7D; margin-left: 6px; }
+#content .db-dd-pop { position: absolute; left: 0; top: 100%; margin-top: 2px; min-width: 100%; width: max-content; max-width: 380px; background: #FFFFFF; border: 1px solid #C8C8C8; box-shadow: 0 6px 18px rgba(0,0,0,.16) !important; z-index: 40; padding: 6px; }
+#content .db-root .db-dd-s { width: 100%; height: 26px; border: 1px solid #C8C8C8; padding: 0 6px; margin-bottom: 4px; }
+#content .db-dd-list { max-height: 260px; overflow: auto; }
+#content .db-dd-o { display: flex; align-items: center; gap: 6px; padding: 4px 6px; cursor: pointer; white-space: nowrap; }
+#content .db-dd-o:hover { background: #FFF5EB; }
+#content .db-dd-o.sel { color: #D04A02; font-weight: bold; }
+#content .db-dd-o input { accent-color: #D04A02; margin: 0; }
+#content .db-dd-none { padding: 6px; color: #7D7D7D; font-style: italic; }
+
+/* Banner de status (laranja) */
+#content .db-status { margin: 12px 18px; border: 1px solid #D04A02; }
+#content .db-status-h { background: #D04A02; color: #FFFFFF; font-weight: bold; padding: 5px 10px; letter-spacing: .4px; }
+#content .db-status-b { display: flex; gap: 8px; align-items: center; padding: 8px 10px; background: #FFFFFF; }
+#content .db-ok { font-size: 14px !important; }
+
+/* Aba sublinhada verde */
+#content .db-tabs-u { display: flex; gap: 18px; padding: 0 18px; border-bottom: 1px solid #E0E0E0; }
+#content .db-tab-u { padding: 8px 2px; font-weight: bold; color: #7D7D7D; cursor: default; }
+#content .db-tab-u.on { color: #2D2D2D; border-bottom: 3px solid #007A5E !important; }
+#content .db-area { padding: 10px 18px 0; }
+
+/* Tabelas */
+#content .db-tbl-wrap { overflow: auto; max-height: 52vh; border: 1px solid #E0E0E0; }
+#content .db-tbl { border-collapse: collapse; width: 100%; }
+#content .db-tbl th { position: sticky; top: 0; background: #2D2D2D; color: #FFFFFF; text-align: left; padding: 6px 8px; font-weight: bold; white-space: nowrap; font-size: 11px !important; }
+#content .db-tbl td { padding: 5px 8px; border-bottom: 1px solid #EEEEEE; white-space: nowrap; }
+#content .db-tbl tbody tr:nth-child(even) td { background: #FAFAFA; }
+#content .db-tbl tbody tr:hover td { background: #FFF5EB; }
+#content .db-tbl td.num { text-align: right; }
+#content .db-vazio { text-align: center !important; color: #7D7D7D; padding: 18px !important; font-style: italic; }
+#content .db-tbl-foot { padding: 5px 8px; color: #7D7D7D; background: #FAFAFA; border-top: 1px solid #E0E0E0; position: sticky; left: 0; }
+#content .db-link { color: #D04A02; font-weight: bold; text-decoration: none; }
+#content .db-link:hover { text-decoration: underline; }
+
+/* Barra de filtros dos clientes */
+#content .db-cbar { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr 1.2fr auto; gap: 10px; align-items: end; padding: 14px 18px 8px; }
+#content .db-search { position: relative; }
+#content .db-search-ico { position: absolute; left: 8px; top: 6px; font-size: 13px !important; }
+#content .db-root .db-search-in { width: 100%; height: 28px; border: 1px solid #C8C8C8; padding: 0 8px 0 30px; font-weight: bold; }
+#content .db-root .db-search-in::placeholder { color: #9A9A9A; font-weight: bold; font-size: 11px !important; }
+#content .db-root .db-search-in:focus { outline: none; border-color: #D04A02; }
+#content .db-root .db-btn-limpar { height: 28px; padding: 0 14px; border: 1px solid #2D2D2D !important; background: #FFFFFF; font-weight: bold; border-radius: 14px !important; }
+#content .db-root .db-btn-limpar:hover { background: #2D2D2D; color: #FFFFFF; }
+
+/* Abas arredondadas laranja/branco */
+#content .db-pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 18px 4px; }
+#content .db-root .db-pill { height: 30px; padding: 0 16px; border: 1px solid #D04A02 !important; background: #FFFFFF; color: #D04A02; font-weight: bold; border-radius: 15px !important; font-size: 11px !important; }
+#content .db-root .db-pill:hover { background: #FFF5EB; }
+#content .db-root .db-pill.on { background: #D04A02; color: #FFFFFF; }
+
+/* ONE PAGE */
+#content .db-op-info { display: flex; align-items: center; gap: 8px; color: #4B4B4B; margin: 4px 0 10px; }
+#content .db-root .db-op-sel { height: 26px; border: 1px solid #C8C8C8; min-width: 280px; }
+#content .db-onepage { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+#content .db-card { border: 1px solid #D6D6D6; background: #FFFFFF; padding: 0 0 8px; }
+#content .db-card-h { background: #F5F5F5; border-bottom: 2px solid #D04A02 !important; padding: 7px 12px; font-weight: bold; letter-spacing: .3px; }
+#content .db-card-h-solo { margin-top: 14px; border: 1px solid #D6D6D6; border-bottom: 2px solid #D04A02 !important; }
+#content .db-card-sub { margin: 10px 12px 2px; padding-top: 8px; border-top: 1px solid #E5E5E5; font-weight: bold; color: #D04A02; letter-spacing: .3px; }
+#content .db-kv { display: grid; grid-template-columns: 210px 1fr; gap: 10px; padding: 5px 12px; border-bottom: 1px dotted #EEEEEE; }
+#content .db-k { color: #7D7D7D; text-transform: uppercase; font-size: 11px !important; font-weight: bold; }
+#content .db-v { font-weight: bold; word-break: break-word; }
+#content .db-v.db-red { color: #E0301E; }
+
+/* Painel lateral direito "Filtros" (recolhível) */
+#content .db-fpanel { width: 250px; flex: 0 0 250px; background: #FFFFFF; border-left: 1px solid #DDDDDD; display: flex; flex-direction: column; transition: width .15s; }
+#content .db-fpanel.closed { width: 34px; flex-basis: 34px; }
+#content .db-fpanel.closed .db-fp-body, #content .db-fpanel.closed .db-fp-head b { display: none; }
+#content .db-fp-head { height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 12px; border-bottom: 1px solid #EEEEEE; }
+#content .db-fp-head b { font-size: 14px !important; }
+#content .db-root .db-ftoggle { width: 22px; height: 22px; border: none; background: transparent; color: #4B4B4B; }
+#content .db-fp-body { flex: 1; overflow: auto; padding: 8px 10px; }
+#content .db-fp-sec { font-weight: bold; color: #7D7D7D; font-size: 11px !important; margin-bottom: 6px; text-transform: uppercase; }
+#content .db-fp-none { color: #9A9A9A; font-style: italic; }
+#content .db-fp-card { border: 1px solid #E0E0E0; background: #FAFAFA; padding: 6px 8px; margin-bottom: 6px; }
+#content .db-fp-k { display: flex; justify-content: space-between; font-weight: bold; font-size: 11px !important; }
+#content .db-fp-x { cursor: pointer; color: #7D7D7D; }
+#content .db-fp-x:hover { color: #E0301E; }
+#content .db-fp-v { color: #D04A02; margin-top: 2px; word-break: break-word; }
+#content .db-root .db-btn-clear { width: 100%; height: 26px; border: 1px solid #C8C8C8; background: #FFFFFF; margin-top: 4px; }

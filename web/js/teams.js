@@ -290,12 +290,12 @@
       let rows = [];
       try { rows = await API.teamsContatos(inp.value); } catch (e) { toast(e.message, 'err'); }
       lista.innerHTML = '';
-      lista.appendChild(el('div', { class: 'tm-sec', text: rows.length + ' colaborador(es) — base colaboradores_lideranca' }));
+      lista.appendChild(el('div', { class: 'tm-sec', text: rows.length + ' colaborador(es) — Base_Contatos_Socios_e_Gerentes_PMO (SOC-01..18 / GER-01..19)' }));
       rows.forEach(p => lista.appendChild(el('div', { class: 'tm-novo-it', 'data-nome': p.nome, onclick: () => abrirComPessoa(p.nome) }, [
         avatar(p.nome, 32),
         el('div', { class: 'tm-item-tx' }, [
           el('div', { class: 'tm-item-n', text: p.nome }),
-          el('div', { class: 'tm-sub', text: [p.cargo, p.email].filter(Boolean).join(' • ') }),
+          el('div', { class: 'tm-sub', text: [p.codigo, p.cargo, p.email].filter(Boolean).join(' • ') }),
           el('div', { class: 'tm-sub', text: [p.los, p.sub_los, p.escritorio].filter(Boolean).join(' • ') })
         ])
       ])));

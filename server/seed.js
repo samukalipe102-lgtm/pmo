@@ -38,9 +38,9 @@ function liderPorSemente(cargo, seed) {
 // com EXATAMENTE os mesmos nomes/e-mails/escritórios da planilha oficial (idempotente).
 export function seedPessoas() {
   const db = getDb();
-  const insL = db.prepare(`INSERT INTO colaboradores_lideranca (nome,cargo,los,sub_los,escritorio,centro_custo,email)
-    VALUES (?,?,?,?,?,?,?)
-    ON CONFLICT(nome) DO UPDATE SET cargo=excluded.cargo, los=excluded.los, sub_los=excluded.sub_los,
+  const insL = db.prepare(`INSERT INTO colaboradores_lideranca (nome,cargo,los,sub_los,escritorio,centro_custo,email,codigo)
+    VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(nome) DO UPDATE SET codigo=excluded.codigo, cargo=excluded.cargo, los=excluded.los, sub_los=excluded.sub_los,
       escritorio=excluded.escritorio, centro_custo=excluded.centro_custo, email=excluded.email`);
   const upS = db.prepare(`INSERT INTO socios (nome,email,escritorio) VALUES (?,?,?)
     ON CONFLICT(nome) DO UPDATE SET email=excluded.email, escritorio=excluded.escritorio`);
@@ -48,10 +48,16 @@ export function seedPessoas() {
     ON CONFLICT(nome) DO UPDATE SET email=excluded.email, escritorio=excluded.escritorio`);
   const tx = db.transaction(() => {
     LIDERANCA.forEach(p => {
-      insL.run(p.nome, p.cargo, p.los, p.subLos, p.escritorio, p.centroCusto, p.email);
+      insL.run(p.nome, p.cargo, p.los, p.subLos, p.escritorio, p.centroCusto, p.email, p.codigo);
       if (p.cargo === 'Sócio') upS.run(p.nome, p.email, p.escritorio);
       else upG.run(p.nome, p.email, p.escritorio);
     });
+    // EXCLUSIVIDADE: remove qualquer pessoa fora da planilha oficial (37 = SOC-01..18 + GER-01..19).
+    const nomes = LIDERANCA.map(p => p.nome);
+    const ph = nomes.map(() => '?').join(',');
+    db.prepare(`DELETE FROM colaboradores_lideranca WHERE nome NOT IN (${ph})`).run(...nomes);
+    db.prepare(`DELETE FROM socios WHERE nome NOT IN (${ph})`).run(...nomes);
+    db.prepare(`DELETE FROM gerentes WHERE nome NOT IN (${ph})`).run(...nomes);
   });
   tx();
 }

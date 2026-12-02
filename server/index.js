@@ -72,14 +72,14 @@ export async function startServer({ userDataPath } = {}) {
     else if (tipo === 'socios') {
       // FONTE ÚNICA: apenas os colaboradores oficiais (colaboradores_lideranca) — nunca nomes avulsos
       // de projetos/clientes (que vinham sem LoS/Sub-LoS e poluíam a grade).
-      rows = db.prepare(`SELECT nome, email, escritorio, centro_custo, los, sub_los
+      rows = db.prepare(`SELECT codigo, nome, email, escritorio, centro_custo, los, sub_los
         FROM colaboradores_lideranca WHERE cargo='Sócio' ORDER BY nome`).all()
-        .map(r => ({ nome: r.nome, socio: r.nome, valor: r.nome, email: r.email, escritorio: r.escritorio, centro_custo: r.centro_custo, los: r.los, sub_los: subLosDisplay(r.los, r.sub_los, r.escritorio), sub_los_raw: r.sub_los, funcao: '-', area: funcaoDeArea(r.los, r.sub_los) }));
+        .map(r => ({ codigo: r.codigo, nome: r.nome, socio: r.nome, valor: r.nome, email: r.email, escritorio: r.escritorio, centro_custo: r.centro_custo, los: r.los, sub_los: subLosDisplay(r.los, r.sub_los, r.escritorio), sub_los_raw: r.sub_los, funcao: '-', area: funcaoDeArea(r.los, r.sub_los) }));
     }
     else if (tipo === 'gerentes') {
-      rows = db.prepare(`SELECT nome, email, escritorio, centro_custo, los, sub_los
+      rows = db.prepare(`SELECT codigo, nome, email, escritorio, centro_custo, los, sub_los
         FROM colaboradores_lideranca WHERE cargo='Gerente' ORDER BY nome`).all()
-        .map(r => ({ nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email, escritorio: r.escritorio, centro_custo: r.centro_custo, los: r.los, sub_los: subLosDisplay(r.los, r.sub_los, r.escritorio), sub_los_raw: r.sub_los, funcao: '-', area: funcaoDeArea(r.los, r.sub_los) }));
+        .map(r => ({ codigo: r.codigo, nome: r.nome, gerente: r.nome, valor: r.nome, email: r.email, escritorio: r.escritorio, centro_custo: r.centro_custo, los: r.los, sub_los: subLosDisplay(r.los, r.sub_los, r.escritorio), sub_los_raw: r.sub_los, funcao: '-', area: funcaoDeArea(r.los, r.sub_los) }));
     }
     else if (tipo === 'centrosCusto') rows = CENTROS_CATALOGO.map(c => ({ nome: c.codigo, valor: c.codigo, descricao: c.desc, __display: c.codigo }));
     else if (tipo === 'escritorios') rows = ESCRITORIOS_OFICIAIS.map(e => ({
@@ -361,9 +361,9 @@ export async function startServer({ userDataPath } = {}) {
         tipoPep: r.tipo === 'projeto' ? 'Projeto' : 'PEP', subTipo: ({ pep_principal: 'Principal', pep_apoio: 'Apoio', pep_espelho: 'Espelho' })[r.tipo] || '-',
         tipoReconhecimento: /^PI/.test(r.codigo) ? 'PI - Projeto Interno' : 'PC - Projeto Cobrável',
         empresa: r.empresa ? r.empresa + ' - ' + (ent[r.empresa] || '') : '',
-        projectOwner: pai.socio || '', projectManager: pai.gerente || '', socioPep: r.socio || '', diretorPep: '-', gerentePep: r.gerente || '',
+        projectOwner: pai.socio || '', projectManager: pai.gerente || '', socioPep: r.socio || '', diretorPep: '', gerentePep: r.gerente || '',
         opportunityId: r.opportunity_id || '', clCcProj: r.centro_custo || '', los: [r.los, r.sub_los].filter(Boolean).join(' / '),
-        work: r.escritorio || '', produto: 'Local', nPtool: r.pricing_tool_id || '', cliente: r.cliente || '', bp: r.bp || '',
+        work: r.escritorio || '', produto: '', nPtool: r.pricing_tool_id || '', cliente: r.cliente || '', bp: r.bp || '',
         nomeProjeto: r.nome_projeto || '', valorBruto: r.valor_bruto, dataAbertura: r.vigencia_inicio || r.criado_em, dataFimPrevista: r.vigencia_fim || '',
         protocolo: r.protocolo || ''
       };
