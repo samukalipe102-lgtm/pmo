@@ -117,6 +117,7 @@
     opts = opts || {};
     const m = makeModal({ title: 'Carregando...', width: Math.min(1180, Math.round(window.innerWidth * 0.92)), maxHeight: '88vh' });
     m.root.classList.add('bsfin-modal');
+    m.body.classList.add('modal-bsfin-body');
     m.body.appendChild(el('div', { text: 'Carregando...' }));
 
     let service;

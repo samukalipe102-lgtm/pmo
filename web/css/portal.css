@@ -875,3 +875,30 @@ table.cl-grid td.cl-vazio { color: #777; text-align: center; cursor: default; }
 .cl-reg { margin-right: 8px; }
 .cl-pesq { display: inline-flex; align-items: center; }
 .cl-busca { width: 150px; height: 18px !important; }
+
+
+/* =====================================================================================
+   v1.36 — Georgia em 100% do corpo dos formulários (labels, legendas, textos E valores
+   digitados em inputs/selects/textareas). Tahoma só na barra de título e no rodapé.
+   ===================================================================================== */
+.modal.bsfin-modal .modal-bsfin-body,
+.modal.bsfin-modal .modal-bsfin-body fieldset,
+.modal.bsfin-modal .modal-bsfin-body legend,
+.modal.bsfin-modal .modal-bsfin-body label,
+.modal.bsfin-modal .modal-bsfin-body span:not(.help-q),
+.modal.bsfin-modal .modal-bsfin-body p,
+.modal.bsfin-modal .modal-bsfin-body a,
+.modal.bsfin-modal .modal-bsfin-body div,
+.modal.bsfin-modal .modal-bsfin-body input,
+.modal.bsfin-modal .modal-bsfin-body select,
+.modal.bsfin-modal .modal-bsfin-body option,
+.modal.bsfin-modal .modal-bsfin-body textarea {
+  font-family: Georgia, "Times New Roman", serif !important;
+  font-size: 12px !important;
+}
+.modal.bsfin-modal .modal-bsfin-body input::placeholder,
+.modal.bsfin-modal .modal-bsfin-body textarea::placeholder { font-family: Georgia, "Times New Roman", serif !important; }
+.modal.bsfin-modal .m-head, .modal.bsfin-modal .m-head *,
+.modal.bsfin-modal .m-foot, .modal.bsfin-modal .m-foot * {
+  font-family: Tahoma, Arial, sans-serif !important; font-size: 11px !important;
+}
