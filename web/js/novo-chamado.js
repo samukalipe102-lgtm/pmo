@@ -155,40 +155,97 @@
 
     // ---- Painel 3: Título/Descrição ----
     const tituloInput = el('input', { type: 'text', class: 'ff' });
-    const descDiv = el('div', {
-      contenteditable: 'true',
-      style: 'height:150px; background:#fff; border:1px solid #A8A8A8; padding:6px; overflow:auto;'
-    });
+    const descDiv = el('div', { class: 'desc-editor', contenteditable: 'true' });
 
-    function cmd(c, v) { descDiv.focus(); document.execCommand(c, false, v || null); }
-    // Ícones limpos (sem borda de botão) sobre a barra cinza do editor.
-    const tbBtn = (label, title, onclick) => el('span', { class: 'tb-ico', title, text: label, onclick: (e) => { e.preventDefault(); onclick(); } });
-    // Select de fonte GEORGIA à esquerda.
-    const fonteSel = el('select', { class: 'tb-font', title: 'Fonte' }, ['Georgia', 'Arial', 'Tahoma', 'Times New Roman', 'Verdana'].map(f => el('option', { value: f, text: f.toUpperCase() })));
+    // ===== Barra de edição clássica do editor legado =====
+    // Guarda a seleção do editor para os botões (o clique na barra tira o foco do texto).
+    let selSalva = null;
+    const salvarSel = () => { const s = window.getSelection(); if (s && s.rangeCount && descDiv.contains(s.anchorNode)) selSalva = s.getRangeAt(0).cloneRange(); };
+    descDiv.addEventListener('keyup', salvarSel); descDiv.addEventListener('mouseup', salvarSel); descDiv.addEventListener('blur', salvarSel);
+    function cmd(c, v) {
+      descDiv.focus();
+      if (selSalva) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(selSalva); }
+      document.execCommand(c, false, v == null ? null : v);
+      salvarSel();
+    }
+    const SVG = (w, body) => '<svg viewBox="0 0 16 16" width="' + w + '" height="16" aria-hidden="true">' + body + '</svg>';
+    const ICO = {
+      bold: SVG(16, '<text x="3.5" y="12.5" font-family="Georgia,serif" font-weight="bold" font-size="12" fill="#222">B</text>'),
+      italic: SVG(16, '<text x="5" y="12.5" font-family="Georgia,serif" font-style="italic" font-weight="bold" font-size="12" fill="#222">I</text>'),
+      underline: SVG(16, '<text x="3.5" y="11.5" font-family="Georgia,serif" font-weight="bold" font-size="11" fill="#222">U</text><line x1="3" y1="13.8" x2="12.5" y2="13.8" stroke="#222" stroke-width="1.2"/>'),
+      sup: SVG(16, '<text x="1.5" y="13" font-family="Georgia,serif" font-weight="bold" font-size="11" fill="#222">A</text><text x="10" y="7" font-family="Arial" font-weight="bold" font-size="7" fill="#222">2</text>'),
+      sub: SVG(16, '<text x="1.5" y="11" font-family="Georgia,serif" font-weight="bold" font-size="11" fill="#222">A</text><text x="10" y="15" font-family="Arial" font-weight="bold" font-size="7" fill="#222">2</text>'),
+      fore: SVG(16, '<text x="3.5" y="11" font-family="Georgia,serif" font-weight="bold" font-size="11" fill="#222">A</text><rect x="2" y="12.5" width="12" height="3" fill="#E00000"/>'),
+      hilite: SVG(16, '<text x="0.5" y="10" font-family="Arial" font-weight="bold" font-size="8" fill="#222">ab</text><path d="M10 11 L14.5 3 L15.5 4 L11 11.5 Z" fill="#6A6A6A"/><rect x="1" y="12.5" width="14" height="3" fill="#FFF200" stroke="#C8B400" stroke-width="0.4"/>'),
+      left: SVG(16, '<g fill="#333"><rect x="2" y="3" width="12" height="1.4"/><rect x="2" y="6" width="8" height="1.4"/><rect x="2" y="9" width="12" height="1.4"/><rect x="2" y="12" width="8" height="1.4"/></g>'),
+      center: SVG(16, '<g fill="#333"><rect x="2" y="3" width="12" height="1.4"/><rect x="4" y="6" width="8" height="1.4"/><rect x="2" y="9" width="12" height="1.4"/><rect x="4" y="12" width="8" height="1.4"/></g>'),
+      right: SVG(16, '<g fill="#333"><rect x="2" y="3" width="12" height="1.4"/><rect x="6" y="6" width="8" height="1.4"/><rect x="2" y="9" width="12" height="1.4"/><rect x="6" y="12" width="8" height="1.4"/></g>'),
+      justify: SVG(16, '<g fill="#333"><rect x="2" y="3" width="12" height="1.4"/><rect x="2" y="6" width="12" height="1.4"/><rect x="2" y="9" width="12" height="1.4"/><rect x="2" y="12" width="12" height="1.4"/></g>'),
+      link: SVG(16, '<circle cx="8" cy="8" r="6.3" fill="#5B9BD5" stroke="#2E6DA4" stroke-width="0.8"/><path d="M4 5.5 C5.5 4.5 6.5 6.5 8 6 C9 5.7 8.5 3.5 10.5 4.2 C11.5 4.6 12 6 13 6.3 M5 10 C6.5 9 7.5 11.5 9 11 C10.5 10.5 10 12.8 11.5 12.5" fill="none" stroke="#8BC34A" stroke-width="1.6"/><circle cx="8" cy="8" r="6.3" fill="none" stroke="#2E6DA4" stroke-width="0.8"/>'),
+      ol: SVG(16, '<g fill="#333" font-family="Arial" font-size="4.8" font-weight="bold"><text x="0.8" y="5.2">1</text><text x="0.8" y="10">2</text><text x="0.8" y="14.8">3</text></g><g fill="#333"><rect x="5" y="3" width="10" height="1.4"/><rect x="5" y="7.8" width="10" height="1.4"/><rect x="5" y="12.6" width="10" height="1.4"/></g>'),
+      ul: SVG(16, '<g fill="#333"><circle cx="2.5" cy="3.7" r="1.3"/><circle cx="2.5" cy="8.5" r="1.3"/><circle cx="2.5" cy="13.3" r="1.3"/><rect x="5" y="3" width="10" height="1.4"/><rect x="5" y="7.8" width="10" height="1.4"/><rect x="5" y="12.6" width="10" height="1.4"/></g>'),
+      paste: SVG(16, '<rect x="2" y="2.5" width="9" height="12" fill="#C89B5A" stroke="#8A6429" stroke-width="0.8"/><rect x="4.5" y="1.3" width="4" height="2.4" fill="#BDBDBD" stroke="#777" stroke-width="0.6"/><rect x="6.5" y="6" width="8" height="9" fill="#FFFFFF" stroke="#7A7A7A" stroke-width="0.8"/><g fill="#9A9A9A"><rect x="8" y="8" width="5" height="0.9"/><rect x="8" y="10" width="5" height="0.9"/><rect x="8" y="12" width="3.5" height="0.9"/></g>'),
+      excel: SVG(16, '<rect x="5" y="1.5" width="10" height="13" fill="#FFFFFF" stroke="#1D6F42" stroke-width="0.9"/><g fill="#9FCEB3"><rect x="9" y="4" width="4.5" height="1.3"/><rect x="9" y="7" width="4.5" height="1.3"/><rect x="9" y="10" width="4.5" height="1.3"/></g><rect x="1" y="3.5" width="8.5" height="9" fill="#1D6F42"/><path d="M3 5.5 L7.5 10.5 M7.5 5.5 L3 10.5" stroke="#FFFFFF" stroke-width="1.5"/>')
+    };
+    const tbBtn = (ico, title, fn) => el('span', { class: 'tb-ico', title, html: ICO[ico], onmousedown: (e) => e.preventDefault(), onclick: (e) => { e.preventDefault(); fn(); } });
+    const sep = () => el('span', { class: 'tb-sep' });
+
+    // Fonte: select clássico [GEORGIA ▾]
+    const fonteSel = el('select', { class: 'tb-font', title: 'Fonte' }, ['Georgia', 'Arial', 'Tahoma', 'Times New Roman', 'Verdana', 'Courier New'].map(f => el('option', { value: f, text: f.toUpperCase() })));
     fonteSel.value = 'Georgia';
     fonteSel.addEventListener('change', () => cmd('fontName', fonteSel.value));
-    const sep = () => el('span', { class: 'tb-sep' });
-    const corTexto = (function () { const i = el('input', { type: 'color', class: 'tb-color tb-color-a', title: 'Cor do texto' }); i.addEventListener('input', () => cmd('foreColor', i.value)); return i; })();
-    const corRealce = (function () { const i = el('input', { type: 'color', class: 'tb-color tb-color-ab', title: 'Realce (marca-texto)', value: '#ffff00' }); i.addEventListener('input', () => cmd('hiliteColor', i.value)); return i; })();
-    // Ícone clássico de planilha Excel (X verde) no final da toolbar.
-    const excelIco = el('span', { class: 'tb-ico tb-excel', title: 'Inserir tabela (Excel)', html:
-      '<svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="2" width="14" height="12" rx="1" fill="#1D6F42"/><path d="M4.5 5 L7.5 11 M7.5 5 L4.5 11" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><rect x="9" y="4.5" width="5" height="7" fill="none" stroke="#fff" stroke-width="0.8"/></svg>',
-      onclick: (e) => { e.preventDefault(); cmd('insertHTML', '<table border="1"><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></table>'); } });
+
+    // Cores: botão principal aplica a última cor; a setinha ▾ abre a paleta clássica.
+    const PALETA = ['#000000', '#7F7F7F', '#880015', '#ED1C24', '#FF7F27', '#FFF200', '#22B14C', '#00A2E8', '#3F48CC', '#A349A4',
+      '#FFFFFF', '#C3C3C3', '#B97A57', '#FFAEC9', '#FFC90E', '#EFE4B0', '#B5E61D', '#99D9EA', '#7092BE', '#C8BFE7'];
+    function botaoCor(ico, title, comando, corInicial) {
+      let cor = corInicial;
+      const barra = () => wrap.querySelector('rect:last-of-type');
+      const aplicar = () => cmd(comando, cor);
+      const main = el('span', { class: 'tb-ico tb-color-main', title, html: ICO[ico], onmousedown: (e) => e.preventDefault(), onclick: (e) => { e.preventDefault(); aplicar(); } });
+      const pal = el('div', { class: 'tb-palette' }, PALETA.map(c => el('span', { class: 'tb-swatch', style: 'background:' + c, title: c, onmousedown: (e) => e.preventDefault(),
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); cor = c; const r = barra(); if (r) r.setAttribute('fill', c); pal.classList.remove('open'); aplicar(); } })));
+      const seta = el('span', { class: 'tb-ico tb-arrow', title: title + ' (escolher cor)', text: '▾', onmousedown: (e) => e.preventDefault(),
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); document.querySelectorAll('.tb-palette.open').forEach(x => { if (x !== pal) x.classList.remove('open'); }); pal.classList.toggle('open'); } });
+      const wrap = el('span', { class: 'tb-colorgrp' }, [main, seta, pal]);
+      return wrap;
+    }
+    document.addEventListener('click', () => document.querySelectorAll('.tb-palette.open').forEach(x => x.classList.remove('open')));
+
+    // Colar texto simples e Colar do Excel (TSV -> tabela).
+    const escHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    async function lerClipboard() {
+      try { if (navigator.clipboard && navigator.clipboard.readText) return await navigator.clipboard.readText(); } catch (_) {}
+      return prompt('Cole aqui o conteúdo (Ctrl+V) e confirme:') || '';
+    }
+    async function colar() { const t = await lerClipboard(); if (t) cmd('insertText', t); }
+    async function colarExcel() {
+      const t = await lerClipboard();
+      if (!t) return;
+      const linhas = t.replace(/\r/g, '').split('\n').filter((l, i, arr) => l !== '' || i < arr.length - 1);
+      const html = '<table class="desc-xls" border="1" cellspacing="0" cellpadding="3">' +
+        linhas.map(l => '<tr>' + l.split('\t').map(c => '<td>' + (escHtml(c) || '&nbsp;') + '</td>').join('') + '</tr>').join('') + '</table><p></p>';
+      cmd('insertHTML', html);
+    }
+
     const toolbar = el('div', { class: 'desc-toolbar' }, [
       fonteSel, sep(),
-      tbBtn('B', 'Negrito', () => cmd('bold')),
-      tbBtn('I', 'Itálico', () => cmd('italic')),
-      tbBtn('U', 'Sublinhado', () => cmd('underline')), sep(),
-      tbBtn('A▲', 'Aumentar fonte', () => cmd('fontSize', '5')),
-      tbBtn('A▼', 'Diminuir fonte', () => cmd('fontSize', '2')), sep(),
-      corTexto, corRealce, sep(),
-      tbBtn('⯇', 'Alinhar à esquerda', () => cmd('justifyLeft')),
-      tbBtn('≡', 'Centralizar', () => cmd('justifyCenter')),
-      tbBtn('⯈', 'Alinhar à direita', () => cmd('justifyRight')), sep(),
-      tbBtn('🌐', 'Link', () => { const u = prompt('URL do link:'); if (u) cmd('createLink', u); }), sep(),
-      tbBtn('1.', 'Lista numerada', () => cmd('insertOrderedList')),
-      tbBtn('•', 'Lista com marcadores', () => cmd('insertUnorderedList')), sep(),
-      excelIco
+      tbBtn('bold', 'Negrito', () => cmd('bold')),
+      tbBtn('italic', 'Itálico', () => cmd('italic')),
+      tbBtn('underline', 'Sublinhado', () => cmd('underline')), sep(),
+      tbBtn('sup', 'Sobrescrito', () => cmd('superscript')),
+      tbBtn('sub', 'Subscrito', () => cmd('subscript')), sep(),
+      botaoCor('fore', 'Cor da fonte', 'foreColor', '#E00000'),
+      botaoCor('hilite', 'Realce (marca-texto)', 'hiliteColor', '#FFF200'), sep(),
+      tbBtn('left', 'Alinhar à esquerda', () => cmd('justifyLeft')),
+      tbBtn('center', 'Centralizar', () => cmd('justifyCenter')),
+      tbBtn('right', 'Alinhar à direita', () => cmd('justifyRight')),
+      tbBtn('justify', 'Justificar', () => cmd('justifyFull')), sep(),
+      tbBtn('link', 'Inserir/Editar Link', () => { const u = prompt('Endereço do link (URL):', 'https://'); if (u && u !== 'https://') cmd('createLink', u); }), sep(),
+      tbBtn('ol', 'Lista numerada', () => cmd('insertOrderedList')),
+      tbBtn('ul', 'Lista com marcadores', () => cmd('insertUnorderedList')), sep(),
+      tbBtn('paste', 'Colar', colar),
+      tbBtn('excel', 'Colar do Excel', colarExcel)
     ]);
 
     const panel3 = panel({ req: true, html: 'Título/Descrição' }, [
@@ -198,7 +255,7 @@
       el('div', { style: 'margin-bottom:4px;' }, [el('label', { text: 'Descrição:' })]),
       toolbar,
       descDiv,
-      el('div', { style: 'font-size:10px; color:#777; margin-top:4px;', text: 'Para facilitar os trabalhos posteriores, registre um Chamado para cada solicitação.' })
+      el('div', { class: 'desc-hint', text: 'Para facilitar os trabalhos posteriores, registre um Chamado para cada solicitação.' })
     ], false, ['□']);
 
     // ---- Painel 4: Anexos (ABERTO por padrão) + upload + lista sincronizada com o modal ----

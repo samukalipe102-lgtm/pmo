@@ -1,7 +1,7 @@
 // Processo principal do Electron em CommonJS (carregado síncronamente pelo Electron).
 // O servidor embutido é ESM e é carregado via import() dinâmico — evita a fragilidade
 // de ESM-main + ASAR e garante um .exe estável.
-const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -10,6 +10,22 @@ const { pathToFileURL } = require('node:url');
 ipcMain.on('win:min', () => { if (mainWindow) mainWindow.minimize(); });
 ipcMain.on('win:max', () => { if (mainWindow) mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize(); });
 ipcMain.on('win:close', () => { if (mainWindow) mainWindow.close(); });
+
+// Escala clássica: o portal legado foi desenhado para ~1366x768/1440x900. Em Full HD (1920) aplica
+// zoom 1.15 para manter o mesmo peso visual (barras, menus, inputs e botões ocupando a tela cheia).
+// Usa o zoom nativo do Chromium (não CSS zoom), que reduz a viewport em px CSS e mantém 100vw/100vh corretos.
+function zoomClassico() {
+  try {
+    const w = screen.getPrimaryDisplay().workAreaSize.width;
+    if (w >= 1800) return 1.15;
+    if (w >= 1500) return 1.05;
+  } catch (_) {}
+  return 1.0;
+}
+function aplicarZoom() {
+  if (!mainWindow) return;
+  try { mainWindow.webContents.setZoomFactor(zoomClassico()); } catch (_) {}
+}
 
 let mainWindow = null;
 let serverInfo = null;
@@ -86,6 +102,8 @@ async function createWindow() {
     log('Servidor no ar na porta ' + serverInfo.port);
     await mainWindow.loadURL(`http://127.0.0.1:${serverInfo.port}/`);
     try { if (!mainWindow.isMaximized()) mainWindow.maximize(); } catch (_) {}
+    aplicarZoom();
+    mainWindow.webContents.on('did-finish-load', aplicarZoom);
     if (isDev) mainWindow.webContents.openDevTools({ mode: 'detach' });
   } catch (err) {
     const msg = (err && (err.stack || err.message)) ? String(err.stack || err.message) : String(err);
