@@ -793,3 +793,85 @@ fieldset, legend, label, input, select, textarea, button { font-size: 11px !impo
 .modal .m-head .m-btns span:hover { background: #FFFFFF !important; border-color: #7F7F7F !important; }
 /* [❐] maximiza a janela na área útil e restaura ao clicar de novo */
 .modal.m-max { left: 0 !important; top: 0 !important; transform: none !important; width: 100vw !important; max-width: 100vw !important; height: 100vh !important; max-height: 100vh !important; }
+
+
+/* =====================================================================================
+   REGRA MESTRA DE TIPOGRAFIA (v1.34)
+   A) Serifada (Times New Roman 12px): 100% do texto interno dos formulários BS FIN,
+      editor da Descrição + aviso, e corpo/trâmites do Chamado Aberto.
+   B) Tahoma 11px: todo o resto (barras, abas, menus, títulos de janela, inputs, selects,
+      botões, janelas de busca e grid da Lista de Chamados).
+   ===================================================================================== */
+.modal.bsfin-modal .m-body *:not(input):not(select):not(textarea):not(button):not(option):not(svg):not(text):not(path):not(rect):not(circle):not(ellipse):not(line):not(g):not(.help-q) {
+  font-family: "Times New Roman", Georgia, serif !important; font-size: 12px !important;
+}
+.modal.bsfin-modal .m-body { color: #222222; }
+.modal.bsfin-modal .m-body button, .modal.bsfin-modal .m-body button *,
+.modal.bsfin-modal .m-body input, .modal.bsfin-modal .m-body select, .modal.bsfin-modal .m-body textarea,
+.modal.bsfin-modal .m-body option, .modal.bsfin-modal .m-foot, .modal.bsfin-modal .m-foot *,
+.modal.bsfin-modal .m-head, .modal.bsfin-modal .m-head * {
+  font-family: Tahoma, Arial, sans-serif !important; font-size: 11px !important;
+}
+.modal.bsfin-modal .m-head > span { font-weight: bold !important; color: #333 !important; }
+#content .desc-hint { font-family: "Times New Roman", Georgia, serif !important; font-size: 12px !important; color: #444 !important; }
+#content .desc-editor, #content .cd-content, #content .cd-content * { font-family: "Times New Roman", Georgia, serif !important; font-size: 13px !important; }
+#content .cd-log, #content .cd-log * { font-family: "Times New Roman", Georgia, serif !important; font-size: 12px !important; }
+
+/* Log de trâmites/chat (abaixo da barra Trâmite X de Y) */
+.cd-log { background: #FFFFFF; border: 1px solid #C5C5C5; border-top: none; padding: 6px 8px; min-height: 60px; max-height: 160px; overflow-y: auto; }
+.cd-log-row { color: #003399 !important; line-height: 1.45; }
+
+/* ---------- Barra laranja do Portal ---------- */
+.pc-orangebar { background: #F26522 !important; padding: 4px 6px !important; gap: 8px !important; }
+.pc-ob-btn { background: #F7941D !important; border: 1px solid #E07B0C !important; color: #FFFFFF !important; font-weight: bold !important; padding: 3px 9px !important; text-transform: uppercase; }
+.pc-ob-btn:hover { background: #FBA63A !important; }
+.pc-ob-search { position: relative; }
+.pc-ob-search .pc-busca { width: 420px !important; height: 22px !important; background: #FFD200 !important; border: 1px solid #D9A800 !important; color: #3A2E00 !important; font-weight: bold; padding: 0 44px 0 8px !important; }
+.pc-ob-search .pc-busca::placeholder { color: #6B5C1E !important; font-weight: bold; }
+.pc-ob-search .pc-ob-gear { display: inline-flex; align-items: center; }
+.pc-ob-search .pc-ob-lupa { display: inline-flex; align-items: center; margin-left: -24px; cursor: pointer; }
+
+/* ---------- Menu lateral clássico (Lista de Chamados / Chamado Aberto) ---------- */
+.ms-side { width: 205px; flex: 0 0 205px; background: #EFEFEF; border-right: 1px solid #BFBFBF; align-self: stretch; }
+.ms-head { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(#EAEAEA, #D6D6D6); border-bottom: 1px solid #BFBFBF; padding: 4px 6px; font-weight: bold; color: #222; }
+.ms-item { display: flex; justify-content: space-between; align-items: center; padding: 3px 6px; background: linear-gradient(#F6F6F6, #E6E6E6); border-bottom: 1px solid #CFCFCF; cursor: pointer; color: #222; }
+.ms-lbl { display: inline-flex; align-items: center; gap: 4px; }
+.ms-tog { width: 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #9A9A9A; background: #FAFAFA; font-size: 10px !important; font-weight: bold; color: #444; line-height: 1; }
+.ms-ir-box { display: flex; gap: 3px; padding: 4px 6px; border-bottom: 1px solid #CFCFCF; }
+.ms-ir-input { flex: 1; min-width: 0; height: 20px; }
+.ms-list { padding: 4px 0 4px 4px; }
+.ms-sinal { display: flex; align-items: center; gap: 4px; padding: 3px 2px; color: #222; cursor: pointer; }
+.ms-sinal span { font-style: normal; }
+.ms-sinal:hover span { text-decoration: underline; }
+.cd-layout > .ms-side { min-height: calc(100vh - 92px); }
+
+/* ---------- Lista de Chamados: grid clássica ---------- */
+.cl-layout { display: flex !important; gap: 0 !important; align-items: stretch !important; min-height: calc(100vh - 92px); margin: -6px; }
+.cl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #FFFFFF; }
+.cl-tabstrip { background: #DFE8F6; border-bottom: 1px solid #99BBE8; padding: 3px 4px 0; }
+.cl-tab { display: inline-block; background: #FFFFFF; border: 1px solid #99BBE8; border-bottom: none; padding: 3px 10px; font-weight: bold; color: #15428B; position: relative; top: 1px; }
+.cl-toolbar { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(#F7F7F7, #E6E6E6); border-bottom: 1px solid #C8C8C8; padding: 3px 6px; }
+.cl-tb-title { font-weight: bold; color: #15428B; }
+.cl-tb-right { display: flex; gap: 10px; align-items: center; }
+.cl-tb-item { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; color: #222; }
+.cl-tb-item i { font-style: italic; }
+.cl-tico { display: inline-flex; }
+.cl-gridwrap { flex: 1; overflow: auto; background: #FFFFFF; }
+table.cl-grid { width: 100%; border-collapse: collapse; table-layout: auto; }
+table.cl-grid th { background: linear-gradient(to bottom, #F4F4F4, #E2E2E2) !important; color: #222 !important; font-weight: normal !important;
+  border-right: 1px solid #C8C8C8; border-bottom: 1px solid #C8C8C8; padding: 4px 6px; text-align: left; white-space: nowrap; }
+table.cl-grid td { background: #FFFFFF; border-bottom: 1px solid #E5E5E5; padding: 3px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; color: #222; cursor: pointer; }
+table.cl-grid td.c { text-align: center; }
+table.cl-grid tbody tr:hover td { background: #EFF5FB; }
+table.cl-grid tbody tr.sel td { background: #DFE8F6; }
+table.cl-grid .cl-col-clip { width: 22px; text-align: center; }
+table.cl-grid td.cl-vazio { color: #777; text-align: center; cursor: default; }
+.cl-footer { display: flex; justify-content: space-between; align-items: center; background: #EFEFEF; border-top: 1px solid #C8C8C8; padding: 3px 6px; color: #222; }
+.cl-ft-left, .cl-ft-right { display: flex; align-items: center; gap: 4px; }
+.cl-footer .pg-btn { min-width: 20px; height: 18px; border: 1px solid transparent; background: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: #555; font-size: 9px !important; }
+.cl-footer .pg-btn:hover { border-color: #A6A6A6; background: linear-gradient(#FAFAFA, #E0E0E0); }
+.cl-sep { width: 0; height: 16px; border-left: 1px solid #C5C5C5; border-right: 1px solid #FFF; margin: 0 3px; }
+.cl-pg-input { width: 28px !important; height: 18px !important; text-align: center; }
+.cl-reg { margin-right: 8px; }
+.cl-pesq { display: inline-flex; align-items: center; }
+.cl-busca { width: 150px; height: 18px !important; }

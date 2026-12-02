@@ -23,87 +23,131 @@
     return { cls, text: txt };
   }
 
+  // ---------- Ícones clássicos dos Sinalizadores (SVG 16px) ----------
+  const ICO_SINAL = {
+    'Tramites Não Lidos': '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 2 V15" stroke="#7A4A2A" stroke-width="1.4"/><path d="M3.5 2.5 C6 1 8 4 11 2.5 L13 2 L11.5 6 L13 9.5 C10 11 8 8 3.5 9.5 Z" fill="#E2453C" stroke="#A42A22" stroke-width="0.7"/></svg>',
+    'Indicados como Sugestão': '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 9 L5 9 L5 15 L2 15 Z" fill="#C98A2B"/><path d="M5 9 L8 3 C9.5 3 9.5 4.5 9 6 L13.5 6 C14.5 6 14.8 7.3 14 8 C14.8 8.6 14.6 9.8 13.6 10 C14.2 10.8 13.8 11.8 12.8 12 C13.2 12.8 12.6 14 11.5 14 L5 14 Z" fill="#F2C24E" stroke="#B88415" stroke-width="0.7"/></svg>',
+    'Representado sem Distribuidor': '<svg viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="5" r="3" fill="#F0B07A" stroke="#A86A3A" stroke-width="0.6"/><path d="M4.5 4.5 C5 1.5 11 1.5 11.5 4.5 C10 3.5 6 3.5 4.5 4.5 Z" fill="#8A5A2B"/><path d="M2 15 C2 10.5 4.5 9 8 9 C11.5 9 14 10.5 14 15 Z" fill="#3A6FB8"/></svg>',
+    'Dependendo de minha Aprovação': '<svg viewBox="0 0 16 16" width="16" height="16"><circle cx="5" cy="6" r="3.8" fill="#F5C842" stroke="#B08A10" stroke-width="0.8"/><circle cx="4" cy="5" r="1.2" fill="#FFF6C8"/><path d="M8 7.5 L15 14 L13.5 15 L12.5 14 L11.5 15 L10 13.5 L11 12.5 L7 9 Z" fill="#E8B530" stroke="#B08A10" stroke-width="0.6"/></svg>',
+    'Dependendo de Aprovação': '<svg viewBox="0 0 16 16" width="16" height="16"><circle cx="5" cy="6" r="3.8" fill="#C9C9C9" stroke="#7F7F7F" stroke-width="0.8"/><circle cx="4" cy="5" r="1.2" fill="#F2F2F2"/><path d="M8 7.5 L15 14 L13.5 15 L12.5 14 L11.5 15 L10 13.5 L11 12.5 L7 9 Z" fill="#B5B5B5" stroke="#7F7F7F" stroke-width="0.6"/></svg>',
+    'Minhas Aprovações': '<svg viewBox="0 0 16 16" width="16" height="16"><circle cx="5" cy="6" r="3.8" fill="#F5C842" stroke="#B08A10" stroke-width="0.8"/><path d="M8 7.5 L15 14 L13.5 15 L12.5 14 L11.5 15 L10 13.5 L11 12.5 L7 9 Z" fill="#E8B530" stroke="#B08A10" stroke-width="0.6"/><path d="M9 3 L11 5.2 L15 1" fill="none" stroke="#2E9E3E" stroke-width="1.8"/></svg>',
+    'Chamados reprovados': '<svg viewBox="0 0 16 16" width="16" height="16"><circle cx="5" cy="6" r="3.8" fill="#F5C842" stroke="#B08A10" stroke-width="0.8"/><path d="M8 7.5 L15 14 L13.5 15 L12.5 14 L11.5 15 L10 13.5 L11 12.5 L7 9 Z" fill="#E8B530" stroke="#B08A10" stroke-width="0.6"/><path d="M9.5 1.5 L14.5 6.5 M14.5 1.5 L9.5 6.5" stroke="#D62A1E" stroke-width="1.8"/></svg>'
+  };
+  const ICO_IR = '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 2 L13 8 L4 14 Z" fill="#F2B530" stroke="#B5800F" stroke-width="0.8"/></svg>';
+  const ICO_SINALIZADORES = '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M1 4 H6 L7.5 5.5 H15 V14 H1 Z" fill="#6FA8DC" stroke="#2E6DA4" stroke-width="0.8"/><path d="M3 6 H10 L13 8 L10 10 H3 Z" fill="#E2453C"/></svg>';
+
+  // Contadores dos Sinalizadores a partir dos chamados do banco.
+  function contadores(rows) {
+    const abertos = rows.filter(r => r.status === 'Aberto').length;
+    const concl = rows.filter(r => r.status === 'Concluído').length;
+    const canc = rows.filter(r => r.status === 'Cancelado').length;
+    return {
+      'Tramites Não Lidos': abertos, 'Indicados como Sugestão': 0, 'Representado sem Distribuidor': 0,
+      'Dependendo de minha Aprovação': 0, 'Dependendo de Aprovação': 0, 'Minhas Aprovações': concl, 'Chamados reprovados': canc
+    };
+  }
+
+  // Menu lateral clássico (Menu de Opções) — usado na Lista e no Chamado Aberto.
+  function menuLateral(rows, onIr) {
+    const cont = contadores(rows || []);
+    const irInput = el('input', { type: 'text', class: 'ms-ir-input', placeholder: 'Nº do chamado' });
+    const irBox = el('div', { class: 'ms-ir-box', style: 'display:none;' }, [
+      irInput, el('button', { class: 'btn btn-classic', text: 'Ir', onclick: () => { const p = irInput.value.trim(); if (p) onIr(p); } })
+    ]);
+    irInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && irInput.value.trim()) onIr(irInput.value.trim()); });
+    const togIr = el('span', { class: 'ms-tog', text: '+' });
+    const itemIr = el('div', { class: 'ms-item' }, [el('span', { class: 'ms-lbl', html: ICO_IR + 'Ir para o Chamado' }), togIr]);
+    itemIr.addEventListener('click', () => { const ab = irBox.style.display === 'none'; irBox.style.display = ab ? '' : 'none'; togIr.textContent = ab ? '-' : '+'; if (ab) irInput.focus(); });
+    const lista = el('div', { class: 'ms-list' }, Object.keys(ICO_SINAL).map(k =>
+      el('div', { class: 'ms-sinal', html: ICO_SINAL[k] + '<span>' + k + ' (' + cont[k] + ')</span>' })));
+    const togS = el('span', { class: 'ms-tog', text: '-' });
+    const itemS = el('div', { class: 'ms-item' }, [el('span', { class: 'ms-lbl', html: ICO_SINALIZADORES + 'Sinalizadores' }), togS]);
+    itemS.addEventListener('click', () => { const ab = lista.style.display === 'none'; lista.style.display = ab ? '' : 'none'; togS.textContent = ab ? '-' : '+'; });
+    return el('div', { class: 'ms-side' }, [
+      el('div', { class: 'ms-head' }, [el('span', { text: 'Menu de Opções' }), el('span', { class: 'ms-tog', text: '«' })]),
+      itemIr, irBox, itemS, lista
+    ]);
+  }
+
+  // Data curta da grid: DD/MM/AA HH:MM
+  function dataCurta(v) {
+    if (!v) return '-';
+    const d = new Date(v);
+    if (isNaN(d)) return String(v);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${String(d.getFullYear()).slice(-2)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
   async function render(root) {
     root.innerHTML = '';
     let rows = [];
     try { rows = await API.chamados(); } catch (e) { toast('Erro: ' + e.message, 'err'); }
 
     const layout = el('div', { class: 'cl-layout' });
+    layout.appendChild(menuLateral(rows, openChamado));
 
-    // ----- Painel esquerdo: Menu de Opções -----
-    const side = el('div', { class: 'cl-side' });
-    // Bloco "Ir para o Chamado"
-    const buscaInput = el('input', { type: 'text', placeholder: 'Nº (7 dígitos)', style: 'width:120px;' });
-    const irBloco = el('div', { class: 'cl-sidebox' }, [
-      el('div', { class: 'cl-sidebox-title', text: 'Ir para o Chamado' }),
-      el('div', { class: 'cl-sidebox-body' }, [
-        buscaInput,
-        el('button', { class: 'btn', text: 'Ir', onclick: () => { const p = buscaInput.value.trim(); if (p) openChamado(p); } })
-      ])
-    ]);
-    side.appendChild(irBloco);
-    // Bloco "Sinalizadores" com contadores
-    const abertos = rows.filter(r => r.status === 'Aberto').length;
-    const concl = rows.filter(r => r.status === 'Concluído').length;
-    const canc = rows.filter(r => r.status === 'Cancelado').length;
-    const sinal = [
-      ['Tramites Não Lidos', abertos], ['Indicados como Sugestão', 0],
-      ['Dependendo de minha Aprovação', 0], ['Dependendo de Aprovação', abertos],
-      ['Minhas Aprovações', concl], ['Chamados reprovados', canc]
-    ];
-    const sinalBloco = el('div', { class: 'cl-sidebox' }, [
-      el('div', { class: 'cl-sidebox-title', text: 'Sinalizadores' }),
-      el('div', { class: 'cl-sidebox-body' }, sinal.map(([lbl, n]) =>
-        el('div', { class: 'cl-sinal' }, [el('span', { text: lbl }), el('span', { class: 'cl-sinal-badge', text: String(n) })])
-      ))
-    ]);
-    side.appendChild(sinalBloco);
-    layout.appendChild(side);
-
-    // ----- Área principal -----
     const main = el('div', { class: 'cl-main' });
-    // Barra de menus clássicos
-    const menubar = el('div', { class: 'cl-menubar' }, [
-      el('span', { class: 'cl-menu', html: 'Visão: <b>Visão Padrão</b> ▾' }),
-      el('span', { class: 'cl-menu', html: 'Filtros: <b>Nenhum Filtro</b> ▾' }),
-      el('span', { class: 'cl-menu', html: 'Status ▾' }),
-      el('span', { class: 'cl-menu', html: 'Ações ▾' })
-    ]);
-    main.appendChild(menubar);
+    // Aba superior + barra de ferramentas
+    const ico = (svg) => '<span class="cl-tico">' + svg + '</span>';
+    main.appendChild(el('div', { class: 'cl-tabstrip' }, [el('span', { class: 'cl-tab', text: 'Lista de Chamados' })]));
+    main.appendChild(el('div', { class: 'cl-toolbar' }, [
+      el('span', { class: 'cl-tb-title', text: 'Lista de Chamados' }),
+      el('div', { class: 'cl-tb-right' }, [
+        el('span', { class: 'cl-tb-item', html: ico('<svg viewBox="0 0 16 16" width="16" height="16"><rect x="1" y="3" width="11" height="9" fill="#DDEBF7" stroke="#4A7EBB"/><rect x="4" y="6" width="11" height="9" fill="#BCD6F0" stroke="#4A7EBB"/></svg>') + 'Visão: <i>Visão Padrão</i>▾' }),
+        el('span', { class: 'cl-tb-item', html: ico('<svg viewBox="0 0 16 16" width="16" height="16"><path d="M1 2 H15 L9.5 8 V14 L6.5 12.5 V8 Z" fill="#9CC9EF" stroke="#3B7FBF" stroke-width="0.9"/></svg>') + 'Filtros: <i>Nenhum Filtro</i>▾' }),
+        el('span', { class: 'cl-tb-item', html: ico('<svg viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="6" fill="#F2F2F2" stroke="#777"/><path d="M8 4 V8 L11 10" stroke="#333" stroke-width="1.3" fill="none"/></svg>') + 'Status▾' }),
+        el('span', { class: 'cl-tb-item', html: ico('<svg viewBox="0 0 16 16" width="16" height="16"><path d="M9 1 L3 9 H7.5 L6 15 L13 6 H8.5 Z" fill="#F7C325" stroke="#B58600" stroke-width="0.7"/></svg>') + 'Ações▾' })
+      ])
+    ]));
 
-    const table = el('table', { class: 'grid cl-grid' });
-    const cols = ['Título', 'Motivo Alteração Status', 'Número do Chamado', 'Status', 'Produto', 'Caminho', 'Data Abertura', 'Data de Fechamento', 'Anexos'];
-    table.appendChild(el('thead', {}, [el('tr', {}, cols.map(h => el('th', { text: h })))]));
+    // Grid clássica
+    const cols = ['Título', 'Motivo Alteração Status', 'Número do Chamado', 'Status', 'Produto', 'Caminho', 'Data Abertura', 'Data de Fechamento', ''];
+    const table = el('table', { class: 'cl-grid' });
+    table.appendChild(el('thead', {}, [el('tr', {}, cols.map((h, i) => el('th', { class: i === 8 ? 'cl-col-clip' : '', html: i === 8 ? UI.icoClip() : h })))]));
     const tbody = el('tbody');
     table.appendChild(tbody);
+    const wrap = el('div', { class: 'cl-gridwrap' }, [table]);
+    main.appendChild(wrap);
 
-    if (!rows.length) tbody.appendChild(el('tr', {}, [el('td', { colspan: String(cols.length), text: '(nenhum chamado registrado ainda)' })]));
-
-    rows.forEach(r => {
-      const statusBadge = el('span', { class: 'status-badge status-' + (r.status || '').replace(/\s/g, ''), text: r.status || '' });
-      const motivo = r.status === 'Cancelado' ? 'Cancelamento' : (r.status === 'Concluído' ? 'Conclusão' : '');
-      const nAnexos = (r.anexos_count != null ? r.anexos_count : '');
-      const tr = el('tr', {}, [
-        el('td', { text: r.titulo || '-' }),
-        el('td', { text: motivo }),
-        el('td', { text: r.protocolo }),
-        el('td', {}, [statusBadge]),
-        el('td', { text: r.produto || '' }),
-        el('td', { text: r.caminho || '' }),
-        el('td', { text: fmtDateTime(r.criado_em) }),
-        el('td', { text: r.concluido_em ? (fmtDateTime(r.concluido_em.includes('T') ? r.concluido_em : '') || r.concluido_em) : '-' }),
-        el('td', { text: '📎' })
-      ]);
-      tr.style.cursor = 'pointer';
-      tr.addEventListener('click', () => openChamado(r.protocolo));
-      tbody.appendChild(tr);
-    });
-    main.appendChild(table);
-    // paginação inferior
+    const pagInput = el('input', { type: 'text', class: 'cl-pg-input', value: '1' });
+    const infoReg = el('span', { class: 'cl-reg' });
+    const busca = el('input', { type: 'text', class: 'cl-busca' });
+    const pgBtn = (t, title) => el('span', { class: 'pg-btn', text: t, title });
     main.appendChild(el('div', { class: 'cl-footer' }, [
-      el('span', { text: 'Página 1 de 1' }),
-      el('span', { class: 'cl-menu', html: 'Pesquisar ▾' })
+      el('div', { class: 'cl-ft-left' }, [pgBtn('|◀', 'Primeira'), pgBtn('◀', 'Anterior'), el('span', { class: 'cl-sep' }),
+        document.createTextNode('Página '), pagInput, document.createTextNode(' de 1'), el('span', { class: 'cl-sep' }),
+        pgBtn('▶', 'Próxima'), pgBtn('▶|', 'Última'), el('span', { class: 'cl-sep' }),
+        el('span', { class: 'pg-btn', title: 'Atualizar', text: '🔄', onclick: () => render(root) })]),
+      el('div', { class: 'cl-ft-right' }, [infoReg,
+        el('span', { class: 'cl-pesq', html: '<svg viewBox="0 0 14 14" width="13" height="13" style="vertical-align:-2px;margin-right:3px"><path d="M1 1.5 H13 L8.3 7 V12.5 L5.7 11 V7 Z" fill="#9CC9EF" stroke="#3B7FBF" stroke-width="0.9"/></svg>Pesquisar▾' }),
+        busca,
+        el('span', { class: 'pg-btn', text: '×', title: 'Limpar', onclick: () => { busca.value = ''; desenhar(); } }),
+        el('span', { class: 'pg-btn', title: 'Pesquisar', html: '<svg viewBox="0 0 14 14" width="11" height="11"><circle cx="8.5" cy="5.5" r="3.8" fill="none" stroke="#333" stroke-width="1.6"/><line x1="5.8" y1="8.2" x2="1.8" y2="12.2" stroke="#333" stroke-width="2"/></svg>', onclick: () => desenhar() })])
     ]));
+    busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') desenhar(); });
+
+    function desenhar() {
+      tbody.innerHTML = '';
+      const q = busca.value.trim().toLowerCase();
+      const vis = rows.filter(r => !q || JSON.stringify([r.titulo, r.protocolo, r.caminho, r.status, r.produto]).toLowerCase().includes(q));
+      vis.forEach(r => {
+        const f = r.form_data || {};
+        const pep = (r.conclusao && (r.conclusao.codigoPepGerado || r.conclusao.codigoPep)) || f.codigoPep || f.numeroPep || f.pep || f.codigoElementoPep || '';
+        const titulo = (r.titulo || r.caminho || '-') + (pep ? '/' + pep : '');
+        const motivo = r.status === 'Cancelado' ? 'Cancelamento' : (r.status === 'Concluído' ? 'Conclusão' : '-');
+        const tr = el('tr', {}, [
+          el('td', { text: titulo, title: titulo }), el('td', { class: 'c', text: motivo }), el('td', { text: r.protocolo }),
+          el('td', { text: r.status || '' }), el('td', { text: r.produto || '' }), el('td', { text: r.caminho || '' }),
+          el('td', { text: dataCurta(r.criado_em) }), el('td', { class: 'c', text: r.concluido_em ? dataCurta(r.concluido_em) : '-' }),
+          el('td', { class: 'cl-col-clip', html: UI.icoClip() })
+        ]);
+        tr.addEventListener('click', () => { tbody.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); openChamado(r.protocolo); });
+        tbody.appendChild(tr);
+      });
+      if (!vis.length) tbody.appendChild(el('tr', {}, [el('td', { colspan: String(cols.length), class: 'cl-vazio', text: 'Nenhum registro encontrado.' })]));
+      infoReg.textContent = vis.length ? `1 à ${vis.length} de ${vis.length} registro(s)` : '0 registro(s)';
+    }
+    desenhar();
 
     layout.appendChild(main);
     root.appendChild(layout);
@@ -176,13 +220,8 @@
 
     // ===== Layout: menu lateral único (205px) + área principal =====
     const layout = el('div', { class: 'cd-layout' });
-    const side = el('div', { class: 'cd-side' }, [
-      el('div', { class: 'cd-side-head' }, [el('span', { text: 'Menu de Opções' }), el('span', { class: 'cd-side-tog', text: '«' })]),
-      el('div', { class: 'cd-side-item' }, [el('span', { html: '▶ Ir para o Chamado' }), el('span', { class: 'cd-side-tog', text: '+' })]),
-      el('div', { class: 'cd-side-item cd-side-grp' }, [el('span', { html: '🗂️ Sinalizadores' }), el('span', { class: 'cd-side-tog', text: '-' })]),
-      el('div', { class: 'cd-side-list' }, ['Tramites Não Lidos', 'Indicados como Sugestão', 'Representado sem Distribuidor', 'Dependendo de minha Aprovação', 'Dependendo de Aprovação', 'Minhas Aprovações', 'Chamados reprovados']
-        .map(t => el('div', { class: 'cd-side-sinal', text: t })))
-    ]);
+    let todos = []; try { todos = await API.chamados(); } catch (_) {}
+    const side = menuLateral(todos, openChamado);
     const main = el('div', { class: 'cd-main' });
     layout.appendChild(side);
     layout.appendChild(main);
@@ -283,6 +322,14 @@
       el('span', { class: 'cd-menu cd-tram-exibir', html: '🗂️ Exibir Trâmites ▾' })
     ]));
     mostrar(0);
+
+    // Log de trâmites/chat abaixo da barra: "[DD/MM/AAAA HH:MM:SS] ..." em azul #003399.
+    const log = el('div', { class: 'cd-log' });
+    const linhaLog = (ts, txt) => log.appendChild(el('div', { class: 'cd-log-row', text: '[' + ts + '] ' + txt }));
+    linhaLog(fmtDateTimeSeg(ch.criado_em), operador + ' abriu o chamado');
+    (ch.timeline || []).filter(t => t.tipo !== 'criacao').forEach(t => linhaLog(String(t.ts || '').replace(',', ''), t.descricao || t.tipo));
+    if (!aberto && ch.concluido_em) linhaLog(fmtDateTimeSeg(ch.concluido_em), 'Chamado concluído por ' + operador);
+    main.appendChild(log);
   }
 
   // Data/hora com segundos: DD/MM/AAAA HH:MM:SS (aceita ISO ou texto pt-BR já formatado).
