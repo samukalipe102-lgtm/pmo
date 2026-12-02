@@ -344,6 +344,13 @@
         const lf = lookupField({
           value: '', placeholder: f.placeholder || '', lookupTipo: lt || 'projetos', width: '260px',
           onPick: (item, input) => {
+            // Serviço 06 (Faturamento) — busca_clientes do PAGADOR: preenche EXCLUSIVAMENTE
+            // Número do Cliente + Nome do Cliente, sem tocar LoS/Sub-LoS/Escritório/Sócio/Gerente.
+            if (service.id === 6 && lt === 'clientes' && (f.key === 'cliente' || f.key === 'numeroCliente')) {
+              if (item.nome && inputs.cliente) inputs.cliente.value = item.nome;
+              if (inputs.numeroCliente) inputs.numeroCliente.value = item.bp || item.__display || item.numeroCliente || input.value;
+              return;
+            }
             autofillLinked(item, inputs);
             // Escritório oficial escolhido: já preenche a Empresa Contratada/Entity vinculada (cross-fill).
             if (lt === 'escritorios' && item.escritorio) {

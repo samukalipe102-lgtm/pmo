@@ -184,54 +184,6 @@
     layout.appendChild(main);
     root.appendChild(layout);
 
-    // Breadcrumb + título
-    main.appendChild(el('div', { class: 'cd-breadcrumb', html: 'Lista de Chamados ▶ <b>' + ch.protocolo + '</b>' }));
-    main.appendChild(el('div', { class: 'cd-title', html: '<b>' + ch.protocolo + '</b> - ' + (ch.caminho || ch.servico_nome || '') + (pep ? ' / ' + pep : '') }));
-    main.appendChild(el('div', { class: 'cd-subhead' }, [
-      el('span', { html: 'Aberto por <b>Samuel Filipe</b> em ' + fmtDateTime(ch.criado_em) + ' 📎' }),
-      el('span', { class: 'cd-subhead-right', html: 'Solicitante: <b>' + (ch.solicitante_nome || ch.solicitante_email || '—') + '</b> &nbsp;|&nbsp; Versão de Origem: <b>' + (ch.versao_origem || 'v1.0') + '</b>' })
-    ]));
-
-    // Barra de menus superiores: Registrar novo Trâmite | Chamado ▾ | Trâmites ▾ | Ações ▾
-    const dd = (label, itens) => {
-      const menu = el('div', { class: 'cd-dd-menu' }, itens.map(i => el('div', { class: 'cd-dd-item', text: i })));
-      const wrap = el('span', { class: 'cd-dd' }, [el('span', { class: 'cd-menu', text: label }), menu]);
-      wrap.addEventListener('click', (e) => { e.stopPropagation(); document.querySelectorAll('.cd-dd.open').forEach(x => { if (x !== wrap) x.classList.remove('open'); }); wrap.classList.toggle('open'); });
-      return wrap;
-    };
-    document.addEventListener('click', () => document.querySelectorAll('.cd-dd.open').forEach(x => x.classList.remove('open')));
-    main.appendChild(el('div', { class: 'cd-actionbar' }, [
-      el('span', { class: 'cd-menu cd-menu-strong', text: 'Registrar novo Trâmite' }),
-      dd('Chamado ▾', ['Detalhes', 'Visualizar Chamado', 'Iniciar Chat', 'Copiar solicitação', 'Equipamentos', 'Traduzir texto', 'Log de chamados', 'Formulários']),
-      dd('Trâmites ▾', ['Exibir Trâmites', 'Registrar novo Trâmite', 'Trâmites não lidos']),
-      dd('Ações ▾', ['Registrar novo Trâmite', 'Visualizar Anexos', 'Chamado ▶', 'Trâmites ▶'])
-    ]));
-
-    // Bloco "Informações do Chamado" em 3 colunas.
-    const statusBadge = el('span', { class: 'status-badge status-' + (ch.status || '').replace(/\s/g, ''), text: ch.status || '' });
-    const infoFs = el('fieldset', { class: 'cd-info' }, [el('legend', { text: 'Informações do Chamado' })]);
-    const isNode = (v) => v && typeof v === 'object' && typeof v.nodeType === 'number';
-    const col = (pares) => el('div', { class: 'cd-info-col' }, pares.map(([k, v]) => el('div', { class: 'cd-info-item' }, [el('span', { class: 'cd-info-k', text: k + ':' }), (isNode(v) ? v : el('span', { class: 'cd-info-v', text: v == null || v === '' ? '—' : String(v) }))])));
-    infoFs.appendChild(el('div', { class: 'cd-info-cols' }, [
-      col([['Produto', ch.produto || 'BS Finanças'], ['Responsável', 'Samuel Filipe'], ['LoS', (ch.form_data && ch.form_data.los) || '—']]),
-      col([['Caminho', ch.caminho || ch.servico_nome || '—'], ['Status', statusBadge], ['Versão de Liberação', ch.versao_origem || 'v1.0']]),
-      col([['Natureza', ch.natureza || '—'], ['Prioridade', ch.severidade || 'Média']])
-    ]));
-    main.appendChild(infoFs);
-
-    // Barra de paginação de trâmites.
-    const nTram = (ch.timeline || []).length || 1;
-    main.appendChild(el('div', { class: 'cd-tram-pager' }, [
-      el('span', { class: 'pg-btn', text: '◀◀' }), el('span', { class: 'pg-btn', text: '◀' }),
-      el('span', { class: 'pg-info', text: 'Trâmite 1 de ' + nTram }),
-      el('span', { class: 'pg-btn', text: '▶' }), el('span', { class: 'pg-btn', text: '▶▶' }),
-      el('span', { style: 'margin-left:10px;', html: 'Data: <b>' + fmtDateTime(ch.criado_em) + '</b> &nbsp; Gerador: <b>Samuel Filipe</b>' }),
-      el('span', { class: 'cd-menu', style: 'margin-left:auto;', text: 'Exibir Trâmites ▾' })
-    ]));
-
-    // Daqui em diante, os blocos de conteúdo continuam dentro de `main` (reatribui root->main abaixo).
-    root = main;
-
     // Mapa de rótulos (catálogo do serviço + humanizador).
     const labelMap = await labelMapFor(ch.servico_id);
     const rotulo = (k) => labelMap[k] || humanizeKey(k);
@@ -243,115 +195,164 @@
       return String(v);
     };
 
-    // Dados do formulário (read-only) — rótulos formais, tabela de duas colunas.
-    const fs1 = el('fieldset', {}, [el('legend', { text: 'Dados do Chamado' })]);
-    const grid = el('table', { class: 'grid' });
-    grid.appendChild(el('tr', {}, [el('th', { text: 'Campo' }), el('th', { text: 'Valor' })]));
-    grid.appendChild(el('tr', {}, [el('td', { text: 'Serviço / Caminho' }), el('td', { text: ch.servico_nome || '' })]));
-    grid.appendChild(el('tr', {}, [el('td', { text: 'Título' }), el('td', { text: ch.titulo || '' })]));
-    grid.appendChild(el('tr', {}, [el('td', { text: 'Natureza' }), el('td', { text: ch.natureza || '' })]));
-    grid.appendChild(el('tr', {}, [el('td', { text: 'Severidade' }), el('td', { text: ch.severidade || '' })]));
-    Object.entries(ch.form_data || {}).forEach(([k, v]) => {
-      if (v === '' || v == null || v === false) return; // oculta vazios/checkbox não marcado
-      grid.appendChild(el('tr', {}, [el('td', { text: rotulo(k) }), el('td', { text: fmtVal(k, v) })]));
-    });
-    fs1.appendChild(grid);
-    root.appendChild(fs1);
+    const dd = (label, itens) => {
+      const menu = el('div', { class: 'cd-dd-menu' }, itens.map(i => el('div', { class: 'cd-dd-item', html: i.html || i, onclick: i.onclick || null })));
+      const wrap = el('span', { class: 'cd-dd' }, [el('span', { class: 'cd-menu', text: label }), menu]);
+      wrap.addEventListener('click', (e) => { e.stopPropagation(); document.querySelectorAll('.cd-dd.open').forEach(x => { if (x !== wrap) x.classList.remove('open'); }); wrap.classList.toggle('open'); });
+      return wrap;
+    };
+    document.addEventListener('click', () => document.querySelectorAll('.cd-dd.open').forEach(x => x.classList.remove('open')));
 
-    // Resultado da conclusão — rótulos formais.
-    if (ch.conclusao && Object.keys(ch.conclusao).length) {
-      const fsc = el('fieldset', {}, [el('legend', { text: 'Resultado da Conclusão' })]);
-      const gc = el('table', { class: 'grid' });
-      gc.appendChild(el('tr', {}, [el('th', { text: 'Campo' }), el('th', { text: 'Valor' })]));
-      Object.entries(ch.conclusao).forEach(([k, v]) => {
-        if (k === 'servicoId') return; // não expõe id técnico
-        gc.appendChild(el('tr', {}, [el('td', { text: rotulo(k) }), el('td', { text: fmtVal(k, v) })]));
-      });
-      fsc.appendChild(gc);
-      root.appendChild(fsc);
-    }
+    const aberto = ch.status === 'Aberto';
+    const concluir = () => openConcluirModal(ch, root, protocolo);
+    const novoTramite = () => openTramiteModal(ch, root, protocolo);
+    const abrirFormulario = () => { if (window.Modals && Modals.openService) Modals.openService(ch.servico_id, { protocolo, readonly: true, prefill: ch.form_data || {} }); };
 
-    // Timeline
-    const fs2 = el('fieldset', {}, [el('legend', { text: 'Histórico / Timeline' })]);
-    const tt = el('table', { class: 'grid' });
-    tt.appendChild(el('tr', {}, [el('th', { text: 'Data' }), el('th', { text: 'Tipo' }), el('th', { text: 'Descrição' })]));
-    (ch.timeline || []).forEach(t => tt.appendChild(el('tr', {}, [el('td', { text: t.ts }), el('td', { text: t.tipo }), el('td', { text: t.descricao })])));
-    fs2.appendChild(tt);
-    root.appendChild(fs2);
+    const acoesConcluir = aberto
+      ? [{ html: '✔️ Concluir Chamado', onclick: concluir }, { html: 'Registrar novo Trâmite', onclick: novoTramite }, 'Visualizar Anexos', 'Chamado ▶', 'Trâmites ▶']
+      : ['Registrar novo Trâmite', 'Visualizar Anexos', 'Chamado ▶', 'Trâmites ▶'];
 
-    // Anexos gerados
-    const fs3 = el('fieldset', {}, [el('legend', { text: 'Anexos' })]);
-    if (!(ch.anexos || []).length) fs3.appendChild(el('div', { text: '(sem anexos)' }));
-    (ch.anexos || []).forEach(a => {
-      fs3.appendChild(el('div', {}, [
-        el('a', { href: '/api/pdf/' + a.caminho_rel, target: '_blank', text: iconeAnexo(a.nome) + ' ' + a.nome + ' (' + (a.origem || '') + ')' })
-      ]));
-    });
-    root.appendChild(fs3);
+    main.appendChild(el('div', { class: 'cd-toprow' }, [
+      el('div', { class: 'cd-breadcrumb', html: 'Lista de Chamados ▶ <b>' + ch.protocolo + '</b>' }),
+      el('div', { class: 'cd-topmenus' }, [
+        aberto ? el('span', { class: 'cd-menu cd-menu-ok', html: UI.icoCheck() + 'Concluir Chamado', onclick: concluir }) : null,
+        el('span', { class: 'cd-menu cd-menu-strong', text: 'Registrar novo Trâmite', onclick: novoTramite }),
+        dd('Chamado ▾', ['Detalhes', 'Visualizar Chamado', 'Iniciar Chat', 'Copiar solicitação', 'Equipamentos', 'Traduzir texto', 'Log de chamados', { html: 'Formulários', onclick: abrirFormulario }]),
+        dd('Trâmites ▾', [{ html: 'Registrar novo Trâmite', onclick: novoTramite }, 'Exibir Trâmites', 'Trâmites não lidos']),
+        dd('Ações ▾', acoesConcluir)
+      ])
+    ]));
 
-    // Emails
-    const fs4 = el('fieldset', {}, [el('legend', { text: 'E-mails' })]);
-    if (!(ch.emails || []).length) fs4.appendChild(el('div', { text: '(sem e-mails)' }));
-    (ch.emails || []).forEach(e => {
-      fs4.appendChild(el('div', { style: 'border-bottom:1px solid #eee; padding:3px 0;' }, [
-        el('div', { html: `<strong>[${e.direcao}]</strong> ${e.assunto || ''} — <em>${e.ts || ''}</em>` }),
-        el('div', { style: 'color:#555;', text: 'Para: ' + (e.para || '') + (e.cc ? ' | CC: ' + e.cc : '') })
-      ]));
-    });
-    root.appendChild(fs4);
+    main.appendChild(el('div', { class: 'cd-title', html: '<b>' + ch.protocolo + '</b> - ' + (ch.caminho || ch.servico_nome || '') + (pep ? ' / ' + pep : '') }));
+    main.appendChild(el('div', { class: 'cd-subhead' }, [
+      el('span', { html: 'Aberto por <b>Samuel Filipe</b> em ' + fmtDateTime(ch.criado_em) + ' 📎' }),
+      el('span', { class: 'cd-subhead-right', html: 'Solicitante: <b>' + (ch.solicitante_nome || ch.solicitante_email || '—') + '</b> &nbsp;|&nbsp; Versão de Origem: <b>' + (ch.versao_origem || 'v1.0') + '</b>' })
+    ]));
 
-    // Painel de resposta / conclusão
-    const actionWrap = el('div', { style: 'margin-top:8px;' });
-    root.appendChild(actionWrap);
+    const statusBadge = el('span', { class: 'status-badge status-' + (ch.status || '').replace(/\s/g, ''), text: ch.status || '' });
+    const isNode = (v) => v && typeof v === 'object' && typeof v.nodeType === 'number';
+    const col = (pares) => el('div', { class: 'cd-info-col' }, pares.map(([k, v]) => el('div', { class: 'cd-info-item' }, [el('span', { class: 'cd-info-k', text: k + ':' }), (isNode(v) ? v : el('span', { class: 'cd-info-v', text: v == null || v === '' ? '—' : String(v) }))])));
+    main.appendChild(el('div', { class: 'cd-info-box' }, [
+      el('div', { class: 'cd-info-legend', text: 'Informações do Chamado' }),
+      el('div', { class: 'cd-info-cols' }, [
+        col([['Produto', ch.produto || 'BS Finanças'], ['Responsável', 'Samuel Filipe'], ['LoS', (ch.form_data && ch.form_data.los) || '—']]),
+        col([['Caminho', ch.caminho || ch.servico_nome || '—'], ['Status', statusBadge], ['Versão de Liberação', ch.versao_origem || 'v1.0']]),
+        col([['Natureza', ch.natureza || '—'], ['Prioridade', ch.severidade || 'Média']])
+      ])
+    ]));
 
-    // Serviço 05 — Redistribuição de Horas: geração dos comprovantes DENTRO do app (operador).
-    const ehRedistribuicao = ch.servico_id === 5 && /redistribui/i.test(JSON.stringify(ch.form_data || {}));
-    if (ehRedistribuicao) {
-      const box = el('fieldset', {}, [el('legend', { text: 'Redistribuição de Horas — Evidências' })]);
-      box.appendChild(el('div', { style: 'color:#555; margin-bottom:6px; font-size:12px;', text: 'Gere a planilha oficial (.xlsx) e o PDF da Pricing Tool atualizada com as novas horas. Os arquivos ficam disponíveis para download e já entram no envio da resposta.' }));
-      async function gerar(msg) {
-        try {
-          const out = await API.gerarEvidencias(protocolo, { atualizarPricing: true });
-          const nomes = (out.anexos || []).map(a => a.filename);
-          toast(msg + ' ' + (out.pricingAtualizada ? '(Pricing Tool atualizada)' : '(Pricing não localizada)'), 'ok');
-          (out.anexos || []).forEach(a => { if (a.caminho_rel) window.open('/api/pdf/' + a.caminho_rel, '_blank'); });
-          renderDetail(root, protocolo); // anexos 'gerado' aparecem no checklist de resposta
-        } catch (e) { toast('Erro ao gerar evidências: ' + e.message, 'err'); }
-      }
-      box.appendChild(el('div', { class: 'btn-row' }, [
-        el('button', { class: 'btn primary', text: '📊 Gerar Planilha de Redistribuição (.xlsx)', onclick: () => gerar('Planilha gerada.') }),
-        el('button', { class: 'btn', text: '📄 Gerar Pricing Tool Atualizada (.pdf)', onclick: () => gerar('Pricing Tool atualizada gerada.') })
-      ]));
-      actionWrap.appendChild(box);
-    }
+    const nTram = (ch.timeline || []).length || 1;
+    main.appendChild(el('div', { class: 'cd-tram-pager' }, [
+      el('span', { class: 'pg-btn', text: '◀◀' }), el('span', { class: 'pg-btn', text: '◀' }),
+      el('span', { class: 'pg-info', text: 'Trâmite 1 de ' + nTram }),
+      el('span', { class: 'pg-btn', text: '▶' }), el('span', { class: 'pg-btn', text: '▶▶' }),
+      el('span', { style: 'margin-left:10px;', html: 'Data: <b>' + fmtDateTime(ch.criado_em) + '</b> &nbsp; Gerador: <b>Samuel Filipe</b>' }),
+      el('span', { class: 'cd-menu', style: 'margin-left:auto;', text: 'Exibir Trâmites ▾' })
+    ]));
 
-    if (ch.status === 'Aberto') {
-      actionWrap.appendChild(el('button', {
-        class: 'btn primary', text: '✔ Confirmar Conclusão', onclick: async () => {
-          try {
-            const out = await API.concluir(protocolo);
-            toast('Chamado concluído.', 'ok');
-            const r = out.resultado || {};
-            const msg = Object.entries(r).map(([k, v]) => k + ': ' + v).join('\n');
-            if (msg) toast('Resultado: ' + msg, 'ok');
-            // recarrega detalhe (status concluído -> painel de resposta aparece)
-            renderDetail(root, protocolo);
-          } catch (e) { toast('Erro ao concluir: ' + e.message, 'err'); }
-        }
-      }));
-      let replyShown = false;
-      actionWrap.appendChild(el('div', { style: 'margin-top:6px;' }, [
-        el('button', {
-          class: 'btn', text: '✉ Responder Solicitante', onclick: (e) => {
-            if (replyShown) return; replyShown = true; e.target.disabled = true;
-            root.appendChild(buildReplyPanel(ch, root, protocolo));
-          }
-        })
-      ]));
+    const corpo = el('div', { class: 'cd-body' });
+    if (ch.descricao) {
+      const d = el('div', { class: 'cd-desc', html: ch.descricao });
+      d.querySelectorAll('*').forEach(n => { if (n.children.length === 0 && /^\s*OBS:/i.test(n.textContent || '')) n.classList.add('cd-obs'); });
+      corpo.appendChild(d);
     } else {
-      // já concluído: mostra painel de resposta manual
-      actionWrap.appendChild(buildReplyPanel(ch, root, protocolo));
+      corpo.appendChild(el('div', { class: 'cd-desc', text: ch.titulo || ch.servico_nome || '' }));
     }
+    if ((ch.anexos || []).length) {
+      corpo.appendChild(el('div', { class: 'cd-anexos' }, [el('div', { class: 'cd-anexos-title', text: '📎 Anexos vinculados' })]
+        .concat((ch.anexos || []).map(a =>
+          el('a', { class: 'cd-anexo-link', href: a.caminho_rel ? ('/api/pdf/' + a.caminho_rel) : '#', target: '_blank', html: iconeAnexo(a.nome) + ' ' + a.nome + ' <span class="cd-anexo-org">(' + (a.origem || '') + ')</span>' })
+        ))));
+    }
+    main.appendChild(corpo);
+
+    if (!aberto && ch.conclusao && Object.keys(ch.conclusao).length) {
+      const linhas = Object.entries(ch.conclusao).filter(([k]) => k !== 'servicoId')
+        .map(([k, v]) => `<div><b>${rotulo(k)}:</b> ${fmtVal(k, v)}</div>`).join('');
+      main.appendChild(el('div', { class: 'cd-tramite' }, [
+        el('div', { class: 'cd-tramite-head', html: '✔️ Conclusão registrada — ' + fmtDateTime(ch.concluido_em) + ' • Samuel Filipe' }),
+        el('div', { class: 'cd-tramite-body', html: linhas || 'Chamado concluído.' })
+      ]));
+    }
+
+    if ((ch.timeline || []).length) {
+      const hist = el('div', { class: 'cd-hist' }, [el('div', { class: 'cd-hist-title', text: 'Histórico de Trâmites' })]);
+      (ch.timeline || []).forEach(t => hist.appendChild(el('div', { class: 'cd-hist-row', html: '<span class="cd-hist-ts">' + (t.ts || '') + '</span> <span class="cd-hist-tipo">' + (t.tipo || '') + '</span> ' + (t.descricao || '') })));
+      main.appendChild(hist);
+    }
+  }
+
+  // ---------- Modal clássico "Concluir Chamado" ----------
+  function openConcluirModal(ch, root, protocolo) {
+    const m = UI.makeModal({ title: 'Concluir Chamado ' + ch.protocolo, width: 560 });
+    m.root.classList.add('cd-modal');
+    m.body.appendChild(el('div', { class: 'cd-modal-resumo', html:
+      '<b>Protocolo:</b> ' + ch.protocolo + '<br><b>Caminho:</b> ' + (ch.caminho || ch.servico_nome || '') +
+      '<br><b>Cliente:</b> ' + ((ch.form_data && ch.form_data.cliente) || '—') }));
+    m.body.appendChild(el('div', { style: 'margin:8px 0 2px; font-weight:bold;', text: 'Parecer de conclusão:' }));
+    const parecer = el('textarea', { style: 'width:100%; height:70px;' });
+    parecer.value = 'Chamado atendido e concluído conforme a solicitação.';
+    m.body.appendChild(parecer);
+
+    const chkEmail = el('input', { type: 'checkbox' });
+    const emailBox = el('div', { class: 'cd-email-box', style: 'display:none;' });
+    const paraInp = el('input', { type: 'text', value: ch.solicitante_email || '', style: 'width:100%;' });
+    const ccInp = el('input', { type: 'text', placeholder: 'cc@exemplo.com', style: 'width:100%;' });
+    const assInp = el('input', { type: 'text', value: 'Re: ' + (ch.gmail_subject || ch.servico_nome || ('Chamado ' + ch.protocolo)), style: 'width:100%;' });
+    const fldE = (lbl, ctrl) => el('div', { class: 'row', style: 'margin:3px 0;' }, [el('div', { class: 'field', style: 'width:100%;' }, [el('label', { text: lbl, style: 'min-width:60px;' }), ctrl])]);
+    emailBox.appendChild(fldE('Para', paraInp));
+    emailBox.appendChild(fldE('CC', ccInp));
+    emailBox.appendChild(fldE('Assunto', assInp));
+    chkEmail.addEventListener('change', () => { emailBox.style.display = chkEmail.checked ? '' : 'none'; });
+    m.body.appendChild(el('label', { class: 'cd-chk', style: 'display:flex; gap:6px; align-items:center; margin-top:8px;' }, [
+      chkEmail, document.createTextNode('Enviar resposta de conclusão por e-mail ao solicitante (Gmail)')
+    ]));
+    m.body.appendChild(emailBox);
+
+    m.foot.appendChild(el('div'));
+    m.foot.appendChild(el('div', { class: 'btn-row' }, [
+      el('button', {
+        class: 'btn btn-classic', html: UI.icoCheck() + 'Concluir', onclick: async () => {
+          const done = UI.progressOverlay('Aguarde...', 'Concluindo chamado...');
+          try {
+            await API.concluir(protocolo, { parecer: parecer.value });
+            if (chkEmail.checked) { try { await API.responder(protocolo, { para: paraInp.value, cc: ccInp.value, assunto: assInp.value, corpo: parecer.value, anexosSelecionados: [] }); } catch (_) {} }
+            await done(); m.close(); toast('Chamado concluído.', 'ok'); renderDetail(root, protocolo);
+          } catch (e) { await done(); toast('Erro ao concluir: ' + e.message, 'err'); }
+        }
+      }),
+      el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => m.close() })
+    ]));
+  }
+
+  // ---------- Modal clássico "Registrar novo Trâmite" ----------
+  function openTramiteModal(ch, root, protocolo) {
+    const m = UI.makeModal({ title: 'Registrar novo Trâmite — ' + ch.protocolo, width: 560 });
+    m.root.classList.add('cd-modal');
+    const tipoSel = el('select', { style: 'width:220px;' }, [
+      el('option', { value: 'tramite', text: 'Trâmite interno' }),
+      el('option', { value: 'duvida', text: 'Dúvida ao solicitante' })
+    ]);
+    m.body.appendChild(el('div', { class: 'row', style: 'margin-bottom:6px;' }, [el('div', { class: 'field' }, [el('label', { text: 'Tipo:', style: 'min-width:60px;' }), tipoSel])]));
+    const texto = el('textarea', { style: 'width:100%; height:80px;', placeholder: 'Descreva o trâmite...' });
+    m.body.appendChild(texto);
+    const chkEmail = el('input', { type: 'checkbox' });
+    m.body.appendChild(el('label', { style: 'display:flex; gap:6px; align-items:center; margin-top:8px;' }, [chkEmail, document.createTextNode('Enviar por e-mail ao solicitante (Gmail)')]));
+    m.foot.appendChild(el('div'));
+    m.foot.appendChild(el('div', { class: 'btn-row' }, [
+      el('button', {
+        class: 'btn btn-classic', html: UI.icoCheck() + 'Registrar', onclick: async () => {
+          if (!texto.value.trim()) { toast('Descreva o trâmite.', 'err'); return; }
+          const done = UI.progressOverlay('Aguarde...', 'Registrando trâmite...');
+          try {
+            if (API.registrarTramite) await API.registrarTramite(protocolo, { tipo: tipoSel.value, texto: texto.value, email: chkEmail.checked });
+            else if (chkEmail.checked) await API.responder(protocolo, { para: ch.solicitante_email || '', assunto: 'Trâmite — ' + ch.protocolo, corpo: texto.value, anexosSelecionados: [] });
+            await done(); m.close(); toast('Trâmite registrado.', 'ok'); renderDetail(root, protocolo);
+          } catch (e) { await done(); toast('Erro: ' + e.message, 'err'); }
+        }
+      }),
+      el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => m.close() })
+    ]));
   }
 
   // ---------- Painel de resposta manual via Gmail ----------

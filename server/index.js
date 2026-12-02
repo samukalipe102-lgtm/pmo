@@ -327,6 +327,18 @@ export async function startServer({ userDataPath } = {}) {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // Registrar novo Trâmite (grava um evento na timeline do chamado).
+  app.post('/api/chamados/:protocolo/tramite', (req, res) => {
+    const p = req.params.protocolo;
+    const b = req.body || {};
+    const ch = db.prepare('SELECT protocolo FROM chamados WHERE protocolo=?').get(p);
+    if (!ch) return res.status(404).json({ error: 'Chamado não encontrado' });
+    const tipo = b.tipo === 'duvida' ? 'tramite_duvida' : 'tramite';
+    const txt = String(b.texto || '').trim() || '(trâmite sem descrição)';
+    db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(p, nowBR(), tipo, txt);
+    res.json({ ok: true });
+  });
+
   // ---------- Pricing Tool ----------
   app.post('/api/pricing', (req, res) => {
     const b = req.body || {};

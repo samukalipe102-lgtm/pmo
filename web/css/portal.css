@@ -455,30 +455,60 @@ table.form-grid td { border: 1px solid #E2E2E2; padding: 4px 8px; }
 .form-ok .ico { vertical-align: middle; }
 .form-no { color: #C5221F; font-size: 13px; }
 
-/* ===== Detalhe do chamado (Lista de Chamados) ===== */
-.cd-layout { display: flex; gap: 8px; align-items: flex-start; }
-.cd-side { width: 200px; flex: 0 0 200px; }
-.cd-sidebox { border: 1px solid #C4C4C4; background: #fff; margin-bottom: 6px; }
-.cd-sidebox-title { background: linear-gradient(#EFEFEF, #DCDCDC); border-bottom: 1px solid #C0C0C0; font-weight: bold; color: #333; padding: 3px 7px; font-size: 11px; }
+/* ===== Detalhe do chamado (Lista de Chamados) — 2 colunas exatas ===== */
+.cd-layout { display: flex; width: 100%; min-height: calc(100vh - 92px); align-items: stretch; }
+/* Coluna esquerda ÚNICA (210px) */
+.cd-side { width: 210px; flex-shrink: 0; background: #F2F2F2; border-right: 1px solid #C8C8C8; padding: 0; }
+.cd-sidebox { border-bottom: 1px solid #D8D8D8; }
+.cd-sidebox-title { background: #E2E2E2; border-bottom: 1px solid #C8C8C8; font-weight: bold; color: #333; padding: 4px 8px; font-size: 11px; }
 .cd-sidebox-body { padding: 6px 8px; }
-.cd-sidelink { display: block; color: #1a3d6e; text-decoration: none; padding: 2px 0; }
+.cd-sidelink { display: block; color: #1a3d6e; text-decoration: none; padding: 3px 0; }
 .cd-sidelink:hover { text-decoration: underline; }
-.cd-sinal { padding: 2px 0; color: #444; border-bottom: 1px dotted #E0E0E0; }
-.cd-main { flex: 1 1 auto; min-width: 0; }
-.cd-breadcrumb { color: #666; font-size: 11px; margin-bottom: 2px; }
-.cd-title { font-size: 13px; color: #222; margin-bottom: 2px; }
-.cd-subhead { display: flex; justify-content: space-between; color: #555; font-size: 11px; margin-bottom: 6px; flex-wrap: wrap; gap: 6px; }
-.cd-actionbar { display: flex; align-items: center; gap: 2px; background: linear-gradient(#F3F3F3, #E6E6E6); border: 1px solid #CFCFCF; padding: 3px 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.cd-sinal { padding: 3px 0; color: #444; border-bottom: 1px dotted #E0E0E0; }
+/* Área principal direita */
+.cd-main { flex: 1; background: #FFFFFF; overflow-y: auto; padding: 10px 16px; min-width: 0; }
+.cd-toprow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; border-bottom: 1px solid #E2E2E2; padding-bottom: 4px; }
+.cd-topmenus { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.cd-breadcrumb { color: #666; font-size: 11px; }
+.cd-title { font-size: 13px; color: #222; margin: 4px 0 2px; }
+.cd-subhead { display: flex; justify-content: space-between; color: #555; font-size: 11px; margin-bottom: 8px; flex-wrap: wrap; gap: 6px; }
 .cd-menu { padding: 2px 8px; color: #1a3d6e; cursor: pointer; white-space: nowrap; }
 .cd-menu:hover { background: #E3E9EF; }
 .cd-menu-strong { font-weight: bold; }
+.cd-menu-ok { font-weight: bold; color: #1E6B34; display: inline-flex; align-items: center; gap: 4px; }
+.cd-menu-ok .ico { vertical-align: middle; }
 .cd-dd { position: relative; }
-.cd-dd-menu { display: none; position: absolute; top: 100%; left: 0; z-index: 30; background: #fff; border: 1px solid #9a9a9a; box-shadow: 0 3px 10px rgba(0,0,0,.2); min-width: 180px; }
+.cd-dd-menu { display: none; position: absolute; top: 100%; right: 0; z-index: 30; background: #fff; border: 1px solid #9a9a9a; box-shadow: 0 3px 10px rgba(0,0,0,.2); min-width: 190px; }
 .cd-dd.open .cd-dd-menu { display: block; }
 .cd-dd-item { padding: 4px 12px; font-size: 11px; color: #222; cursor: pointer; white-space: nowrap; }
 .cd-dd-item:hover { background: #316AC5; color: #fff; }
-.cd-info .cd-info-cols { display: flex; gap: 14px; flex-wrap: wrap; }
-.cd-info-col { flex: 1 1 200px; min-width: 180px; }
+/* Quadro Informações do Chamado (grid claro #E9EEF4) */
+.cd-info-box { background: #E9EEF4; border: 1px solid #C6D1DE; padding: 8px 10px; margin-bottom: 8px; }
+.cd-info-legend { font-weight: bold; color: #2a4059; margin-bottom: 6px; font-size: 11px; }
+.cd-info-cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px 18px; }
+.cd-info-col { min-width: 0; }
 .cd-info-item { display: flex; gap: 6px; padding: 2px 0; align-items: center; }
-.cd-info-k { color: #666; min-width: 110px; }
+.cd-info-k { color: #566; min-width: 92px; }
 .cd-info-v { color: #222; font-weight: bold; }
+/* Corpo do chamado */
+.cd-body { background: #fff; border: 1px solid #E2E2E2; padding: 10px 12px; margin-bottom: 8px; }
+.cd-desc { font-size: 12px; color: #222; line-height: 1.5; }
+.cd-obs { background: #FFF200; padding: 1px 3px; }
+.cd-anexos { margin-top: 10px; border-top: 1px dashed #D6D6D6; padding-top: 8px; }
+.cd-anexos-title { font-weight: bold; color: #333; margin-bottom: 4px; }
+.cd-anexo-link { display: block; color: #1a3d6e; text-decoration: none; padding: 2px 0; }
+.cd-anexo-link:hover { text-decoration: underline; }
+.cd-anexo-org { color: #999; font-size: 10px; }
+/* Trâmite de conclusão + histórico */
+.cd-tramite { border: 1px solid #BBD7BB; background: #F1F8F1; margin-bottom: 8px; }
+.cd-tramite-head { background: #DFF0DF; border-bottom: 1px solid #BBD7BB; padding: 4px 8px; font-weight: bold; color: #1E6B34; }
+.cd-tramite-body { padding: 6px 8px; font-size: 12px; color: #222; }
+.cd-hist { border: 1px solid #E2E2E2; }
+.cd-hist-title { background: #EEE; border-bottom: 1px solid #E2E2E2; padding: 4px 8px; font-weight: bold; color: #333; }
+.cd-hist-row { padding: 3px 8px; border-bottom: 1px dotted #EADED0; font-size: 11px; color: #333; }
+.cd-hist-ts { color: #888; margin-right: 6px; }
+.cd-hist-tipo { color: #2a4059; font-weight: bold; margin-right: 6px; }
+/* Modal de conclusão/trâmite */
+.cd-modal .m-body { background: #EAEAEA; }
+.cd-modal-resumo { background: #fff; border: 1px solid #D4D4D4; padding: 6px 8px; font-size: 12px; color: #222; }
+.cd-email-box { background: #fff; border: 1px solid #D4D4D4; padding: 6px 8px; margin-top: 4px; }
