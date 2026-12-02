@@ -9,6 +9,7 @@ import { initConfig, getConfig, saveConfig } from './config.js';
 import { initGmail, isConnected, getAuthUrl, exchangeCode, sendEmail, connectInteractive } from './gmail.js';
 import { initConclude, concluirChamado, planoRedistribuicaoDoChamado, gerarEvidenciasRedistribuicao, redistribuirPricing } from './conclude.js';
 import { SERVICES, getService, buildTree, distinctSelectors } from './catalog.js';
+import * as Teams from './teams.js';
 import { gerarDemanda } from './demands.js';
 import { seedKb } from './kb.js';
 import { seedBase } from './seed.js';
@@ -29,6 +30,7 @@ export async function startServer({ userDataPath } = {}) {
   initConclude(userDataPath);
   seedKb();
   seedBase();
+  Teams.initTeams(userDataPath);
 
   const app = express();
   app.use(express.json({ limit: '25mb' }));
@@ -295,6 +297,7 @@ export async function startServer({ userDataPath } = {}) {
         if (a && a.nome) insA.run(protocolo, a.nome, a.mime || 'application/octet-stream', a.origem || 'upload', null, nowBR());
       });
     }
+    Teams.publicarChamado(protocolo, 'criado');
     res.json({ protocolo, vencimento_em: venc.toISOString() });
   });
 
@@ -324,6 +327,7 @@ export async function startServer({ userDataPath } = {}) {
   app.post('/api/chamados/:protocolo/concluir', async (req, res) => {
     try {
       const out = await concluirChamado(req.params.protocolo);
+      Teams.publicarChamado(req.params.protocolo, 'concluido');
       res.json(out);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -337,7 +341,57 @@ export async function startServer({ userDataPath } = {}) {
     const tipo = b.tipo === 'duvida' ? 'tramite_duvida' : 'tramite';
     const txt = String(b.texto || '').trim() || '(trâmite sem descrição)';
     db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(p, nowBR(), tipo, txt);
+    Teams.publicarChamado(p, 'tramitado', { tramite: txt });
     res.json({ ok: true });
+  });
+
+  // ---------- Dashboards cadastrais (CAD-FIN-CADASTRODEPEPS / CAD-FIN-CADASTRODECLIENTES) ----------
+  // Lidos 100% do banco: projetos_peps (inclui os PEPs criados ao concluir chamados) e clientes.
+  app.get('/api/dashboards/peps', (req, res) => {
+    const rows = db.prepare('SELECT * FROM projetos_peps ORDER BY codigo').all();
+    const raiz = {};
+    rows.forEach(r => { if (r.tipo === 'projeto') raiz[r.codigo] = r; });
+    const ent = Object.fromEntries(ENTIDADES.map(e => [e.codigo, e.nome]));
+    const statusSap = (r) => r.status_sap || (r.situacao === 'Encerrado' ? 'ENCE' : 'LIB');
+    res.json(rows.map(r => {
+      const base = String(r.codigo).split(/-[BI]\./)[0];
+      const pai = raiz[r.projeto_pai] || raiz[base] || r;
+      return {
+        projeto: base, elementoPep: r.codigo, statusPep: statusSap(r), situacao: r.situacao,
+        tipoPep: r.tipo === 'projeto' ? 'Projeto' : 'PEP', subTipo: ({ pep_principal: 'Principal', pep_apoio: 'Apoio', pep_espelho: 'Espelho' })[r.tipo] || '-',
+        tipoReconhecimento: /^PI/.test(r.codigo) ? 'PI - Projeto Interno' : 'PC - Projeto Cobrável',
+        empresa: r.empresa ? r.empresa + ' - ' + (ent[r.empresa] || '') : '',
+        projectOwner: pai.socio || '', projectManager: pai.gerente || '', socioPep: r.socio || '', diretorPep: '-', gerentePep: r.gerente || '',
+        opportunityId: r.opportunity_id || '', clCcProj: r.centro_custo || '', los: [r.los, r.sub_los].filter(Boolean).join(' / '),
+        work: r.escritorio || '', produto: 'Local', nPtool: r.pricing_tool_id || '', cliente: r.cliente || '', bp: r.bp || '',
+        nomeProjeto: r.nome_projeto || '', valorBruto: r.valor_bruto, dataAbertura: r.vigencia_inicio || r.criado_em, dataFimPrevista: r.vigencia_fim || '',
+        protocolo: r.protocolo || ''
+      };
+    }));
+  });
+
+  app.get('/api/dashboards/clientes', (req, res) => {
+    const clientes = db.prepare('SELECT * FROM clientes ORDER BY nome').all();
+    const peps = db.prepare('SELECT * FROM projetos_peps ORDER BY codigo').all();
+    // Sem invenção de dados: NIF / PRID / DUNS / Party ID / Governo não existem na base local
+    // e ficam vazios (o front exibe "--"), nunca gerados por hash.
+    res.json(clientes.map(c => {
+      const meus = peps.filter(p => p.cliente === c.nome);
+      const ativo = meus.some(p => p.situacao === 'Ativo');
+      return {
+        nome: c.nome, cnpj: c.cnpj || '', cnpjNum: String(c.cnpj || '').replace(/\D/g, ''), bp: c.bp || '',
+        nif: '', tipoBp: c.cnpj ? 'CLIENTE NACIONAL' : '',
+        situacaoBp: meus.length ? (ativo ? 'ATIVO' : 'INATIVO') : '',
+        prid: '', duns: '', partyId: '',
+        codigoGrupo: String(c.numero_grupo_economico || '').replace(/\D/g, ''), grupo: c.grupo_economico || '',
+        governo: '', clienteNetwork: c.cliente_network || '', industria: [c.industria_cod, c.industria_desc].filter(Boolean).join(' • '),
+        municipio: c.municipio_pagador || '', socio: c.socio || '', gerente: c.gerente || '', los: c.los || '', escritorio: c.escritorio || '',
+        contato: c.contato_nome || '', contatoEmail: c.contato_email || '', apEmail: c.ap_email || '', apTelefone: c.ap_telefone || '',
+        produtos: meus.map(p => ({ codigo: p.codigo, tipo: p.tipo, nome: p.nome_projeto || '', los: [p.los, p.sub_los].filter(Boolean).join(' / '),
+          empresa: p.empresa || '', escritorio: p.escritorio || '', status: p.status_sap || p.situacao, valor: p.valor_bruto, opportunityId: p.opportunity_id || '',
+          inicio: p.vigencia_inicio || '', fim: p.vigencia_fim || '', socio: p.socio || '', gerente: p.gerente || '' }))
+      };
+    }));
   });
 
   // ---------- Pricing Tool ----------
@@ -395,7 +449,9 @@ export async function startServer({ userDataPath } = {}) {
       const d = safeJson(r.data);
       return {
         id: r.id, protocolo: r.protocolo, status: r.status,
-        cliente: d.clientePwcBrasil || d.cliente || '',
+        cliente: d.clientePwcBrasil || d.cliente || '', bp: d.bpCliente || '',
+        nomeProjeto: d.nomeProjetoPrincipal || '', escritorio: d.escritorioContratado || '', subLos: d.subLos || '',
+        socio: d.socioProjeto || '', gerente: d.gerenteProjeto || '', criador: d.criador || '',
         projetoPep: d.codigoProjetoPrincipal || d.nomeProjetoPrincipal || d.pep || '',
         valorBruto: d.valorProposta || d.honorarioBruto || '',
         atualizado_em: r.atualizado_em, criado_em: r.criado_em
@@ -445,6 +501,7 @@ export async function startServer({ userDataPath } = {}) {
         attachments: [{ filename: `Pricing_Tool_Aprovada_${r.protocolo || r.id}.pdf`, content: pdfApr, mime: 'application/pdf' }]
       });
       db.prepare('UPDATE pricing SET status=? WHERE id=?').run('Aprovada', r.id);
+      Teams.publicarPricingAprovada({ ...r, status: 'Aprovada' });
       if (r.protocolo) {
         db.prepare('INSERT INTO emails (protocolo,direcao,para,assunto,corpo,gmail_message_id,gmail_thread_id,ts) VALUES (?,?,?,?,?,?,?,?)')
           .run(r.protocolo, 'enviado', getConfig().operador.email, `Pricing Tool para aprovação`, 'Submissão da Pricing Tool', sendRev.gmail_message_id, sendRev.gmail_thread_id, nowBR());
@@ -703,6 +760,31 @@ export async function startServer({ userDataPath } = {}) {
       res.json({ mode: sent.mode, gmail_message_id: sent.gmail_message_id });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
+
+  // ---------- Novo Microsoft Teams (persistência SQLite: teams_channels / teams_chats / teams_messages) ----------
+  const tw = (fn) => async (req, res) => {
+    try { res.json(await fn(req)); }
+    catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  };
+  const chatId = (req) => { const id = Number(req.params.id); if (!Number.isInteger(id) || id <= 0) throw Object.assign(new Error('id inválido'), { status: 400 }); return id; };
+  app.get('/api/teams/presenca', tw(() => Teams.getPresenca()));
+  app.post('/api/teams/presenca', tw((req) => Teams.setPresenca((req.body || {}).status)));
+  app.get('/api/teams/contatos', tw((req) => Teams.contatos(req.query.q)));
+  app.get('/api/teams/chats', tw(() => Teams.listarChats()));
+  app.post('/api/teams/chats', tw((req) => Teams.abrirChatCom((req.body || {}).nome)));
+  app.get('/api/teams/canais', tw(() => Teams.listarCanais()));
+  app.get('/api/teams/chats/:id', tw((req) => { const c = Teams.getChat(chatId(req)); if (!c) throw Object.assign(new Error('Chat não encontrado'), { status: 404 }); return c; }));
+  app.get('/api/teams/chats/:id/mensagens', tw((req) => Teams.mensagens(chatId(req), req.query.marcar !== '0')));
+  app.post('/api/teams/chats/:id/mensagens', tw((req) => Teams.enviarMensagem(chatId(req), req.body || {})));
+  app.post('/api/teams/chats/:id/fixar', tw((req) => Teams.fixarChat(chatId(req), !!(req.body || {}).fixado)));
+  app.post('/api/teams/chats/:id/lido', tw((req) => { Teams.marcarLido(chatId(req)); return { ok: true }; }));
+  app.get('/api/teams/chats/:id/arquivos', tw((req) => Teams.arquivosDoChat(chatId(req))));
+  app.post('/api/teams/chats/:id/email', tw((req) => Teams.enviarResumoEmail(chatId(req), req.body || {})));
+  app.get('/api/teams/arquivos', tw(() => Teams.todosArquivos()));
+  app.get('/api/teams/busca', tw((req) => Teams.buscar(req.query.q)));
+  app.get('/api/teams/chamados', tw((req) => Teams.chamadosParaVincular(req.query.q)));
+  app.get('/api/teams/atividade', tw(() => Teams.atividade()));
+  app.get('/api/teams/calendario', tw(() => Teams.calendario()));
 
   // ---------- Base de Conhecimento ----------
   app.get('/api/kb', (req, res) => {
