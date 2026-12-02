@@ -749,3 +749,25 @@ fieldset, legend, label, input, select, textarea, button { font-size: 11px !impo
 #content .cd-title { font-size: 14px !important; }
 #content .desc-hint { font-size: 10px !important; }
 .modal .m-head .m-btns span { font-size: 10px !important; }
+
+
+/* =====================================================================================
+   FORMULÁRIOS BS FIN: textos (legendas, rótulos, opções, avisos) em Times New Roman 12px,
+   como no portal real. Título da janela, inputs, selects e botões continuam em Tahoma 11px.
+   ===================================================================================== */
+.modal.bsfin-modal fieldset.bsfin-fs > legend,
+.modal.bsfin-modal .bsfin-lbl, .modal.bsfin-modal .bsfin-lbl *:not(.help-q),
+.modal.bsfin-modal .bsfin-opt,
+.modal.bsfin-modal .bsfin-text, .modal.bsfin-modal .bsfin-text *,
+.modal.bsfin-modal .modal-info, .modal.bsfin-modal .modal-info *,
+.modal.bsfin-modal .modal-info-link {
+  font-family: "Times New Roman", Georgia, serif !important; font-size: 12px !important; color: #222222 !important;
+}
+.modal.bsfin-modal fieldset.bsfin-fs > legend { color: #7A7A7A !important; font-weight: bold !important; }
+.modal.bsfin-modal .bsfin-lbl .req { color: #E00000 !important; }
+.modal.bsfin-modal .modal-info-link { color: #1A3D6E !important; }
+.modal.bsfin-modal .m-head, .modal.bsfin-modal .m-head *,
+.modal.bsfin-modal input, .modal.bsfin-modal select, .modal.bsfin-modal textarea,
+.modal.bsfin-modal button, .modal.bsfin-modal button * {
+  font-family: Tahoma, Arial, sans-serif !important; font-size: 11px !important;
+}

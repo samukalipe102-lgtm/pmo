@@ -175,7 +175,10 @@
         destino = el('fieldset', { class: 'bsfin-fs' }, [el('legend', { text: 'Informações Complementares' })]);
         m.body.appendChild(destino);
       }
-      textoFinal.forEach(t => {
+      // Não repete um texto que o formulário já mostra num campo informativo (ex.: "Anexar ao chamado..." no Cadastro).
+      const norm = (x) => String(x || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const jaExibidos = (service.fields || []).filter(f => f.type === 'info').map(f => norm(f.html));
+      textoFinal.filter(t => !jaExibidos.includes(norm(t.txt))).forEach(t => {
         const alvo = (t.compl || t.strong) && destino ? destino : m.body;
         paras(t.txt).forEach(p => { if (t.strong) p.classList.add('strong'); alvo.appendChild(p); });
       });
@@ -183,7 +186,8 @@
 
     // Serviços de pricing: botão vincular Pricing Tool
     if (service.pricing) {
-      m.body.appendChild(el('div', { style: 'margin:6px 0;' }, [
+      // Fica DENTRO de "Informações Complementares" (junto do texto de anexos), quando existir.
+      (fieldsets['Informações Complementares'] || m.body).appendChild(el('div', { style: 'margin:6px 0 0;' }, [
         el('button', { class: 'btn', text: '🔗 Vincular Pricing Tool', onclick: () => App.navigate('pricing', { protocolo: opts.protocolo }) })
       ]));
     }
