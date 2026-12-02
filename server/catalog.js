@@ -293,7 +293,7 @@ export const SERVICES = [
     produto: 'BS Finanças',
     processo: 'Faturamento',
     modulo: 'Honorários (NF)',
-    modalTitulo: 'BS FIN - Cancelamento de Honorários (NF)',
+    modalTitulo: 'Cancelamento de notas – NF',
     pricing: false,
     carimboCancelamento: true,
     fields: [
@@ -335,18 +335,19 @@ export const SERVICES = [
     produto: 'BS Finanças',
     processo: 'Faturamento',
     modulo: 'Honorários (NF)',
-    modalTitulo: 'BS FIN - Carta de Correção (NF)',
+    modalTitulo: 'BS FIN - Carta de Correção - Nota Fiscal',
     pricing: false,
     fields: [
-      { key: 'numeroNf', label: 'Número da Nota Fiscal', type: 'lookup', required: true },
-      { key: 'dataEmissao', label: 'Data de Emissão', type: 'date', required: true },
-      { key: 'numeroProjeto', label: 'Número do Projeto', type: 'lookup', required: true },
-      { key: 'codigoPep', label: 'Código do PEP', type: 'lookup', required: true },
-      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true },
-      { key: 'campoCorrigir', label: 'Campo a ser corrigido', type: 'text', required: true },
-      { key: 'textoAtual', label: 'Texto Atual', type: 'textarea', required: true },
-      { key: 'textoCorrigido', label: 'Texto Corrigido', type: 'textarea', required: true },
-      { key: 'chkDeclaracao', label: 'Declaro que a correção não altera valores nem tributos', type: 'checkbox', required: true }
+      // Ordem e rótulos exatos do portal (fieldset único "Informações").
+      { key: 'empresaPwc', label: 'Empresa PwC', type: 'lookup', lookupTipo: 'empresas', required: true, group: 'Informações', w: '520px' },
+      { key: 'escritorioFaturamento', label: 'Escritório de Faturamento', type: 'lookup', lookupTipo: 'escritorios', required: true, group: 'Informações', w: '370px' },
+      { key: 'los', label: 'LoS', type: 'lookup', required: true, group: 'Informações', w: '370px' },
+      { key: 'subLos', label: 'Sub LoS', type: 'lookup', required: true, group: 'Informações', w: '370px' },
+      { key: 'procurarCliente', label: 'Procure o Cliente Utilizando Nome / CPNJ / SIR', type: 'text', required: true, group: 'Informações', w: '520px' },
+      { key: 'cliente', label: 'Cliente Faturado', type: 'lookup', lookupTipo: 'clientes', required: true, group: 'Informações', w: '370px' },
+      { key: 'numeroNf', label: 'Numero da Nota', type: 'text', required: true, group: 'Informações', w: '370px' },
+      { key: 'campoCorrigir', label: 'Escolha os Campos a Serem Corrigidos', type: 'select', required: true, options: ['Selecione uma Opção', 'Histórico / Descrição dos serviços', 'Dados do tomador (endereço)', 'Inscrição Municipal / Estadual', 'Código de serviço', 'Outros'], group: 'Informações', w: '760px' },
+      { key: 'textoCorrigido', label: 'Retificações a Serem Consideradas', type: 'textarea', required: true, group: 'Informações', w: '680px' }
     ]
   },
   {
@@ -380,15 +381,15 @@ export const SERVICES = [
     modalTitulo: 'BS FIN - Reabertura de Projeto Cobrável',
     pricing: false,
     fields: [
-      { key: 'codigoElementoPep', label: 'Código do elemento PEP', type: 'lookup', required: true, group: 'Informações do Projeto' },
-      { key: 'gerente', label: 'Nome do Gerente', type: 'lookup', required: true, group: 'Informações do Projeto' },
-      { key: 'socio', label: 'Nome do Sócio', type: 'lookup', required: true, group: 'Informações do Projeto' },
-      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['Selecione uma Opção', 'TAX', 'ASSURANCE', 'ADVISORY', 'IFS'], group: 'Informações do Projeto' },
-      { key: 'cliente', label: 'Nome do Cliente', type: 'lookup', required: true, group: 'Informações do Projeto' },
-      { key: 'emailNotificacao', label: 'E-mail para Notificação', type: 'text', required: true, group: 'Informações do Projeto' },
-      { key: 'motivoReabertura', label: 'Motivo da reabertura', type: 'textarea', required: true, group: 'Informações do Projeto' }
-    ],
-    instrucao: 'Informações Complementares: necessário aprovação do sócio(a). SLA: até 3 dias úteis.'
+      // Campos de texto simples (sem tamborzinho), como no print do portal.
+      { key: 'codigoElementoPep', label: 'Código do elemento PEP', type: 'text', required: true, group: 'Informações do Projeto', w: '410px' },
+      { key: 'gerente', label: 'Nome do Gerente', type: 'text', required: true, group: 'Informações do Projeto', w: '410px' },
+      { key: 'socio', label: 'Nome do Sócio', type: 'text', required: true, group: 'Informações do Projeto', w: '410px' },
+      { key: 'los', label: 'LoS', type: 'select', required: true, options: ['Selecione uma Opção', 'Assurance', 'Tax', 'Advisory', 'IFS'], group: 'Informações do Projeto', w: '210px' },
+      { key: 'motivoReabertura', label: 'Motivo da reabertura', type: 'textarea', required: true, group: 'Informações do Projeto', w: '685px' },
+      { key: 'infoReab', type: 'info', plain: true, group: 'Informações Complementares', html: 'Necessário aprovação do sócio(a) do projeto.' },
+      { key: 'infoReabSla', type: 'info', plain: true, group: 'Informações Complementares', html: 'Sla de atendimento: até 3 dias úteis.' }
+    ]
   },
   {
     id: 13,
