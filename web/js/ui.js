@@ -97,9 +97,8 @@ function makeModal({ title, width = 520, maxHeight = '85vh' }) {
   const head = el('div', { class: 'm-head' }, [
     el('span', { text: title }),
     el('div', { class: 'm-btns' }, [
-      el('span', { title: 'Minimizar', text: '_' }),
-      el('span', { title: 'Maximizar', html: '<svg viewBox="0 0 10 10" width="9" height="9"><rect x="1" y="1.5" width="8" height="7" fill="none" stroke="#333" stroke-width="1.2"/><line x1="1" y1="2.6" x2="9" y2="2.6" stroke="#333" stroke-width="1.4"/></svg>' }),
-      el('span', { title: 'Fechar', html: '<svg viewBox="0 0 10 10" width="9" height="9"><path d="M2 2 L8 8 M8 2 L2 8" stroke="#333" stroke-width="1.5"/></svg>', onclick: () => close() })
+      el('span', { class: 'mb-restore', title: 'Restaurar/Maximizar', html: '<svg viewBox="0 0 10 10" width="10" height="10"><rect x="3" y="1" width="6" height="5" fill="none" stroke="#333" stroke-width="1"/><line x1="3" y1="1.6" x2="9" y2="1.6" stroke="#333" stroke-width="1.2"/><rect x="1" y="4" width="6" height="5" fill="#EFEFEF" stroke="#333" stroke-width="1"/><line x1="1" y1="4.6" x2="7" y2="4.6" stroke="#333" stroke-width="1.2"/></svg>', onclick: () => root.classList.toggle('m-max') }),
+      el('span', { class: 'mb-close', title: 'Fechar', html: '<svg viewBox="0 0 10 10" width="10" height="10"><path d="M2 2 L8 8 M8 2 L2 8" stroke="#333" stroke-width="1.4"/></svg>', onclick: () => close() })
     ])
   ]);
   const root = el('div', { class: 'modal' }, [head, body, foot]);

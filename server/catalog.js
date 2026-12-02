@@ -52,7 +52,7 @@ export const SERVICES = [
     produto: 'BS Finanças',
     processo: 'Projeto Cobrável',
     modulo: 'Criação de Projetos e/ou Peps',
-    modalTitulo: 'BS FIN - Cadastro de Projeto Cobrável _ New',
+    modalTitulo: 'BS FIN - Cadastro de Projeto Cobrável_New',
     pricing: true,
     fields: [
       // Bloco 1 — Informações PwC (todos com tamborzinho + borracha).
