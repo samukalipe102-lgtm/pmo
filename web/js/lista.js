@@ -291,7 +291,8 @@
       tramites.push({
         data: fmtDateTimeSeg(ch.concluido_em), gerador: operador,
         html: '<p><b>Chamado concluído.</b></p>' + linhas +
-          (anexosGerados.length ? '<p class="cd-anexos-p">Documentos gerados: ' + anexosGerados.map(linkAnexo).join(' &nbsp; ') + '</p>' : '')
+          (anexosGerados.length ? '<p class="cd-anexos-p">Documentos gerados: ' + anexosGerados.map(linkAnexo).join(' &nbsp; ') +
+            ' &nbsp; <button type="button" class="btn btn-classic cd-enviar-pdf" data-act="enviar-pdf">✉️ Enviar PDF por E-mail</button></p>' : '')
       });
     }
 
@@ -307,6 +308,8 @@
       conteudo.innerHTML = t.html;
       // Destaque amarelo em linhas iniciadas por "OBS:".
       conteudo.querySelectorAll('p, li, div, span').forEach(n => { if (/^\s*OBS:/i.test(n.textContent || '') && !n.querySelector('p,li,div')) n.classList.add('cd-obs'); });
+      const bEnv = conteudo.querySelector('.cd-enviar-pdf');
+      if (bEnv) bEnv.addEventListener('click', () => openEnviarPdfModal(ch, root, protocolo, anexosGerados));
       tramInput.value = String(atual + 1);
       tramData.textContent = t.data;
       tramGer.textContent = t.gerador;
@@ -353,33 +356,99 @@
     parecer.value = 'Chamado atendido e concluído conforme a solicitação.';
     m.body.appendChild(parecer);
 
-    const chkEmail = el('input', { type: 'checkbox' });
-    const emailBox = el('div', { class: 'cd-email-box', style: 'display:none;' });
-    const paraInp = el('input', { type: 'text', value: ch.solicitante_email || '', style: 'width:100%;' });
-    const ccInp = el('input', { type: 'text', placeholder: 'cc@exemplo.com', style: 'width:100%;' });
-    const assInp = el('input', { type: 'text', value: 'Re: ' + (ch.gmail_subject || ch.servico_nome || ('Chamado ' + ch.protocolo)), style: 'width:100%;' });
-    const fldE = (lbl, ctrl) => el('div', { class: 'row', style: 'margin:3px 0;' }, [el('div', { class: 'field', style: 'width:100%;' }, [el('label', { text: lbl, style: 'min-width:60px;' }), ctrl])]);
-    emailBox.appendChild(fldE('Para', paraInp));
-    emailBox.appendChild(fldE('CC', ccInp));
-    emailBox.appendChild(fldE('Assunto', assInp));
+    const pepConhecido = (ch.conclusao && (ch.conclusao.codigoPepGerado || ch.conclusao.codigoPep)) || (ch.form_data && (ch.form_data.codigoPep || ch.form_data.numeroPep || ch.form_data.pep)) || '';
+    const PEP_PEND = '(gerado na conclusão)';
+    const chkEmail = el('input', { type: 'checkbox', 'data-act': 'chk-email-pdf' });
+    chkEmail.checked = true;
+    const emailBox = el('div', { class: 'cd-email-box' });
+    const paraInp = el('input', { type: 'text', value: ch.solicitante_email || '', style: 'width:100%;', placeholder: 'email1@pwc.com, email2@pwc.com', 'data-k': 'para' });
+    const assInp = el('input', { type: 'text', style: 'width:100%;', 'data-k': 'assunto',
+      value: '[Central BS Finanças] Conclusão do Chamado #' + ch.protocolo + ' - ' + (ch.caminho || ch.servico_nome || '') + ' / PEP ' + (pepConhecido || PEP_PEND) });
+    destinatarioPadrao(ch).then(v => { if (v && !paraInp.value) paraInp.value = v; });
+    const fldE = (lbl, ctrl) => el('div', { class: 'row', style: 'margin:3px 0;' }, [el('div', { class: 'field', style: 'width:100%;' }, [el('label', { text: lbl, style: 'min-width:90px;' }), ctrl])]);
+    emailBox.appendChild(fldE('Para (E-mail):', paraInp));
+    emailBox.appendChild(fldE('Assunto:', assInp));
     chkEmail.addEventListener('change', () => { emailBox.style.display = chkEmail.checked ? '' : 'none'; });
     m.body.appendChild(el('label', { class: 'cd-chk', style: 'display:flex; gap:6px; align-items:center; margin-top:8px;' }, [
-      chkEmail, document.createTextNode('Enviar resposta de conclusão por e-mail ao solicitante (Gmail)')
+      chkEmail, document.createTextNode('Enviar PDF de confirmação por e-mail ao concluir')
     ]));
     m.body.appendChild(emailBox);
 
     m.foot.appendChild(el('div'));
     m.foot.appendChild(el('div', { class: 'btn-row' }, [
       el('button', {
-        class: 'btn btn-classic', html: UI.icoCheck() + 'Concluir', onclick: async () => {
+        class: 'btn btn-classic', 'data-act': 'confirmar-conclusao', html: UI.icoCheck() + 'Concluir', onclick: async () => {
+          if (chkEmail.checked && !paraInp.value.trim()) { toast('Informe o e-mail do destinatário ou desmarque o envio.', 'err'); paraInp.focus(); return; }
           const done = UI.progressOverlay('Aguarde...', 'Concluindo chamado...');
-          try {
-            await API.concluir(protocolo, { parecer: parecer.value });
-            if (chkEmail.checked) { try { await API.responder(protocolo, { para: paraInp.value, cc: ccInp.value, assunto: assInp.value, corpo: parecer.value, anexosSelecionados: [] }); } catch (_) {} }
-            await done(); m.close(); toast('Chamado concluído.', 'ok'); renderDetail(root, protocolo);
-          } catch (e) { await done(); toast('Erro ao concluir: ' + e.message, 'err'); }
+          let out;
+          try { out = await API.concluir(protocolo, { parecer: parecer.value }); }
+          catch (e) { await done(); toast('Erro ao concluir: ' + e.message, 'err'); return; }
+          let msgEmail = '';
+          if (chkEmail.checked) {
+            const r = (out && out.resultado) || {};
+            const pepGerado = r.codigoPepGerado || r.codigoPep || pepConhecido;
+            let assunto = assInp.value;
+            if (assunto.includes(PEP_PEND)) assunto = pepGerado ? assunto.replace(PEP_PEND, pepGerado) : assunto.replace(' / PEP ' + PEP_PEND, '');
+            const anexos = ((out && out.anexos) || []).map(a => a.caminho_rel).filter(Boolean);
+            if (!anexos.length) msgEmail = ' Nenhum PDF foi gerado nesta conclusão; e-mail não enviado.';
+            else {
+              try {
+                const env = await API.enviarPdfChamado(protocolo, { para: paraInp.value, assunto, mensagem: parecer.value + '\n\nSegue em anexo o PDF de confirmação.', anexos });
+                msgEmail = env.mode === 'gmail' ? ' PDF enviado por e-mail para ' + env.para.join(', ') + '.' : ' Gmail desconectado: e-mail salvo como .eml.';
+              } catch (e) { msgEmail = ' Falha ao enviar o e-mail: ' + e.message; }
+            }
+          }
+          await done(); m.close(); toast('Chamado concluído.' + msgEmail, /Falha/.test(msgEmail) ? 'err' : 'ok'); renderDetail(root, protocolo);
         }
       }),
+      el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => m.close() })
+    ]));
+  }
+
+  // Destinatário padrão: e-mail do solicitante; senão o e-mail do gerente do chamado (base oficial).
+  async function destinatarioPadrao(ch) {
+    if (ch.solicitante_email) return ch.solicitante_email;
+    const f = ch.form_data || {};
+    try {
+      const nomes = [f.gerente, f.gerenteResponsavel, f.socio].filter(Boolean);
+      if (!nomes.length) return '';
+      const [ger, soc] = await Promise.all([API.lookup('gerentes'), API.lookup('socios')]);
+      const p = ger.concat(soc).find(x => nomes.includes(x.nome));
+      return p && p.email ? p.email : '';
+    } catch (_) { return ''; }
+  }
+
+  // ---------- Modal "Enviar PDF por E-mail" (chamado já concluído) ----------
+  async function openEnviarPdfModal(ch, root, protocolo, gerados) {
+    const m = UI.makeModal({ title: 'Enviar PDF por E-mail — ' + ch.protocolo, width: 560 });
+    m.root.classList.add('cd-modal');
+    const pep = (ch.conclusao && (ch.conclusao.codigoPepGerado || ch.conclusao.codigoPep)) || '';
+    const para = el('input', { type: 'text', style: 'width:100%;', placeholder: 'email1@pwc.com, email2@pwc.com', 'data-k': 'para' });
+    para.value = await destinatarioPadrao(ch);
+    const assunto = el('input', { type: 'text', style: 'width:100%;', 'data-k': 'assunto', value: '[Central BS Finanças] Conclusão do Chamado #' + ch.protocolo + ' - ' + (ch.caminho || ch.servico_nome || '') + (pep ? ' / PEP ' + pep : '') });
+    const msg = el('textarea', { style: 'width:100%; height:80px;', 'data-k': 'mensagem' });
+    msg.value = 'Olá,\n\nSegue em anexo o documento de conclusão do chamado #' + ch.protocolo + (pep ? ' (PEP ' + pep + ')' : '') + '.\n\nAtenciosamente,\nSamuel Filipe\nBS Finanças — Central de Solicitações 0800 PMO';
+    const fld = (lbl, ctrl) => el('div', { class: 'row', style: 'margin:3px 0;' }, [el('div', { class: 'field', style: 'width:100%;' }, [el('label', { text: lbl, style: 'min-width:90px;' }), ctrl])]);
+    m.body.appendChild(fld('Destinatário:', para));
+    m.body.appendChild(fld('Assunto:', assunto));
+    m.body.appendChild(el('div', { style: 'margin:6px 0 2px; font-weight:bold;', text: 'Mensagem:' }));
+    m.body.appendChild(msg);
+    m.body.appendChild(el('div', { style: 'margin:8px 0 2px; font-weight:bold;', text: 'Anexos:' }));
+    const checks = gerados.map(a => { const c = el('input', { type: 'checkbox', 'data-rel': a.caminho_rel }); c.checked = true; m.body.appendChild(el('label', { style: 'display:flex; gap:6px; align-items:center;' }, [c, document.createTextNode(a.nome)])); return c; });
+    m.foot.appendChild(el('div'));
+    m.foot.appendChild(el('div', { class: 'btn-row' }, [
+      el('button', { class: 'btn btn-classic', 'data-act': 'enviar-pdf-confirmar', html: UI.icoCheck() + 'Enviar', onclick: async () => {
+        const anexos = checks.filter(c => c.checked).map(c => c.dataset.rel);
+        if (!para.value.trim()) { toast('Informe o destinatário.', 'err'); return; }
+        if (!anexos.length) { toast('Selecione ao menos um anexo.', 'err'); return; }
+        const done = UI.progressOverlay('Aguarde...', 'Enviando e-mail...');
+        try {
+          const env = await API.enviarPdfChamado(protocolo, { para: para.value, assunto: assunto.value, mensagem: msg.value, anexos });
+          await done(); m.close();
+          toast(env.mode === 'gmail' ? 'PDF enviado por e-mail para ' + env.para.join(', ') + '.' : 'Gmail desconectado: e-mail salvo como .eml.', 'ok');
+          renderDetail(root, protocolo);
+        } catch (e) { await done(); toast('Erro ao enviar: ' + e.message, 'err'); }
+      } }),
       el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => m.close() })
     ]));
   }

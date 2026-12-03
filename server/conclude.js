@@ -599,7 +599,8 @@ async function montarEvidencias({ ctx, plano, pricing, horasJsonAtual }, { atual
     moeda: 'BRL', parcelas: [], somaPercentual: 100
   };
   pricingData.clientePwc = pricingData.clientePwc || pricingData.clientePwcBrasil || ctx.cliente;
-  const pricingPdf = await gerarPricingPdf(pricingData, { status: 'APROVADA', protocolo: ctx.protocolo });
+  const prRow = pricing && pricing.id ? getDb().prepare('SELECT criado_em FROM pricing WHERE id=?').get(pricing.id) : null;
+  const pricingPdf = await gerarPricingPdf(pricingData, { status: 'APROVADA', protocolo: ctx.protocolo, id: pricing && pricing.id, criadoEm: prRow && prRow.criado_em });
   out.anexos = [
     { filename: `Redistribuicao_Horas_${pepTag}_${bp}.xlsx`, content: xlsx, mime: XLSX_MIME },
     { filename: `Pricing_Tool_Atualizada_${pepTag}_${bp}.pdf`, content: pricingPdf, mime: 'application/pdf' }

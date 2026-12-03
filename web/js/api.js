@@ -26,6 +26,7 @@ const API = {
   resumoChamado: (p) => API.get('/api/chamados/' + p + '/resumo'),
   concluir: (p, b) => API.post('/api/chamados/' + p + '/concluir', b || {}),
   responder: (p, b) => API.post('/api/chamados/' + p + '/responder', b),
+  enviarPdfChamado: (p, b) => API.post('/api/chamados/' + p + '/enviar-pdf', b || {}),
   registrarTramite: (p, b) => API.post('/api/chamados/' + p + '/tramite', b || {}),
   savePricing: (b) => API.post('/api/pricing', b),
   getPricing: (id) => API.get('/api/pricing/' + id),

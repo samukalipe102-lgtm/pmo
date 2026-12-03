@@ -309,6 +309,41 @@ export async function startServer({ userDataPath } = {}) {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // Envia por e-mail (Gmail) os documentos GERADOS do chamado (ex.: Confirmacao_Cadastro_PEP_*.pdf).
+  // Body: { para: 'a@x, b@y', cc?, assunto?, mensagem?, anexos?: [caminho_rel] } — sem 'anexos' = todos os gerados.
+  app.post('/api/chamados/:protocolo/enviar-pdf', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const ch = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
+      if (!ch) return res.status(404).json({ error: 'Chamado não encontrado' });
+      const lista = (v) => String(v || '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
+      const para = lista(b.para), cc = lista(b.cc);
+      const re = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+      if (!para.length) return res.status(400).json({ error: 'Informe ao menos um destinatário.' });
+      const inval = para.concat(cc).filter(x => !re.test(x));
+      if (inval.length) return res.status(400).json({ error: 'E-mail inválido: ' + inval.join(', ') });
+      // Só anexos GERADOS deste chamado (nunca um caminho arbitrário vindo do cliente).
+      let gerados = db.prepare("SELECT nome, mime, caminho_rel FROM anexos WHERE protocolo=? AND origem='gerado' AND caminho_rel IS NOT NULL ORDER BY id").all(ch.protocolo);
+      if (Array.isArray(b.anexos) && b.anexos.length) gerados = gerados.filter(a => b.anexos.includes(a.caminho_rel));
+      const base = userDataPath || path.join(process.cwd(), 'data');
+      const attachments = gerados.filter(a => fs.existsSync(path.join(base, a.caminho_rel)))
+        .map(a => ({ filename: a.nome, content: fs.readFileSync(path.join(base, a.caminho_rel)), mime: a.mime || mimePorExtensao(a.nome) }));
+      if (!attachments.length) return res.status(400).json({ error: 'O chamado não tem documentos gerados para enviar.' });
+      const conc = safeJson(ch.conclusao);
+      const pep = conc.codigoPepGerado || conc.codigoPep || '';
+      const assunto = String(b.assunto || '').trim() || `[Central BS Finanças] Conclusão do Chamado #${ch.protocolo} - ${ch.caminho || ch.servico_nome}${pep ? ' / PEP ' + pep : ''}`;
+      const op = getConfig().operador;
+      const corpo = String(b.mensagem || '').trim() || `Olá,\n\nSegue em anexo o documento de conclusão do chamado #${ch.protocolo} (${ch.servico_nome})${pep ? ', PEP ' + pep : ''}.\n\nAtenciosamente,\n${op.nome}\nBS Finanças — Central de Solicitações 0800 PMO`;
+      const sent = await sendEmail({ to: para.join(', '), cc: cc.join(', '), subject: assunto, bodyText: corpo, threadId: ch.gmail_thread_id || undefined, attachments });
+      db.prepare('INSERT INTO emails (protocolo,direcao,de,para,cc,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        .run(ch.protocolo, 'enviado', op.email, para.join(', '), cc.join(', '), assunto, corpo, sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(attachments.map(a => a.filename)), nowBR());
+      const desc = `PDF enviado por e-mail para ${para.join(', ')}${sent.mode === 'gmail' ? '' : ' (Gmail desconectado: salvo como .eml)'} — ${attachments.map(a => a.filename).join(', ')}`;
+      db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao,meta) VALUES (?,?,?,?,?)')
+        .run(ch.protocolo, nowBR(), 'email_enviado', desc, JSON.stringify({ mode: sent.mode, gmail_message_id: sent.gmail_message_id, file: sent.file || null }));
+      res.json({ ok: true, mode: sent.mode, para, assunto, anexos: attachments.map(a => a.filename), file: sent.file || null });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // Registrar novo Trâmite (grava um evento na timeline do chamado).
   app.post('/api/chamados/:protocolo/tramite', (req, res) => {
     const p = req.params.protocolo;
@@ -446,7 +481,7 @@ export async function startServer({ userDataPath } = {}) {
       const r = db.prepare('SELECT * FROM pricing WHERE id=?').get(req.params.id);
       if (!r) return res.status(404).end();
       const { gerarPricingPdf } = await import('./pdf/pricing.js');
-      const pdf = await gerarPricingPdf(safeJson(r.data), { status: (r.status || 'RASCUNHO').toUpperCase(), protocolo: r.protocolo });
+      const pdf = await gerarPricingPdf(safeJson(r.data), { status: (r.status || 'RASCUNHO').toUpperCase(), protocolo: r.protocolo, id: r.id, criadoEm: r.criado_em });
       res.type('application/pdf').send(pdf);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -460,7 +495,7 @@ export async function startServer({ userDataPath } = {}) {
       // (PDF de revisão/aprovação e envio real são montados no handler de pricing-pdf + email)
       const { gerarPricingPdf } = await import('./pdf/pricing.js');
       const data = safeJson(r.data);
-      const pdfRev = await gerarPricingPdf(data, { status: 'EM REVISÃO', protocolo: r.protocolo });
+      const pdfRev = await gerarPricingPdf(data, { status: 'EM REVISÃO', protocolo: r.protocolo, id: r.id, criadoEm: r.criado_em });
       const sendRev = await sendEmail({
         to: getConfig().operador.email,
         subject: `Pricing Tool para aprovação - Chamado ${r.protocolo || ''}`,
@@ -468,7 +503,7 @@ export async function startServer({ userDataPath } = {}) {
         attachments: [{ filename: `Pricing_Tool_Revisao_${r.protocolo || r.id}.pdf`, content: pdfRev, mime: 'application/pdf' }]
       });
       // resposta de aprovação na mesma thread
-      const pdfApr = await gerarPricingPdf(data, { status: 'APROVADA', protocolo: r.protocolo });
+      const pdfApr = await gerarPricingPdf(data, { status: 'APROVADA', protocolo: r.protocolo, id: r.id, criadoEm: r.criado_em });
       const sendApr = await sendEmail({
         to: getConfig().operador.email,
         threadId: sendRev.gmail_thread_id,

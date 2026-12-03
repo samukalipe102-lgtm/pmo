@@ -974,3 +974,8 @@ html body #content .novo-chamado.novo-chamado.novo-chamado :is(button, button *,
   font-family: Tahoma, Arial, sans-serif !important; font-size: 11px !important;
 }
 html body #content .novo-chamado .desc-editor span { font-size: 13px !important; font-family: inherit !important; }
+
+/* v1.43 — botão "✉️ Enviar PDF por E-mail" ao lado dos documentos gerados (estilo clássico, Tahoma) */
+html body #content .cd-content button.cd-enviar-pdf, html body #content .cd-content button.cd-enviar-pdf * {
+  font-family: Tahoma, Arial, sans-serif !important; font-size: 11px !important; padding: 1px 8px !important; vertical-align: middle; cursor: pointer;
+}
