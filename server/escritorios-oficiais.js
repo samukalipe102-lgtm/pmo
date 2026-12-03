@@ -13,17 +13,17 @@
 
 // ---- Entidades legais (prefixo <-> empresa contratada) ----
 export const ENTIDADES = [
-  { prefixo: 'PWCSC', codigo: '0008', nome: 'PricewaterhouseCoopers Serviços Profissionais Ltda.', cnpjBase: '12.345.678' },
-  { prefixo: 'PWCAI', codigo: '0001', nome: 'PwC Auditores Independentes Ltda.', cnpjBase: '61.562.112' },
+  { prefixo: 'PWCSC', codigo: '0008', nome: 'PricewaterhouseCoopers Serviços Profissionais Ltda.', cnpjBase: '07.752.236' },
+  { prefixo: 'PWCAI', codigo: '0001', nome: 'PwC Auditores Independentes Ltda.', cnpjBase: '61.562.112', razaoSocial: 'PricewaterhouseCoopers Auditores Independentes Ltda.' },
   { prefixo: 'PWCAC', codigo: '0005', nome: 'PricewaterhouseCoopers Assessoria e Consultoria Ltda.', cnpjBase: '33.308.777' },
-  { prefixo: 'PWCRV', codigo: '0010', nome: 'PricewaterhouseCoopers Corporate Finance & Recovery Ltda.', cnpjBase: '44.455.566' },
+  { prefixo: 'PWCRV', codigo: '0010', nome: 'PricewaterhouseCoopers Corporate Finance & Recovery Ltda.', cnpjBase: '05.487.514' },
   { prefixo: 'PWCCP', codigo: '0002', nome: 'PricewaterhouseCoopers Contadores Públicos Ltda.', cnpjBase: '55.566.677' }
 ];
 
 // ---- Filiais oficiais (sigla curta -> dados fiscais reais do PRESTADOR por cidade) ----
 // A "sigla" é o que aparece depois do prefixo no Escritório Contratado ("PWCRV SP" -> sigla "SP").
 export const FILIAIS_OFICIAIS = [
-  { sigla: 'SP', cidade: 'São Paulo', uf: 'SP', endereco: 'Av. Brigadeiro Faria Lima, 3732, 16º andar - Itaim Bibi', cep: '04538-132', im: '1.234.567-8', cnpjFilial: '0001-90' },
+  { sigla: 'SP', cidade: 'São Paulo', uf: 'SP', endereco: 'Av. Francisco Matarazzo, 1400 - Torre Torino - Água Branca', cep: '05001-903', im: '1.234.567-8', cnpjFilial: '0001-90', imPorEntidade: { '0001': '1.048.920-4' } },
   { sigla: 'RJ', cidade: 'Rio de Janeiro', uf: 'RJ', endereco: 'Rua do Russel, 804, 6º e 7º andares - Glória', cep: '22210-010', im: '0.234.112-0', cnpjFilial: '0002-70' },
   { sigla: 'PR', cidade: 'Curitiba', uf: 'PR', endereco: 'Al. Dr. Carlos de Carvalho, 417, 10º andar - Centro', cep: '80410-180', im: '4.678.556-4', cnpjFilial: '0014-50' },
   { sigla: 'MG', cidade: 'Belo Horizonte', uf: 'MG', endereco: 'Rua dos Inconfidentes, 911, 17º e 18º andares - Savassi', cep: '30140-120', im: '0.345.223-1', cnpjFilial: '0005-13' },

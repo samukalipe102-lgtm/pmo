@@ -3,13 +3,13 @@
 // horas) são DERIVADOS de forma determinística (server/derivados.js), para que o gerador de
 // demandas, os tamborzinhos, a Pricing Tool e a Consulta SAP leiam SEMPRE os mesmos valores.
 import { getDb } from './db.js';
-import { CLIENTES, INDUSTRIAS, PROJETOS_SEED } from './seed-data.js';
+import { CLIENTES, INDUSTRIAS, PROJETOS_SEED, PROSPECTS_ABERTURA } from './seed-data.js';
 import { LIDERANCA, SOCIOS_LID, GERENTES_LID } from './lideranca-data.js';
 import { entidadeDaEmpresa } from './escritorios-oficiais.js';
 import { CATEGORIAS_PRICING } from './redistribuicao.js';
 import {
   bpDe, numeroGEDe, contatosDe, centroCustoDe, oppIdDe, oppLineItemDe,
-  oppNameDe, valorBrutoDe, statusSapDe, hashStr
+  oppNameDe, valorBrutoDe, statusSapDe, hashStr, corrigirCnpj, cnpjDe, enderecoFiscalDe
 } from './derivados.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
@@ -138,9 +138,50 @@ function seedPricingDoPep(db, { pep, cliente, los, subLos, escritorio, empresaRo
   return info.lastInsertRowid;
 }
 
+// Normaliza o cadastro de clientes a cada inicialização (idempotente):
+// - CNPJ com dígitos verificadores corretos (mantém raiz/ordem) em clientes E projetos_peps;
+// - clientes do CATÁLOGO DEMO (seed-data) recebem endereço/CEP/IM e contatos/indústria quando faltarem.
+//   Clientes digitados pelo operador nunca recebem dados gerados.
+export function normalizarClientes() {
+  const db = getDb();
+  const catalogo = new Map(CLIENTES.concat(PROSPECTS_ABERTURA || []).map(c => [c.nome, c]));
+  const tx = db.transaction(() => {
+    for (const c of db.prepare('SELECT * FROM clientes').all()) {
+      const up = {};
+      if (c.cnpj) { const ok = corrigirCnpj(c.cnpj); if (ok && ok !== c.cnpj) up.cnpj = ok; }
+      const cat = catalogo.get(c.nome);
+      if (cat) {
+        if (!c.cnpj) up.cnpj = corrigirCnpj(cat.cnpj) || cnpjDe(c.nome);
+        const ef = enderecoFiscalDe(c.nome);
+        if (!c.endereco) up.endereco = ef.endereco;
+        if (!c.cep) up.cep = ef.cep;
+        if (!c.inscricao_municipal) up.inscricao_municipal = ef.inscricaoMunicipal;
+        if (!c.grupo_economico && cat.grupo) up.grupo_economico = cat.grupo;
+        if (!c.numero_grupo_economico && (c.grupo_economico || cat.grupo)) up.numero_grupo_economico = numeroGEDe(c.grupo_economico || cat.grupo);
+        const ind = INDUSTRIAS[cat.ind] || null;
+        if (!c.industria_cod && ind) up.industria_cod = ind.cod;
+        if (!c.industria_desc && ind) up.industria_desc = ind.desc;
+        const ct = contatosDe(c.nome);
+        if (!c.contato_nome) up.contato_nome = ct.contatoNome;
+        if (!c.contato_email) up.contato_email = ct.contatoEmail;
+        if (!c.ap_email) up.ap_email = ct.apEmail;
+        if (!c.ap_telefone) up.ap_telefone = ct.apTelefone;
+        if (!c.bp) up.bp = bpDe(c.nome);
+      }
+      const ks = Object.keys(up);
+      if (ks.length) db.prepare(`UPDATE clientes SET ${ks.map(k => k + '=@' + k).join(',')} WHERE id=@id`).run({ ...up, id: c.id });
+    }
+    for (const p of db.prepare("SELECT id, cnpj FROM projetos_peps WHERE cnpj IS NOT NULL AND cnpj<>''").all()) {
+      const ok = corrigirCnpj(p.cnpj); if (ok && ok !== p.cnpj) db.prepare('UPDATE projetos_peps SET cnpj=? WHERE id=?').run(ok, p.id);
+    }
+  });
+  tx();
+}
+
 export function seedBase() {
   const db = getDb();
   seedPessoas(); // catálogo fixo de pessoas sempre garantido
+  try { normalizarClientes(); } catch (e) { console.error('[seed] normalizarClientes', e.message); }
   const jaTem = db.prepare('SELECT COUNT(*) c FROM projetos_peps').get().c;
   if (jaTem > 0) return; // já populado (não duplica)
 

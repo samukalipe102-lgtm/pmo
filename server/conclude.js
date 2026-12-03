@@ -10,6 +10,7 @@ import { gerarPricingPdf } from './pdf/pricing.js';
 import * as docs from './pdf/docs.js';
 import { prestadorPara } from './empresas.js';
 import { parseEscritorio, entidadeDaEmpresa } from './escritorios-oficiais.js';
+import { completarComCliente, tomadorNfse } from './cliente-cadastro.js';
 import { planejarRedistribuicao, aplicarNoHorasJson, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME, CATEGORIAS_PRICING } from './redistribuicao.js';
 import { aplicarStatusCascata } from './sap.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
@@ -246,6 +247,9 @@ export async function concluirChamado(protocolo) {
   const resultado = { protocolo, servicoId: ch.servico_id, dataHora: nowBR() };
   const anexos = []; // {filename, content(Buffer), mime}
 
+  // Cadastro do cliente (CNPJ, grupo, indústria, endereço, contatos) completa os campos vazios
+  // de TODOS os anexos gerados nesta conclusão.
+  completarComCliente(f);
   salvarCliente(f);
 
   // ---- Abertura de Projeto Cobrável (02) ----
@@ -383,8 +387,9 @@ export async function concluirChamado(protocolo) {
     const pdf = await gerarNfsePdf({
       numero: num, serie: 'E', dataHora: nowBR(), competencia: new Date().toLocaleDateString('pt-BR').slice(3), verificacao: 'OK',
       prestador,
-      tomador: { nome: f.cliente, cnpj: f.cnpj || f.numeroCliente || '—', endereco: f.enderecoCliente || 'Conforme cadastro', municipio: f.municipioCliente || prestador.municipio },
-      itens: [{ qtd: 1, descricao: f.historico || (ch.servico_id === 7 ? 'Reembolso de despesas' : 'Serviços prestados'), unitario: valor, subtotal: valor }],
+      tomador: tomadorNfse(f),
+      discriminacao: f.historico || f.historicoNF || (ch.servico_id === 7 ? 'Reembolso de despesas do projeto conforme relatório anexo.' : undefined),
+      parcela: f.parcela || f.numeroParcela || undefined,
       referencia: f.numeroProjeto || f.numeroPep || '-', vencimento: f.vencimento || f.dataVencimento || '-',
       valorServicos: valor, cancelada: null,
       projeto: f.numeroProjeto || (f.numeroPep ? String(f.numeroPep).split('-B.')[0] : '-'), pep: f.numeroPep || f.codigoPep || '-', protocolo,
@@ -417,8 +422,7 @@ export async function concluirChamado(protocolo) {
       numero: String(f.numeroNf || '0000142').padStart(7, '0'), serie: 'E',
       dataHora: f.dataEmissaoNf || '10/11/2026', competencia: '11/2026', verificacao: 'OK',
       prestador,
-      tomador: { nome: f.cliente, cnpj: f.cnpj || '—', endereco: f.enderecoCliente || 'Conforme cadastro', municipio: f.municipioCliente || prestador.municipio },
-      itens: [{ qtd: 1, descricao: 'Serviços prestados', unitario: valor, subtotal: valor }],
+      tomador: tomadorNfse(f),
       referencia: f.numeroProjeto || '-', vencimento: '-', valorServicos: valor,
       projeto: f.numeroProjeto || (f.codigoPep ? String(f.codigoPep).split('-B.')[0] : '-'), pep: f.codigoPep || '-', protocolo,
       cancelada: { protocolo, dataHora: nowBR(), aprovador: f.nomeAprovador || f.aprovador || 'Aprovador' }
@@ -541,8 +545,10 @@ function montarContextoRedistribuicao(f, protocolo) {
     valorProposta: (pricing && Number(pricing.data.valorProposta)) || Number(f.valorBruto) || 0,
     moeda: 'BRL', municipioPagador: f.municipioPagador,
     motivoRedistribuicao: f.motivoRedistribuicao || f.justificativa,
-    horasDe
+    horasDe,
+    pepOrigem: f.pepOrigem || f.codigoPepOrigem || null, pepDestino: f.pepDestino || f.codigoPepDestino || null
   };
+  completarComCliente(ctx);
   const plano = (f.redistribuicao && Array.isArray(f.redistribuicao.linhas)) ? f.redistribuicao : planejarRedistribuicao(ctx);
   return { ctx, plano, pricing, horasJsonAtual };
 }

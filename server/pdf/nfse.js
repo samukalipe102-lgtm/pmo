@@ -1,192 +1,183 @@
-// Gerador do PDF da NFS-e. Prestador e Prefeitura são DINÂMICOS (empresa + filial do Projeto/PEP).
-// Sem dados fixos "Studio Criativo" / "Jacareí". Layout limpo, 1 página A4, sem linhas atravessando texto.
+// NFS-e no layout do modelo oficial (Prefeitura de São Paulo e demais municípios dos escritórios):
+// cabeçalho com o BRASÃO OFICIAL do município do prestador, quadros Prestador / Tomador,
+// Discriminação, Valor Total, retenções federais e ISS. 1 página A4.
 import PDFDocument from 'pdfkit';
+import { cabecalhoMunicipio } from '../brasoes.js';
 
-function brl(v) {
-  return (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const up = (v) => String(v == null ? '' : v).toUpperCase();
+const COR = { borda: '#3C3C3C', faixa: '#EEF0F2', rotulo: '#555555', texto: '#111111' };
+
+// Retenções na fonte (modelo oficial) e ISS (alíquota padrão 5%, sobrescrevível por dados.aliquotaIss).
+export const RETENCOES = { irrf: 0.015, pis: 0.0065, cofins: 0.03, csll: 0.01, inss: 0 };
+
+function codigoVerificacao(d) {
+  let h = 0; const s = `${d.numero}|${d.dataHora}|${(d.prestador || {}).cnpj}|${d.valorServicos}`;
+  for (let i = 0; i < s.length; i++) { h = (h << 5) - h + s.charCodeAt(i); h |= 0; }
+  const AL = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let out = ''; let x = Math.abs(h);
+  for (let i = 0; i < 8; i++) { out += AL[x % AL.length]; x = Math.floor(x / AL.length) + (i + 7) * 131; }
+  return out.slice(0, 4) + '-' + out.slice(4);
 }
 
-// Fallback APENAS se nenhum prestador for informado (não deveria ocorrer no fluxo normal).
-const PRESTADOR_FALLBACK = {
-  nome: '0008 - PricewaterhouseCoopers Serviços Profissionais Ltda.',
-  cnpj: '12.345.678/0001-90', im: '1.234.567-8',
-  endereco: 'Av. Brigadeiro Faria Lima, 3732', municipio: 'São Paulo - SP'
-};
-
-// dados: { numero, serie, dataHora, competencia, verificacao, prestador:{nome,cnpj,im,endereco,municipio},
-//          tomador:{nome,cnpj,endereco,municipio}, itens:[{qtd,descricao,unitario,subtotal}],
-//          referencia, vencimento, valorServicos, projeto, pep, protocolo,
+// dados: { numero, dataHora, prestador:{razaoSocial|nome, cnpj, im, ie, endereco, cep, cidade, uf, municipio},
+//          tomador:{nome, cnpj, im, email, endereco, municipio}, valorServicos, projeto, pep, protocolo,
+//          parcela, vencimento, formaPagamento, discriminacao, codigoServico, aliquotaIss, verificacao,
 //          cancelada:{protocolo, dataHora, aprovador} | null }
-export function gerarNfsePdf(dados) {
+export async function gerarNfsePdf(dados) {
+  const prest = dados.prestador || {};
+  const cidade = prest.cidade || String(prest.municipio || 'São Paulo - SP').split(' - ')[0];
+  const cab = await cabecalhoMunicipio(cidade, prest.uf);
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 36 });
+    const d = new PDFDocument({ size: 'A4', margin: 40, info: { Title: `NFS-e ${dados.numero}`, Author: 'Central BS Finanças' } });
     const chunks = [];
-    doc.on('data', c => chunks.push(c));
-    doc.on('end', () => resolve(Buffer.concat(chunks)));
-    doc.on('error', reject);
+    d.on('data', c => chunks.push(c)); d.on('end', () => resolve(Buffer.concat(chunks))); d.on('error', reject);
+    const L = 40, W = d.page.width - 80;
+    d.lineWidth(0.9).strokeColor(COR.borda);
 
-    const W = doc.page.width - 72;
-    const left = 36;
-    const prest = dados.prestador || PRESTADOR_FALLBACK;
-    // Município da Prefeitura = município da filial emissora (em caixa alta).
-    const municipioPrefeitura = String(prest.municipio || 'São Paulo - SP').toUpperCase();
+    // ---------- Cabeçalho ----------
+    const hh = 92, c1 = 92, c3 = 135;
+    d.rect(L, 40, W, hh).stroke();
+    d.moveTo(L + c1, 40).lineTo(L + c1, 40 + hh).stroke();
+    d.moveTo(L + W - c3, 40).lineTo(L + W - c3, 40 + hh).stroke();
+    if (cab.imagem) {
+      try { d.image(cab.imagem, L + 6, 47, { fit: [c1 - 12, 52], align: 'center', valign: 'center' }); } catch (_) {}
+    }
+    d.font('Helvetica-Bold').fontSize(6.6).fillColor(COR.texto);
+    d.text(cab.logo[0], L + 2, 102, { width: c1 - 4, align: 'center', lineBreak: false });
+    d.fontSize(7.6).text(cab.logo[1], L + 2, 110, { width: c1 - 4, align: 'center', lineBreak: false, ellipsis: true, height: 10 });
+    const mx = L + c1 + 8, mw = W - c1 - c3 - 16;
+    d.font('Helvetica-Bold').fontSize(11.5).fillColor(COR.texto).text(cab.prefeitura, mx, 48, { width: mw });
+    const yS = d.y + 3;
+    d.font('Helvetica').fontSize(8).fillColor('#333').text(cab.secretaria, mx, yS, { width: mw });
+    d.font('Helvetica-Bold').fontSize(10).fillColor(COR.texto).text('NOTA FISCAL DE SERVIÇOS ELETRÔNICA - NFS-e', mx, d.y + 4, { width: mw });
+    const rx = L + W - c3, rh = hh / 3;
+    const verif = dados.verificacao && dados.verificacao !== 'OK' ? dados.verificacao : codigoVerificacao(dados);
+    [['Número da Nota', String(dados.numero || '').padStart(8, '0'), 11], ['Data e Hora de Emissão', String(dados.dataHora || '').replace(',', ''), 8.5], ['Código de Verificação', verif, 9]].forEach(([k, v, z], i) => {
+      const y = 40 + i * rh;
+      if (i) d.moveTo(rx, y).lineTo(L + W, y).stroke();
+      d.font('Helvetica-Bold').fontSize(7.5).fillColor(COR.rotulo).text(k, rx + 6, y + 5, { width: c3 - 12, lineBreak: false });
+      d.font('Helvetica-Bold').fontSize(z).fillColor(COR.texto).text(v, rx + 6, y + 16, { width: c3 - 12, lineBreak: false, ellipsis: true, height: 13 });
+    });
+    let y = 40 + hh + 14;
 
-    // Impostos
-    const base = Number(dados.valorServicos) || 0;
-    const pis = base * 0.0065, cofins = base * 0.03, inss = 0, irrf = base * 0.015, csll = base * 0.01;
-    const iss = base * 0.02;
-    const liquido = base - pis - cofins - irrf - csll - iss;
-
-    // ===== Cabeçalho 3 colunas =====
-    doc.lineWidth(0.8).rect(left, 36, W, 70).stroke();
-    doc.moveTo(left + 90, 36).lineTo(left + 90, 106).stroke();
-    doc.moveTo(left + W - 150, 36).lineTo(left + W - 150, 106).stroke();
-
-    doc.font('Helvetica-Bold').fontSize(18).fillColor('#000').text('NFS-e', left, 58, { width: 90, align: 'center' });
-
-    doc.font('Helvetica-Bold').fontSize(9)
-      .text('PREFEITURA MUNICIPAL DE ' + municipioPrefeitura, left + 96, 46, { width: W - 150 - 96 });
-    doc.font('Helvetica').fontSize(8)
-      .text('Secretaria Municipal de Finanças', left + 96, 60, { width: W - 150 - 96 })
-      .text('Nota Fiscal de Serviços Eletrônica', left + 96, 72, { width: W - 150 - 96 });
-
-    const qx = left + W - 146;
-    doc.font('Helvetica-Bold').fontSize(7).text('NÚMERO DA NOTA', qx, 42, { width: 142 });
-    doc.font('Helvetica').fontSize(10).text(`${dados.numero} - Série ${dados.serie}`, qx, 52, { width: 142 });
-    doc.font('Helvetica-Bold').fontSize(7).text('DATA E HORA DE EMISSÃO', qx, 68, { width: 142 });
-    doc.font('Helvetica').fontSize(8).text(dados.dataHora, qx, 78, { width: 142 });
-    doc.font('Helvetica-Bold').fontSize(7).text('COMPETÊNCIA / VERIFICAÇÃO', qx, 90, { width: 142 });
-    doc.font('Helvetica').fontSize(7).text(`${dados.competencia} / ${dados.verificacao}`, qx, 99, { width: 142 });
-
-    let y = 112;
-    const LH = 13; // altura de linha consistente
-
-    // Barra de título de seção.
-    const section = (titulo) => {
-      doc.rect(left, y, W, 14).fill('#333333');
-      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8).text(titulo, left + 5, y + 4, { lineBreak: false });
-      doc.fillColor('#000000');
-      y += 14;
+    // ---------- helpers de quadro ----------
+    const faixa = (t) => {
+      d.rect(L, y, W, 18).fillAndStroke(COR.faixa, COR.borda);
+      d.font('Helvetica-Bold').fontSize(8.5).fillColor(COR.texto).text(t, L, y + 5.5, { width: W, align: 'center', lineBreak: false });
+      y += 18;
     };
-    // Bloco de pares rótulo/valor com moldura que acompanha EXATAMENTE o nº de linhas
-    // (evita a borda cortar o texto). Rótulo e valor na mesma linha, sem sublinhado.
-    const bloco = (pares) => {
-      const n = pares.length;
-      const h = n * LH + 6;
-      doc.rect(left, y, W, h).stroke('#CBD5E1');
-      let ly = y + 5;
-      pares.forEach(([k, v]) => {
-        doc.font('Helvetica-Bold').fontSize(8).fillColor('#000').text(k, left + 6, ly, { width: 150, lineBreak: false });
-        doc.font('Helvetica').fontSize(8).fillColor('#111').text(v == null || v === '' ? '-' : String(v), left + 158, ly, { width: W - 168, lineBreak: false });
-        ly += LH;
+    // linha de células [{k, v, w(fração), bold}]
+    const linha = (cells, h = 30) => {
+      let x = L;
+      cells.forEach(c => {
+        const w = W * c.w;
+        d.rect(x, y, w, h).stroke();
+        d.font('Helvetica-Bold').fontSize(7.5).fillColor(COR.rotulo).text(c.k, x + 5, y + 4, { width: w - 10, lineBreak: false });
+        d.font(c.bold === false ? 'Helvetica' : 'Helvetica-Bold').fontSize(8.3).fillColor(COR.texto)
+          .text(c.v == null || c.v === '' ? '—' : String(c.v), x + 5, y + 14, { width: w - 10, height: h - 15, ellipsis: true });
+        x += w;
       });
-      doc.fillColor('#000');
       y += h;
     };
 
-    // ===== 1. Prestador (dinâmico) =====
-    section('1. PRESTADOR DE SERVIÇOS (EMITENTE)');
-    bloco([
-      ['Razão Social', prest.nome],
-      ['CNPJ', prest.cnpj],
-      ['Inscrição Municipal', prest.im],
-      ['Endereço', prest.endereco],
-      ['Município / UF', prest.municipio]
-    ]);
+    // ---------- Prestador ----------
+    faixa('PRESTADOR DE SERVIÇOS');
+    linha([{ k: 'CPF / CNPJ', v: prest.cnpj, w: 0.415 }, { k: 'Inscrição Municipal', v: prest.im, w: 0.25 }, { k: 'Inscrição Estadual', v: prest.ie || 'ISENTO', w: 0.335, bold: false }]);
+    linha([{ k: 'Nome / Razão Social', v: up(prest.razaoSocial || String(prest.nome || '').replace(/^\d{4}\s*-\s*/, '')), w: 1 }]);
+    linha([{ k: 'Endereço', v: up([prest.endereco, prest.cep ? 'CEP: ' + prest.cep : ''].filter(Boolean).join(' - ')), w: 0.665, bold: false },
+      { k: 'Município / UF', v: up(prest.municipio || [prest.cidade, prest.uf].filter(Boolean).join(' - ')), w: 0.335 }], 38);
+    y += 12;
 
-    // ===== 2. Tomador =====
-    section('2. TOMADOR DE SERVIÇOS (CLIENTE)');
-    bloco([
-      ['Nome / Razão Social', dados.tomador?.nome],
-      ['CNPJ / CPF', dados.tomador?.cnpj],
-      ['Endereço', dados.tomador?.endereco],
-      ['Município / UF', dados.tomador?.municipio]
-    ]);
+    // ---------- Tomador ----------
+    const tom = dados.tomador || {};
+    faixa('TOMADOR DE SERVIÇOS');
+    linha([{ k: 'Nome / Razão Social', v: up(tom.nome), w: 1 }]);
+    linha([{ k: 'CPF / CNPJ', v: tom.cnpj, w: 0.4 }, { k: 'Inscrição Municipal', v: tom.im, w: 0.25, bold: false }, { k: 'E-mail', v: tom.email, w: 0.35, bold: false }]);
+    linha([{ k: 'Endereço', v: up(tom.endereco), w: 0.665, bold: false }, { k: 'Município / UF', v: up(tom.municipio), w: 0.335 }]);
+    y += 12;
 
-    // ===== 3. Discriminação =====
-    section('3. DISCRIMINAÇÃO DOS SERVIÇOS');
-    const codServico = dados.codigoServico || 'Código LC 116/2003: 17.01 - Assessoria e consultoria.';
-    const discLines = [
-      `${codServico}`,
-      `Projeto: ${dados.projeto || '-'}  |  Elemento PEP: ${dados.pep || '-'}  |  Chamado PMO: #${dados.protocolo || '-'}`,
-      `Referência contratual: ${dados.referencia || '-'}  |  Vencimento: ${dados.vencimento || '-'}`
-    ];
-    const discItens = dados.itens || [];
-    const hDisc = 6 + discLines.length * 11 + 13 + discItens.length * 12 + 4;
-    doc.rect(left, y, W, hDisc).stroke('#CBD5E1');
-    let dy = y + 5;
-    doc.font('Helvetica').fontSize(7).fillColor('#111');
-    discLines.forEach(t => { doc.text(t, left + 6, dy, { width: W - 12, lineBreak: false }); dy += 11; });
-    // mini-tabela de itens
-    const cols = [left + 6, left + 44, left + W - 170, left + W - 90];
-    doc.font('Helvetica-Bold').fontSize(7)
-      .text('Qtd.', cols[0], dy, { lineBreak: false }).text('Descrição', cols[1], dy, { lineBreak: false })
-      .text('Unitário', cols[2], dy, { lineBreak: false }).text('Subtotal', cols[3], dy, { lineBreak: false });
-    dy += 12;
-    discItens.forEach(it => {
-      doc.font('Helvetica').fontSize(7).fillColor('#111')
-        .text(String(it.qtd), cols[0], dy, { lineBreak: false })
-        .text(String(it.descricao), cols[1], dy, { width: cols[2] - cols[1] - 6, lineBreak: false })
-        .text('R$ ' + brl(it.unitario), cols[2], dy, { lineBreak: false })
-        .text('R$ ' + brl(it.subtotal), cols[3], dy, { lineBreak: false });
-      dy += 12;
+    // ---------- Discriminação ----------
+    faixa('DISCRIMINAÇÃO DOS SERVIÇOS');
+    const base = Number(dados.valorServicos) || 0;
+    const t = { inss: base * RETENCOES.inss, irrf: base * RETENCOES.irrf, csll: base * RETENCOES.csll, cofins: base * RETENCOES.cofins, pis: base * RETENCOES.pis };
+    const aliq = dados.aliquotaIss != null ? Number(dados.aliquotaIss) : 0.05;
+    const iss = base * aliq;
+    const liquido = base - t.inss - t.irrf - t.csll - t.cofins - t.pis;
+    const y0 = y;
+    // Vencimento: o informado ou a data de emissão + 30 dias.
+    let venc = dados.vencimento && dados.vencimento !== '-' ? dados.vencimento : '';
+    if (!venc) { const m = String(dados.dataHora || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) { const dt = new Date(+m[3], +m[2] - 1, +m[1] + 30); venc = dt.toLocaleDateString('pt-BR'); } }
+    venc = venc || '—';
+    // Linha com trechos em negrito/normal, posicionados lado a lado (sem quebra).
+    const rico = (partes, yy) => {
+      let x = L + 6;
+      partes.forEach(([b, t]) => {
+        d.font(b ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(COR.texto);
+        d.text(t, x, yy, { lineBreak: false });
+        x += d.widthOfString(t);
+      });
+      d.y = yy + 11;
+    };
+    rico([[true, 'Referência Projeto / PEP: '], [false, `${dados.pep || dados.projeto || '—'} • `], [true, 'Chamado BS Finanças: '], [false, dados.protocolo ? '#' + dados.protocolo : '—']], y + 6);
+    rico([[true, 'Parcela: '], [false, `${dados.parcela || '01/01'} • `], [true, 'Vencimento: '], [false, `${venc} • `], [true, 'Forma de Pagamento: '], [false, dados.formaPagamento || 'Transferência Bancária / Boleto']], d.y + 3);
+    d.font('Helvetica').fontSize(8.5).fillColor(COR.texto)
+      .text(dados.discriminacao || 'Prestação de serviços técnicos especializados de consultoria e auditoria conforme proposta comercial aprovada e escopo contratual.', L + 6, d.y + 10, { width: W - 12 })
+      .text('Retenções na fonte conforme legislação vigente (IRRF 1,50% • PIS 0,65% • COFINS 3,00% • CSLL 1,00%).', L + 6, d.y + 1, { width: W - 12 });
+    y = d.y + 7;
+    d.rect(L, y0, W, y - y0).stroke();
+    d.rect(L, y, W, 20).fillAndStroke(COR.faixa, COR.borda);
+    d.font('Helvetica-Bold').fontSize(10).fillColor(COR.texto).text(`VALOR TOTAL DA NOTA = R$ ${brl(base)}`, L, y + 5.5, { width: W, align: 'center', lineBreak: false });
+    y += 32;
+
+    // ---------- Tributos ----------
+    const cols = [0.205, 0.21, 0.13, 0.175, 0.28];
+    const grade = (heads, vals, opts = {}) => {
+      let x = L;
+      heads.forEach((h, i) => {
+        const w = W * cols[i];
+        d.rect(x, y, w, opts.h || 34).stroke();
+        if (opts.split) {
+          d.font('Helvetica-Bold').fontSize(8).fillColor(COR.rotulo).text(h, x + 4, y + 4, { width: w - 8, align: 'right', lineBreak: false });
+          d.font('Helvetica-Bold').fontSize(8.6).fillColor(COR.texto).text(vals[i], x + 4, y + 18, { width: w - 8, align: 'right', lineBreak: false });
+        } else {
+          d.font('Helvetica-Bold').fontSize(8.5).fillColor(COR.texto).text(h, x, y + 5, { width: w, align: 'center', lineBreak: false });
+        }
+        x += w;
+      });
+      y += opts.h || 34;
+    };
+    grade(['INSS (R$)', 'IRRF (R$)', 'CSLL (R$)', 'COFINS (R$)', 'PIS/PASEP (R$)'], [], { h: 18 });
+    let x = L;
+    [t.inss, t.irrf, t.csll, t.cofins, t.pis].forEach((v, i) => {
+      const w = W * cols[i];
+      d.rect(x, y, w, 18).stroke();
+      d.font('Helvetica').fontSize(8.6).fillColor(COR.texto).text(brl(v), x + 4, y + 5, { width: w - 8, align: 'right', lineBreak: false });
+      x += w;
     });
-    doc.fillColor('#000');
-    y += hDisc;
+    y += 18;
+    const cod = dados.codigoServico || '17.01 - Assessoria ou consultoria de qualquer natureza, não contida em outros itens desta lista';
+    d.rect(L, y, W, 30).stroke();
+    d.font('Helvetica-Bold').fontSize(7.8).fillColor(COR.rotulo).text('Código do Serviço (LC 116/2003)', L + 5, y + 4, { lineBreak: false });
+    d.font('Helvetica-Bold').fontSize(8.3).fillColor(COR.texto).text(String(cod).replace(/^C[óo]digo LC 116\/2003:\s*/i, ''), L + 5, y + 15, { width: W - 10, lineBreak: false, ellipsis: true, height: 11 });
+    y += 30;
+    grade(['Valor Deduções (R$)', 'Base de Cálculo (R$)', 'Alíquota (%)', 'Valor do ISS (R$)', 'Valor Líquido (R$)'],
+      [brl(0), brl(base), brl(aliq * 100) + '%', brl(iss), brl(liquido)], { split: true });
 
-    // ===== 4. Valores e tributos =====
-    section('4. VALORES E DEMONSTRATIVO DE TRIBUTOS');
-    const trib = [
-      ['PIS', 'R$ ' + brl(pis)], ['COFINS', 'R$ ' + brl(cofins)],
-      ['INSS', 'R$ ' + brl(inss)], ['IRRF', 'R$ ' + brl(irrf)],
-      ['CSLL', 'R$ ' + brl(csll)], ['Valor dos Serviços', 'R$ ' + brl(base)],
-      ['Base de Cálculo', 'R$ ' + brl(base)], ['Alíquota ISS', '2,00%'],
-      ['Valor do ISS', 'R$ ' + brl(iss)], ['Valor Líquido', 'R$ ' + brl(liquido)]
-    ];
-    const rows = Math.ceil(trib.length / 2);
-    const hTrib = rows * LH + 6;
-    const half = W / 2;
-    doc.rect(left, y, W, hTrib).stroke('#CBD5E1');
-    doc.moveTo(left + half, y).lineTo(left + half, y + hTrib).stroke('#CBD5E1');
-    trib.forEach((t, i) => {
-      const colX = left + (i % 2 === 0 ? 6 : half + 6);
-      const rowY = y + 5 + Math.floor(i / 2) * LH;
-      doc.font('Helvetica-Bold').fontSize(7).fillColor('#000').text(t[0], colX, rowY, { width: 120, lineBreak: false });
-      doc.font('Helvetica').fontSize(7).fillColor('#111').text(t[1], colX + 110, rowY, { width: half - 120, lineBreak: false });
-    });
-    doc.fillColor('#000');
-    y += hTrib;
-
-    // ===== 5. Outras informações =====
-    section('5. OUTRAS INFORMAÇÕES E AUTENTICIDADE');
-    const hOut = 40;
-    doc.rect(left, y, W, hOut).stroke('#CBD5E1');
-    doc.font('Helvetica').fontSize(7).fillColor('#111')
-      .text(`Observações Fiscais: ${dados.observacoes || 'Documento emitido eletronicamente. Local da prestação: ' + (prest.municipio || '-') + '.'}`, left + 6, y + 5, { width: W - 12 })
-      .text(`Chave de Acesso Nacional: ${dados.chaveAcesso || gerarChave(dados)}`, left + 6, y + 24, { width: W - 12, lineBreak: false });
-    doc.fillColor('#000');
-    y += hOut;
-
-    // ===== Carimbo de cancelamento (sobreposto) =====
+    // ---------- Carimbo de cancelamento ----------
     if (dados.cancelada) {
-      doc.save();
-      doc.rotate(-28, { origin: [doc.page.width / 2, 400] });
-      doc.font('Helvetica-Bold').fontSize(28).fillColor('#D00000').opacity(0.5)
-        .text('NOTA FISCAL CANCELADA', 60, 380, { width: 480, align: 'center' });
-      doc.fontSize(10)
-        .text(`Protocolo #${dados.cancelada.protocolo} - ${dados.cancelada.dataHora} - Aprovado por ${dados.cancelada.aprovador}`,
-          60, 416, { width: 480, align: 'center' });
-      doc.restore();
-      doc.opacity(1).fillColor('#000000');
+      d.save();
+      d.rotate(-28, { origin: [d.page.width / 2, 430] });
+      d.font('Helvetica-Bold').fontSize(30).fillColor('#D00000').opacity(0.45).text('NOTA FISCAL CANCELADA', 60, 410, { width: 480, align: 'center' });
+      d.fontSize(10).text(`Protocolo #${dados.cancelada.protocolo} - ${dados.cancelada.dataHora} - Aprovado por ${dados.cancelada.aprovador}`, 60, 448, { width: 480, align: 'center' });
+      d.restore(); d.opacity(1);
     }
 
-    doc.end();
+    // ---------- Rodapé ----------
+    const fy = d.page.height - 52;
+    d.moveTo(L, fy).lineTo(L + W, fy).lineWidth(0.6).strokeColor('#9AA0A6').stroke();
+    d.page.margins.bottom = 0;
+    d.font('Helvetica').fontSize(7.8).fillColor('#555').text('Documento Auxiliar de Nota Fiscal de Serviços Eletrônica • Emissão via Central BS Finanças', L, fy + 8, { width: W - 70, lineBreak: false });
+    d.text('Page 1 of 1', L + W - 70, fy + 8, { width: 70, align: 'right', lineBreak: false });
+    d.end();
   });
-}
-
-function gerarChave(d) {
-  const base = `${d.numero}${d.serie}${(d.dataHora || '').replace(/\D/g, '')}`;
-  let out = '';
-  for (let i = 0; i < 44; i++) out += ((base.charCodeAt(i % base.length) + i) % 10);
-  return out.replace(/(.{4})/g, '$1 ').trim();
 }

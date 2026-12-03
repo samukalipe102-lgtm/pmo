@@ -45,7 +45,9 @@ function migrate() {
   addCols('clientes', [
     ['bp', 'TEXT'], ['cliente_network', 'TEXT'], ['numero_grupo_economico', 'TEXT'],
     ['industria_cod', 'TEXT'], ['industria_desc', 'TEXT'], ['municipio_pagador', 'TEXT'],
-    ['contato_nome', 'TEXT'], ['contato_email', 'TEXT'], ['ap_email', 'TEXT'], ['ap_telefone', 'TEXT']
+    ['contato_nome', 'TEXT'], ['contato_email', 'TEXT'], ['ap_email', 'TEXT'], ['ap_telefone', 'TEXT'],
+    // Dados fiscais do Tomador (NFS-e)
+    ['inscricao_municipal', 'TEXT'], ['endereco', 'TEXT'], ['cep', 'TEXT']
   ]);
   // demandas_recebidas: guarda o OPP Line Item e o vínculo numérico ao Projeto/PEP real.
   addCols('demandas_recebidas', [['opp_line_item', 'TEXT'], ['projeto_pep_id', 'INTEGER']]);

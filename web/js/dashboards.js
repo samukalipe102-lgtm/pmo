@@ -239,7 +239,7 @@
   const parceiro = (c) => (c.bp ? c.bp + ' - ' : '') + c.nome;
   const COLS_CLI = [
     ['Nome', 'nome'], ['CNPJ', 'cnpj'], ['Código BP', 'bp'], ['Tipo de BP', 'tipoBp'], ['Situação BP', 'situacaoBp'],
-    ['Código Grupo Econômico', 'codigoGrupo'], ['Descrição Grupo Econômico', 'grupo'], ['Indústria', 'industria'], ['Município', 'municipio']
+    ['Código Grupo Econômico', 'codigoGrupo'], ['Descrição Grupo Econômico', 'grupo'], ['Indústria', 'industria'], ['Município', 'municipio'], ['Endereço', 'endereco'], ['CEP', 'cep']
   ];
   const COLS_CLI_AMP = COLS_CLI.concat([
     ['NIF', 'nif'], ['PRID Entidade', 'prid'], ['DUNS', 'duns'], ['Party ID', 'partyId'], ['Governo', 'governo'],
@@ -330,7 +330,7 @@
         kv('Nome', c.nome), kv('CNPJ', c.cnpj), kv('NIF', c.nif), kv('Tipo de BP', c.tipoBp), kv('Código BP', c.bp),
         kv('Situação BP', c.situacaoBp, 'db-red'),
         el('div', { class: 'db-card-sub', text: 'ENDERECO' }),
-        kv('Logradouro', ''), kv('Município / UF', c.municipio), kv('CEP', ''), kv('País', c.cnpj ? 'BRASIL' : '')
+        kv('Logradouro', c.endereco), kv('Município / UF', c.municipio ? String(c.municipio).toUpperCase() : ''), kv('CEP', c.cep), kv('Inscrição Municipal', c.inscricaoMunicipal), kv('País', c.cnpj ? 'BRASIL' : '')
       ]);
       const dir = el('div', { class: 'db-card' }, [
         el('div', { class: 'db-card-h', text: 'DADOS GLOBAL' }),

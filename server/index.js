@@ -13,7 +13,8 @@ import * as Teams from './teams.js';
 import { LOS_COMBOS } from './los-combos.js';
 import { gerarDemanda } from './demands.js';
 import { seedKb } from './kb.js';
-import { seedBase } from './seed.js';
+import { seedBase, normalizarClientes } from './seed.js';
+import { initBrasoes } from './brasoes.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 import { ESCRITORIOS_OFICIAIS, EMPRESAS_CONTRATADAS, ENTIDADES, SIGLAS_FILIAIS, entidadeDaEmpresa } from './escritorios-oficiais.js';
@@ -31,6 +32,8 @@ export async function startServer({ userDataPath } = {}) {
   initConclude(userDataPath);
   seedKb();
   seedBase();
+  try { normalizarClientes(); } catch (e) { console.error('[seed] normalizarClientes', e.message); }
+  initBrasoes(userDataPath);
   Teams.initTeams(userDataPath);
 
   const app = express();
@@ -64,7 +67,7 @@ export async function startServer({ userDataPath } = {}) {
     // Colunas expostas na consulta (lookup). Opportunity ID e OPP Line Item são CONFIDENCIAIS:
     // ficam salvos no banco/PDF/formulário, mas NÃO são retornados aqui — o operador consulta no e-mail da demanda.
     const COLS_PEP = "id,codigo,tipo,projeto_pai,cliente,socio,gerente,centro_custo,escritorio,empresa,los,sub_los,situacao,cnpj,bp,grupo_economico,protocolo,criado_em";
-    const COLS_CLI = "id,nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,criado_em";
+    const COLS_CLI = "id,nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,inscricao_municipal,endereco,cep,criado_em";
     if (tipo === 'clientes') rows = db.prepare(`SELECT ${COLS_CLI} FROM clientes ORDER BY nome`).all();
     else if (tipo === 'projetos') rows = db.prepare(`SELECT ${COLS_PEP} FROM projetos_peps WHERE situacao!='Encerrado' ORDER BY codigo`).all();
     else if (tipo === 'peps') rows = db.prepare(`SELECT ${COLS_PEP} FROM projetos_peps WHERE tipo LIKE 'pep%' AND situacao!='Encerrado' ORDER BY codigo`).all();
@@ -398,6 +401,7 @@ export async function startServer({ userDataPath } = {}) {
         codigoGrupo: String(c.numero_grupo_economico || '').replace(/\D/g, ''), grupo: c.grupo_economico || '',
         governo: '', clienteNetwork: c.cliente_network || '', industria: [c.industria_cod, c.industria_desc].filter(Boolean).join(' • '),
         municipio: c.municipio_pagador || '', socio: c.socio || '', gerente: c.gerente || '', los: c.los || '', escritorio: c.escritorio || '',
+        endereco: c.endereco || '', cep: c.cep || '', inscricaoMunicipal: c.inscricao_municipal || '',
         contato: c.contato_nome || '', contatoEmail: c.contato_email || '', apEmail: c.ap_email || '', apTelefone: c.ap_telefone || '',
         produtos: meus.map(p => ({ codigo: p.codigo, tipo: p.tipo, nome: p.nome_projeto || '', los: [p.los, p.sub_los].filter(Boolean).join(' / '),
           empresa: p.empresa || '', escritorio: p.escritorio || '', status: p.status_sap || p.situacao, valor: p.valor_bruto, opportunityId: p.opportunity_id || '',
@@ -435,13 +439,14 @@ export async function startServer({ userDataPath } = {}) {
       los: d.los || null, escritorio: d.escritorioContratado || null, bp,
       cliente_network: d.clienteNetwork || nome, numero_grupo_economico: d.numeroGrupoEconomico || null,
       industria_cod: d.codigoIndustria || null, industria_desc: d.descIndustria || null,
-      municipio_pagador: d.municipioClientePagador || null,
+      municipio_pagador: d.municipioClientePagador ? String(d.municipioClientePagador).trim().toUpperCase() : null,
       contato_nome: d.contatoNome || null, contato_email: d.contatoEmail || null,
-      ap_email: d.emailContasPagar || null, ap_telefone: d.telContasPagar || null
+      ap_email: d.emailContasPagar || null, ap_telefone: d.telContasPagar || null,
+      inscricao_municipal: d.inscricaoMunicipal || null, endereco: d.enderecoCliente ? String(d.enderecoCliente).trim().toUpperCase() : null, cep: d.cepCliente || null
     };
     if (!ex) {
-      db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,criado_em)
-        VALUES (@nome,@cnpj,@grupo_economico,@socio,@gerente,@los,@escritorio,@bp,@cliente_network,@numero_grupo_economico,@industria_cod,@industria_desc,@municipio_pagador,@contato_nome,@contato_email,@ap_email,@ap_telefone,@criado_em)`)
+      db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,inscricao_municipal,endereco,cep,criado_em)
+        VALUES (@nome,@cnpj,@grupo_economico,@socio,@gerente,@los,@escritorio,@bp,@cliente_network,@numero_grupo_economico,@industria_cod,@industria_desc,@municipio_pagador,@contato_nome,@contato_email,@ap_email,@ap_telefone,@inscricao_municipal,@endereco,@cep,@criado_em)`)
         .run({ nome, ...campos, criado_em: nowBR() });
     } else {
       const sets = []; const vals = {};

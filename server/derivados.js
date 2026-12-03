@@ -129,6 +129,47 @@ export function statusSapDe(codigo) {
 
 // CNPJ estável no formato XX.XXX.XXX/0001-XX a partir de uma semente.
 export function cnpjDe(seed) {
-  const h = String(hashStr('cnpj|' + seed)).padStart(12, '0').slice(-12);
-  return `${h.slice(0, 2)}.${h.slice(2, 5)}.${h.slice(5, 8)}/0001-${h.slice(8, 10)}`;
+  const h = String(hashStr('cnpj|' + seed)).padStart(8, '0').slice(-8);
+  return cnpjComDV(h + '0001');
+}
+
+// Dígitos verificadores oficiais do CNPJ (módulo 11).
+function dvCnpj(base12) {
+  const calc = (b, w) => { let s = 0; for (let i = 0; i < w.length; i++) s += Number(b[i]) * w[i]; const r = s % 11; return r < 2 ? 0 : 11 - r; };
+  const d1 = calc(base12, [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  const d2 = calc(base12 + d1, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  return '' + d1 + d2;
+}
+export function formatarCnpj(n14) {
+  const n = String(n14).replace(/\D/g, '');
+  return `${n.slice(0, 2)}.${n.slice(2, 5)}.${n.slice(5, 8)}/${n.slice(8, 12)}-${n.slice(12, 14)}`;
+}
+// Monta um CNPJ válido a partir dos 12 primeiros dígitos (raiz + ordem do estabelecimento).
+export function cnpjComDV(base12) {
+  const b = String(base12).replace(/\D/g, '').padStart(12, '0').slice(0, 12);
+  return formatarCnpj(b + dvCnpj(b));
+}
+export function cnpjValido(cnpj) {
+  const n = String(cnpj || '').replace(/\D/g, '');
+  if (n.length !== 14 || /^(\d)\1+$/.test(n)) return false;
+  return dvCnpj(n.slice(0, 12)) === n.slice(12);
+}
+// Corrige apenas os dígitos verificadores (mantém raiz e ordem) — null se não houver 12 dígitos.
+export function corrigirCnpj(cnpj) {
+  const n = String(cnpj || '').replace(/\D/g, '');
+  if (n.length < 12) return null;
+  return cnpjValido(n) ? formatarCnpj(n) : cnpjComDV(n.slice(0, 12));
+}
+
+// Endereço / CEP / Inscrição Municipal estáveis (clientes do CATÁLOGO DEMO apenas).
+const LOGRADOUROS = ['Av. Paulista', 'Rua Vergueiro', 'Av. das Nações Unidas', 'Rua Funchal', 'Av. Brigadeiro Faria Lima', 'Rua Gomes de Carvalho', 'Av. Engenheiro Luís Carlos Berrini', 'Rua Olimpíadas', 'Av. Presidente Vargas', 'Rua da Assembleia', 'Av. Afonso Pena', 'Av. Sete de Setembro', 'Rua XV de Novembro', 'Av. Carlos Gomes', 'Av. Boa Viagem', 'Av. Tancredo Neves'];
+const BAIRROS = ['Bela Vista', 'Vila Mariana', 'Brooklin', 'Vila Olímpia', 'Itaim Bibi', 'Centro', 'Pinheiros', 'Savassi', 'Boa Vista', 'Caminho das Árvores'];
+export function enderecoFiscalDe(nome) {
+  const h = hashStr('end|' + nome);
+  const cep = String(10000 + (h % 89999)).padStart(5, '0') + '-' + String(h % 1000).padStart(3, '0');
+  return {
+    endereco: `${LOGRADOUROS[h % LOGRADOUROS.length]}, ${100 + (h % 3900)} - ${BAIRROS[(h >> 3) % BAIRROS.length]}`,
+    cep,
+    inscricaoMunicipal: (() => { const d = String(hashStr('im|' + nome)).padStart(8, '0').slice(-8); return `${d[0]}.${d.slice(1, 4)}.${d.slice(4, 7)}-${d[7]}`; })()
+  };
 }

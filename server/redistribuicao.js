@@ -162,7 +162,7 @@ function abaPares(ws, titulo, pares) {
   });
 }
 
-// Gera o Workbook completo (3 abas) e devolve um Buffer .xlsx.
+// Gera o Workbook completo (4 abas) e devolve um Buffer .xlsx.
 export async function gerarXlsxRedistribuicao(ctx, plano) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Central de Solicitações 0800 — PMO'; wb.created = new Date();
@@ -177,11 +177,31 @@ export async function gerarXlsxRedistribuicao(ctx, plano) {
     ['Contato Principal do Cliente', ctx.contatoNome || '—'],
     ['E-mail do Contato (Cliente)', ctx.contatoEmail || '—'],
     ['E-mail Contas a Pagar', ctx.apEmail || '—'],
+    ['Endereço', ctx.enderecoCliente || '—'],
+    ['Município / UF', ctx.municipioPagador || ctx.municipioCliente || '—'],
     ['Data da Solicitação do Cliente', ctx.dataSolicitacao || new Date().toLocaleDateString('pt-BR')]
   ]);
 
-  // ---- Aba 2: Dados do PEP ----
-  const ws2 = wb.addWorksheet('2_Dados_PEP', { properties: { tabColor: { argb: COR_FAIXA } } });
+  // ---- Aba 2: Detalhamento da Alteração / Redistribuição ----
+  const wsD = wb.addWorksheet('2_Detalhamento', { properties: { tabColor: { argb: COR_FAIXA } } });
+  wsD.columns = [{ width: 24 }, { width: 24 }, { width: 26 }, { width: 10 }, { width: 10 }, { width: 12 }, { width: 18 }, { width: 60 }];
+  wsD.mergeCells('A1:H1');
+  const fD = wsD.getCell('A1'); fD.value = 'PwC Brasil • Central de Governança PMO & Faturamento'; styleFaixa(fD); wsD.getRow(1).height = 24;
+  wsD.mergeCells('A2:H2');
+  const hD = wsD.getCell('A2'); hD.value = '2. Detalhamento da Alteração / Redistribuição'; styleHeaderCell(hD); wsD.getRow(2).height = 20;
+  const cabD = ['PEP Origem', 'PEP Destino', 'Categoria', 'Horas De', 'Horas Para', 'Variação (h)', 'Valor (R$)', 'Justificativa'];
+  const rD = wsD.getRow(3); cabD.forEach((c, i) => { const cell = rD.getCell(i + 1); cell.value = c; styleHeaderCell(cell); cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; });
+  const pepO = ctx.pepOrigem || ctx.pep || ctx.projeto || '—', pepD = ctx.pepDestino || ctx.pep || ctx.projeto || '—';
+  const movs = plano.linhas.filter(l => l.para !== l.de);
+  (movs.length ? movs : plano.linhas).forEach((l, i) => {
+    const row = wsD.getRow(4 + i);
+    const vals = [pepO, pepD, l.categoria, l.de, l.para, l.para - l.de, Math.round((l.para - l.de) * l.venda * 100) / 100, plano.motivo || '—'];
+    vals.forEach((v, j) => { const c = row.getCell(j + 1); c.value = v; c.border = bordaFina(); c.alignment = { vertical: 'middle', wrapText: j === 7, horizontal: j >= 3 && j <= 6 ? 'center' : 'left' }; if (i % 2) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COR_ZEBRA } }; });
+    row.getCell(7).numFmt = '#,##0.00';
+  });
+
+  // ---- Aba 3: Dados do PEP ----
+  const ws2 = wb.addWorksheet('3_Dados_PEP', { properties: { tabColor: { argb: COR_FAIXA } } });
   abaPares(ws2, '2. Dados do Projeto / PEP', [
     ['Código do Projeto / PEP', ctx.pep || ctx.projeto || '—'],
     ['Nome do Projeto', ctx.nomeProjeto || ('Projeto ' + String(ctx.cliente || '').split(' ')[0])],
@@ -199,7 +219,7 @@ export async function gerarXlsxRedistribuicao(ctx, plano) {
   const vtc = ws2.getCell('B13'); if (vtc) vtc.numFmt = '#,##0.00';
 
   // ---- Aba 3: Redistribuição de Horas (14 níveis, De/Para, Custo CEM e Preço sugerido com fórmulas) ----
-  const ws3 = wb.addWorksheet('3_Redistribuicao_Horas', { properties: { tabColor: { argb: COR_FAIXA } } });
+  const ws3 = wb.addWorksheet('4_Redistribuicao_Horas', { properties: { tabColor: { argb: COR_FAIXA } } });
   // Colunas: A Categoria | B TaxaCusto | C TaxaVenda | D De | E Para | F Var(h)
   //          G CustoCEM De | H CustoCEM Para | I Preço De | J Preço Para | K Var(R$ venda)
   ws3.columns = [

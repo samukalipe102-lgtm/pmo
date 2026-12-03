@@ -1,0 +1,121 @@
+{
+  "brasao_sp": {
+    "municipio": "São Paulo",
+    "uf": "SP",
+    "qid": "Q174",
+    "arquivo": "Brasão da cidade de São Paulo.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_barueri": {
+    "municipio": "Barueri",
+    "uf": "SP",
+    "qid": "Q461773",
+    "arquivo": "Barueri.PNG",
+    "licenca": "Public domain"
+  },
+  "brasao_rj": {
+    "municipio": "Rio de Janeiro",
+    "uf": "RJ",
+    "qid": "Q8678",
+    "arquivo": "Brasão da cidade do Rio de Janeiro.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_curitiba": {
+    "municipio": "Curitiba",
+    "uf": "PR",
+    "qid": "Q4361",
+    "arquivo": "Brasão de Curitiba.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_bh": {
+    "municipio": "Belo Horizonte",
+    "uf": "MG",
+    "qid": "Q42800",
+    "arquivo": "Brasão de Belo Horizonte.svg",
+    "licenca": "CC BY-SA 3.0"
+  },
+  "brasao_poa": {
+    "municipio": "Porto Alegre",
+    "uf": "RS",
+    "qid": "Q40269",
+    "arquivo": "Coats of arms of Porto Alegre.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_df": {
+    "municipio": "Distrito Federal",
+    "uf": "DF",
+    "qid": "Q119158",
+    "arquivo": "Brasão do Distrito Federal (Brasil).svg",
+    "licenca": "Public domain"
+  },
+  "brasao_campinas": {
+    "municipio": "Campinas",
+    "uf": "SP",
+    "qid": "Q171617",
+    "arquivo": "Brasão da Cidade de Campinas.png",
+    "licenca": "Public domain"
+  },
+  "brasao_florianopolis": {
+    "municipio": "Florianópolis",
+    "uf": "SC",
+    "qid": "Q132997",
+    "arquivo": "Brasão de Florianópolis.png",
+    "licenca": "Public domain"
+  },
+  "brasao_salvador": {
+    "municipio": "Salvador",
+    "uf": "BA",
+    "qid": "Q36947",
+    "arquivo": "Brasão de Salvador.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_recife": {
+    "municipio": "Recife",
+    "uf": "PE",
+    "qid": "Q48344",
+    "arquivo": "Coat of arms of Recife.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_ribeirao_preto": {
+    "municipio": "Ribeirão Preto",
+    "uf": "SP",
+    "qid": "Q188892",
+    "arquivo": "Brasão de Ribeirão Preto.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_sorocaba": {
+    "municipio": "Sorocaba",
+    "uf": "SP",
+    "qid": "Q188901",
+    "arquivo": "BrasaoSorocaba.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_sjc": {
+    "municipio": "São José dos Campos",
+    "uf": "SP",
+    "qid": "Q191642",
+    "arquivo": "Brasão de São José dos Campos.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_maringa": {
+    "municipio": "Maringá",
+    "uf": "PR",
+    "qid": "Q208669",
+    "arquivo": "Brasão de Maringá - PR.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_goiania": {
+    "municipio": "Goiânia",
+    "uf": "GO",
+    "qid": "Q83189",
+    "arquivo": "Brasão de Goiânia.svg",
+    "licenca": "Public domain"
+  },
+  "brasao_padrao": {
+    "municipio": "Brasil",
+    "uf": "BR",
+    "qid": "Q155",
+    "arquivo": "Coat of arms of Brazil.svg",
+    "licenca": "Public domain"
+  }
+}

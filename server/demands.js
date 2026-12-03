@@ -12,9 +12,10 @@ import { garantirCliente } from './seed.js';
 import { INDUSTRIAS, PROSPECTS_ABERTURA, pick, pickSemRepetir } from './seed-data.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 import { montarPricingDemanda } from './pricing-demanda.js';
+import { tomadorNfse } from './cliente-cadastro.js';
 import {
   bpDe as bpDeriv, numeroGEDe, contatosDe, centroCustoDe, oppIdDe, oppLineItemDe,
-  oppNameDe, salesforceLinkDe, valorBrutoDe, statusSapDe
+  oppNameDe, salesforceLinkDe, valorBrutoDe, statusSapDe, corrigirCnpj
 } from './derivados.js';
 
 // Link oficial da Oportunidade no Salesforce Lightning.
@@ -85,7 +86,7 @@ function prospectAbertura() {
   const ind = INDUSTRIAS[p.ind] || INDUSTRIAS[0];
   const ct = contatosDe(p.nome);
   return {
-    nome: p.nome, cnpj: p.cnpj, grupo_economico: p.grupo,
+    nome: p.nome, cnpj: corrigirCnpj(p.cnpj) || p.cnpj, grupo_economico: p.grupo,
     bp: bpDeriv(p.nome), cliente_network: p.nome, numero_grupo_economico: numeroGEDe(p.grupo),
     industria_cod: ind.cod, industria_desc: ind.desc,
     contato_nome: ct.contatoNome, contato_email: ct.contatoEmail, ap_email: ct.apEmail, ap_telefone: ct.apTelefone,
@@ -589,8 +590,7 @@ async function nfseOriginal(ctx) {
     numero: ctx.numeroNf, serie: 'E',
     dataHora: '10/11/2026 14:32', competencia: '11/2026', verificacao: 'OK',
     prestador,
-    tomador: { nome: ctx.cliente, cnpj: ctx.cnpj, endereco: 'Conforme cadastro', municipio: prestador.municipio },
-    itens: [{ qtd: 1, descricao: 'Serviços de consultoria tributária', unitario: ctx.valorBrutoNf, subtotal: ctx.valorBrutoNf }],
+    tomador: tomadorNfse({ cliente: ctx.cliente, bpCliente: ctx.bpCliente, cnpj: ctx.cnpj, apEmail: ctx.apEmail, municipioPagador: ctx.municipioPagador }),
     referencia: ctx.referencia, vencimento: '10/12/2026', valorServicos: ctx.valorBrutoNf,
     projeto: ctx.projeto, pep: ctx.pep, protocolo: '(pré-chamado)',
     cancelada: null

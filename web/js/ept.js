@@ -55,6 +55,8 @@
     const m = s.match(/^(\d{3,7})\s*-\s*(.+)$/);
     return m ? { bp: m[1], nome: m[2].trim() } : { bp: '', nome: s };
   }
+  const mascaraCnpj = (v) => { const n = String(v).replace(/\D/g, '').slice(0, 14); return n.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2'); };
+  const cnpjOk = (c) => { const n = String(c || '').replace(/\D/g, ''); if (n.length !== 14 || /^(\d)\1+$/.test(n)) return false; const dv = (b, w) => { let s = 0; for (let i = 0; i < w.length; i++) s += +b[i] * w[i]; const r = s % 11; return r < 2 ? 0 : 11 - r; }; const d1 = dv(n, [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]); return d1 === +n[12] && dv(n, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) === +n[13]; };
   const clienteDisplay = (d) => (d.bpCliente ? d.bpCliente + ' - ' : '') + (d.clientePwcBrasil || '');
 
   // ---------------- lookups (base oficial) ----------------
@@ -421,6 +423,7 @@
         if (o.max) ctl.setAttribute('maxlength', String(o.max));
         ctl.addEventListener('input', () => { if (o.filtro) ctl.value = o.filtro(ctl.value); obj[o.k] = o.t === 'num' ? num(ctl.value) : ctl.value; if (o.onInput) o.onInput(ctl.value, w); atualizar(); });
         ctl.addEventListener('change', () => { if (o.on) o.on(ctl.value); if (o.redraw) redraw(); });
+        if (o.blurUpper) ctl.addEventListener('blur', () => { ctl.value = ctl.value.toUpperCase(); obj[o.k] = ctl.value; });
       }
       if (dis) ctl.disabled = true;
       w.appendChild(ctl);
@@ -444,7 +447,7 @@
       d.versaoDe ? el('span', { class: 'ep-sub', text: 'Nova versão da precificação #' + d.versaoDe }) : null
     ]);
     main.appendChild(titulo);
-    if (F.bannerPep) main.appendChild(el('div', { class: 'ep-banner', text: '✔ Dados cadastrais carregados do cliente com projeto ativo: ' + F.bannerPep }));
+    if (F.bannerPep) main.appendChild(el('div', { class: 'ep-banner', text: '✔ Cliente cadastrado na base: dados cadastrais da Seção 2 carregados automaticamente.' }));
     const sc = el('div', { class: 'ep-form-scroll' });
     main.appendChild(sc);
 
@@ -497,7 +500,7 @@
           on: (v) => escolherCliente(F, LK, v, redraw) }),
         campo({ k: 'clienteNetworkMesmo', lb: 'Cliente Network é o mesmo do Cliente PwC Brasil?', req: true, t: 'sel', ops: SN, on: (v) => { d.clienteNetwork = v === 'Sim' ? clienteDisplay(d) : ''; } }),
         campo({ k: 'clienteNetwork', lb: 'Cliente Network (BP,Nome)', req: true, dis: d.clienteNetworkMesmo === 'Sim', ph: 'BP - Nome', ok: () => !vazio(d.clienteNetworkMesmo === 'Sim' ? clienteDisplay(d).trim() : d.clienteNetwork) }),
-        campo({ k: 'municipioClientePagador', lb: 'Município do Cliente Pagador', req: true, ph: 'Automático' })
+        campo({ k: 'municipioClientePagador', lb: 'Município do Cliente Pagador', req: true, ph: 'Digite aqui', blurUpper: true })
       ], 'c5'));
       b.appendChild(grid([
         campo({ k: 'clienteInterTerritory', lb: 'Cliente inter-territory PwC?', req: true, t: 'sel', ops: SN }),
@@ -513,7 +516,13 @@
         campo({ k: 'contatoEmail', lb: 'E-mail do contato', req: true, ok: () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.contatoEmail || '') }),
         campo({ k: 'emailContasPagar', lb: 'Email Contas a Pagar', req: true, ok: () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.emailContasPagar || '') })
       ], 'c5'));
-      b.appendChild(grid([campo({ k: 'telContasPagar', lb: 'Telefone do Contas a Pagar', req: true, ph: '(11) 0000-0000' })], 'c5'));
+      b.appendChild(grid([
+        campo({ k: 'telContasPagar', lb: 'Telefone do Contas a Pagar', req: true, ph: '(11) 0000-0000' }),
+        campo({ k: 'cnpj', lb: 'CNPJ do Cliente', ph: '00.000.000/0000-00', max: 18, filtro: mascaraCnpj, cap: d.cnpj && !cnpjOk(d.cnpj) ? '⚠ CNPJ inválido' : '', capCls: 'warn' }),
+        campo({ k: 'inscricaoMunicipal', lb: 'Inscrição Municipal' }),
+        campo({ k: 'enderecoCliente', lb: 'Endereço do Cliente', ph: 'Rua, número - bairro', blurUpper: true }),
+        campo({ k: 'cepCliente', lb: 'CEP', ph: '00000-000', max: 9, filtro: (v) => v.replace(/\D/g, '').slice(0, 8).replace(/^(\d{5})(\d)/, '$1-$2') })
+      ], 'c5'));
     });
 
     // ===== 3. Dados do Projeto =====
@@ -847,34 +856,40 @@
     if (redraw) redraw(); else if (F.redraw) F.redraw();
   }
 
-  // Cliente escolhido/digitado: registra nome + BP; cascata cadastral SOMENTE se o cliente já tem
-  // projeto ativo (nunca copia código/nome de projeto nem Opportunity ID do projeto antigo).
+  // Cliente escolhido/digitado (por nome ou BP):
+  // - JÁ CADASTRADO no SQLite (tabela clientes): preenche automaticamente os dados cadastrais da Seção 2
+  //   (município em MAIÚSCULAS). Nunca toca a Seção 3 (Opportunity ID, código/nome de projeto).
+  // - NOVO: campos livres; o cliente é gravado no SQLite ao Salvar Rascunho / Enviar para aprovação.
   async function escolherCliente(F, LK, txt, redraw) {
     const d = F.d;
     const p = parseCliente(txt);
-    const cli = LK.clientes.find(c => c.nome.toLowerCase() === p.nome.toLowerCase());
-    d.clientePwcBrasil = cli ? cli.nome : p.nome;
-    d.bpCliente = p.bp || (cli && cli.bp) || '';
-    if (cli && cli.cnpj) d.cnpj = cli.cnpj;
-    if (d.clienteNetworkMesmo === 'Sim') d.clienteNetwork = clienteDisplay(d);
-    if (!d.clientePagador) d.clientePagador = '';
+    const soDigitos = /^\d{3,7}$/.test(String(txt || '').trim());
+    const bp = p.bp || (soDigitos ? String(txt).trim() : '');
+    const cli = (bp && LK.clientes.find(c => String(c.bp) === bp)) || LK.clientes.find(c => c.nome.toLowerCase() === p.nome.toLowerCase()) || null;
+    const anterior = F.clienteCarregado;
     F.bannerPep = null;
-    if (d.clientePwcBrasil) {
-      try {
-        const a = await API.clienteProjetoAtivo(d.clientePwcBrasil);
-        if (a && a.found) {
-          const soft = (k, v) => { if (v && vazio(d[k])) d[k] = v; };
-          soft('bpCliente', a.bp); soft('cnpj', a.cnpj);
-          soft('grupoEconomico', a.grupoEconomico); soft('numeroGrupoEconomico', a.numeroGrupoEconomico);
-          soft('codigoIndustria', a.industriaCod); soft('descIndustria', a.industriaDesc);
-          soft('municipioClientePagador', a.municipioPagador);
-          soft('contatoNome', a.contatoNome); soft('contatoEmail', a.contatoEmail);
-          soft('emailContasPagar', a.apEmail); soft('telContasPagar', a.apTelefone);
-          if (d.clienteNetworkMesmo === 'Sim') d.clienteNetwork = clienteDisplay(d);
-          F.bannerPep = a.codigoPep;
-        }
-      } catch (_) { /* sem cascata */ }
+    if (cli) {
+      d.clientePwcBrasil = cli.nome;
+      d.bpCliente = cli.bp || bp || '';
+      const set = (k, v) => { if (v != null && String(v).trim() !== '') d[k] = v; };
+      set('cnpj', cli.cnpj); set('inscricaoMunicipal', cli.inscricao_municipal);
+      set('enderecoCliente', cli.endereco); set('cepCliente', cli.cep);
+      set('grupoEconomico', cli.grupo_economico); set('numeroGrupoEconomico', cli.numero_grupo_economico);
+      set('codigoIndustria', cli.industria_cod); set('descIndustria', cli.industria_desc);
+      set('municipioClientePagador', cli.municipio_pagador ? String(cli.municipio_pagador).toUpperCase() : '');
+      set('contatoNome', cli.contato_nome); set('contatoEmail', cli.contato_email);
+      set('emailContasPagar', cli.ap_email); set('telContasPagar', cli.ap_telefone);
+      if (cli.cliente_network && cli.cliente_network !== cli.nome) { d.clienteNetworkMesmo = 'Não'; d.clienteNetwork = cli.cliente_network; }
+      F.clienteCarregado = cli.nome;
+      F.bannerPep = 'cadastro';
+    } else {
+      d.clientePwcBrasil = p.nome;
+      d.bpCliente = bp;
+      // Saiu de um cliente cadastrado para um NOVO: limpa só o que veio do cadastro anterior.
+      if (anterior) ['cnpj', 'inscricaoMunicipal', 'enderecoCliente', 'cepCliente', 'grupoEconomico', 'numeroGrupoEconomico', 'codigoIndustria', 'descIndustria', 'municipioClientePagador', 'contatoNome', 'contatoEmail', 'emailContasPagar', 'telContasPagar'].forEach(k => { d[k] = ''; });
+      F.clienteCarregado = null;
     }
+    if (d.clienteNetworkMesmo === 'Sim') d.clienteNetwork = clienteDisplay(d);
     redraw();
   }
 
