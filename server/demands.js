@@ -11,6 +11,7 @@ import { getDb, nextSequence } from './db.js';
 import { garantirCliente } from './seed.js';
 import { INDUSTRIAS, PROSPECTS_ABERTURA, pick, pickSemRepetir } from './seed-data.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
+import { montarPricingDemanda } from './pricing-demanda.js';
 import {
   bpDe as bpDeriv, numeroGEDe, contatosDe, centroCustoDe, oppIdDe, oppLineItemDe,
   oppNameDe, salesforceLinkDe, valorBrutoDe, statusSapDe
@@ -45,6 +46,13 @@ function liderancaPorCargo(cargo) {
 function pickSocioRow() {
   const l = liderancaPorCargo('Sócio');
   return l.length ? pickSemRepetir('socio', l) : null;
+}
+function socioParDe(g) {
+  if (!g) return null;
+  const socios = liderancaPorCargo('Sócio');
+  return socios.find(s => s.centro_custo && s.centro_custo === g.centro_custo)
+    || socios.find(s => s.los === g.los && s.sub_los === g.sub_los)
+    || null;
 }
 function pickGerenteRow() {
   const l = liderancaPorCargo('Gerente');
@@ -271,8 +279,10 @@ export async function gerarDemanda(servicoId) {
 
   // ---- LÍDER (Sócio/Gerente) 100% de colaboradores_lideranca ----
   // Se o cliente/PEP já tem Sócio/Gerente, usa o registro COMPLETO deles; senão sorteia da base única.
-  const socioRow = liderRow(socio) || pickSocioRow();
+  // Gerente primeiro; o Sócio, quando não vem do projeto, é o PAR do gerente na base oficial
+  // (mesmo Centro de Custo, senão mesma LoS) — LoS/Sub-LoS/CC do e-mail ficam coerentes.
   const gerenteRow = liderRow(gerente) || pickGerenteRow();
+  const socioRow = liderRow(socio) || socioParDe(gerenteRow) || pickSocioRow();
   socio = socioRow ? socioRow.nome : socio;
   gerente = gerenteRow ? gerenteRow.nome : gerente;
   // Área PwC do RESPONSÁVEL real (o gerente lidera a demanda; LoS/Sub-LoS/escritório/CC dele).
@@ -353,6 +363,17 @@ export async function gerarDemanda(servicoId) {
     linkSalesforce: salesforceLink(opportunityId),
     linkRisk: `https://risk.corp/proc/${String(cli.nome || '').replace(/\s/g, '')}`
   };
+
+  // ---- Engagement Pricing Tool (01 Propostas / 02 Projeto Cobrável): Seções 1 a 6 completas ----
+  if (ehAbertura) {
+    ctx.pricing = montarPricingDemanda({ seed: seedDet, ctx, socioRow, gerenteRow, gerentes: liderancaPorCargo('Gerente') });
+    ctx.businessUnit = ctx.pricing.businessUnit;
+    ctx.horas = Object.fromEntries(ctx.pricing.linhasHoras.map(l => [l.categoria, l.horas]));
+    ctx.despesasIncluidas = ctx.pricing.despesasIncluidas;
+    ctx.impostosIncluidos = ctx.pricing.impostosIncluidos;
+    ctx.sigiloso = ctx.pricing.sigiloso;
+    ctx.overrun = ctx.pricing.overrun;
+  }
 
   // ---- Dados de FATURAMENTO/modal: usa a MESMA fonte (projeto/PEP/empresa/filial já resolvidos) ----
   // empresa.codigo é o código REAL do banco (ex. 0008), nunca extraído do prefixo PC.0XX.

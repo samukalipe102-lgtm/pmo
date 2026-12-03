@@ -464,13 +464,19 @@
 
     // ===== 1. Dados da PwC =====
     const losUnicos = [...new Set(LK.losCombo.map(x => x.los))];
-    const subDoLos = LK.losCombo.filter(x => x.los === d.los).map(x => x.subLos);
-    const buDoSub = LK.losCombo.filter(x => x.los === d.los && x.subLos === d.subLos).map(x => x.businessUnit);
+    // Sub-LoS: combinações oficiais da LoS + as Sub-LoS reais dos Sócios/Gerentes da base com essa LoS
+    // (permite digitar exatamente o que vem no e-mail do responsável).
+    const subBase = LK.socios.concat(LK.gerentes).filter(x => x.los === d.los).map(x => x.sub_los_raw).filter(Boolean);
+    const subDoLos = [...new Set(LK.losCombo.filter(x => x.los === d.los).map(x => x.subLos).concat(subBase))];
+    let buDoSub = LK.losCombo.filter(x => x.los === d.los && x.subLos === d.subLos).map(x => x.businessUnit);
+    if (!buDoSub.length && d.subLos) buDoSub = LK.losCombo.filter(x => x.subLos === d.subLos).map(x => x.businessUnit);
+    if (!buDoSub.length && /LEGAL/i.test(d.subLos || '')) buDoSub = ['Tax & Legal Services'];
+    if (d.subLos && !d.businessUnit && buDoSub.length === 1) d.businessUnit = buDoSub[0];
     const prefixoEmp = (LK.empresas.find(e => e.empresa === d.empresaContratada) || {}).prefixo;
     const escritoriosEmp = LK.escritorios.filter(e => !prefixoEmp || e.prefixo === prefixoEmp);
     secao(0, (b) => b.appendChild(grid([
       campo({ k: 'los', lb: 'LoS', req: true, t: 'sel', ops: losUnicos, on: () => { d.subLos = ''; d.businessUnit = ''; } }),
-      campo({ k: 'subLos', lb: 'SubLoS', req: true, t: 'sel', ops: subDoLos, dis: !d.los, on: (v) => { const bu = LK.losCombo.filter(x => x.los === d.los && x.subLos === v); d.businessUnit = bu.length === 1 ? bu[0].businessUnit : ''; } }),
+      campo({ k: 'subLos', lb: 'SubLoS', req: true, t: 'sel', ops: subDoLos, dis: !d.los, on: () => { d.businessUnit = ''; } }),
       campo({ k: 'businessUnit', lb: 'Business Unit', req: true, t: 'sel', ops: buDoSub, dis: !d.subLos }),
       campo({ k: 'empresaContratada', lb: 'Empresa Contratada', req: true, t: 'sel', ops: LK.empresas.map(e => e.empresa), on: (v) => {
         const pf = (LK.empresas.find(e => e.empresa === v) || {}).prefixo;

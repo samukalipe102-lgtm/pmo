@@ -30,7 +30,9 @@ export function formatBP(bp, cliente) {
 const PERFIL_A = new Set([1, 2, 3, 4, 13]);
 
 export async function gerarCorpoDemanda({ servico, ctx, actors, anexos = [] }) {
-  const bodyHtml = PERFIL_A.has(servico.id)
+  const bodyHtml = ctx.pricing && (servico.id === 1 || servico.id === 2)
+    ? emailHtmlPricing(servico, ctx, actors, anexos)
+    : PERFIL_A.has(servico.id)
     ? emailHtmlPerfilA(servico, ctx, actors, anexos)
     : emailHtmlPerfilB(servico, ctx, actors, anexos);
   const bodyText = htmlToText(bodyHtml);
@@ -350,6 +352,87 @@ function emailHtmlPerfilA(servico, ctx, actors, anexos) {
     secoes.push(secaoHtml('Condições de Faturamento (para a Pricing Tool)', d.faturamento));
   }
   secoes.push(secaoResponsaveis(ctx));   // e-mails do Sócio + Gerente + contato/financeiro do cliente
+  return envelopeHtml({ aberturaTexto: aberturaServico(servico.id, ctx), secoes, anexos, r });
+}
+
+// ---- 01 / 02: e-mail estruturado na ordem da NOVA Engagement Pricing Tool (Seções 1 a 6) ----
+const n2 = (v) => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function tituloSecao(t) {
+  return `<div style="margin:14px 0 4px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:${C.laranja};border-bottom:1.5px solid ${C.laranja};padding-bottom:3px">${ESC_HTML(t)}</div>`;
+}
+function tabelaHtml(cabecalho, linhas, total, alinhamentos) {
+  const al = (j) => (alinhamentos && alinhamentos[j]) || 'left';
+  const th = cabecalho.map((t, j) => `<th style="padding:6px 8px;border:1px solid ${C.borda};background:#F7941D;color:#fff;font-size:11.5px;text-align:${al(j)}">${ESC_HTML(t)}</th>`).join('');
+  const tr = (cells, estilo) => `<tr style="${estilo || ''}">${cells.map((v, j) => `<td style="padding:5px 8px;border:1px solid ${C.borda};color:${C.texto};text-align:${al(j)}">${ESC_HTML(v)}</td>`).join('')}</tr>`;
+  return `<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px"><thead><tr>${th}</tr></thead><tbody>`
+    + linhas.map((l, i) => tr(l, i % 2 ? `background:${C.fundo}` : '')).join('')
+    + (total ? tr(total, 'background:#E5E5E5;font-weight:700') : '') + `</tbody></table>`;
+}
+function emailHtmlPricing(servico, ctx, actors, anexos) {
+  const r = remetente(ctx, actors);
+  const p = ctx.pricing;
+  const cliente = (ctx.bpCliente ? String(ctx.bpCliente).replace(/\D/g, '').slice(-5) + ' - ' : '') + (ctx.cliente || '');
+  const pessoa = (nome) => nome ? `${nome} <${emailLideranca(nome)}>` : '';
+  const secoes = [];
+
+  secoes.push(secaoHtml('1. Dados da Área (PwC)', {
+    'Empresa Contratada': p.empresaContratada, 'Escritório Contratado': p.escritorio,
+    'LoS': p.los, 'Sub-LoS': p.subLos, 'Business Unit': p.businessUnit, 'Centro de Custo': p.centroCusto
+  }));
+
+  secoes.push(secaoHtml('2. Dados do Cliente', {
+    'Cliente PwC Brasil (BP, Razão Social)': cliente, 'CNPJ': ctx.cnpj,
+    'Cliente Network é o mesmo do Cliente PwC Brasil?': ctx.clienteNetworkMesmo || 'Sim',
+    'Cliente Network (BP, Nome)': ctx.clienteNetworkMesmo === 'Não' ? ctx.clienteNetwork : '',
+    'Cliente inter-territory PwC?': ctx.interTerritory || 'Não',
+    'Município do Cliente Pagador': ctx.municipioPagador,
+    'Grupo Econômico': ctx.grupoEconomico, 'Número do Grupo Econômico': ctx.numeroGrupoEconomico || numeroGE(ctx.grupoEconomico),
+    'Código da Indústria': ctx.industriaCod, 'Descrição da Indústria': ctx.industriaDesc,
+    'Contato do Cliente — Nome': ctx.contatoNome, 'Contato do Cliente — E-mail': ctx.contatoEmail,
+    'Contas a Pagar — E-mail': ctx.apEmail, 'Contas a Pagar — Telefone': ctx.apTelefone
+  }));
+
+  secoes.push(secaoHtml('3. Dados do Projeto', {
+    'Nome do projeto principal': ctx.oppName || ctx.nomeProjeto,
+    'Opportunity ID (18 caracteres)': ctx.opportunityId,
+    'Link da Oportunidade (Salesforce)': ctx.linkSalesforce,
+    'OPP Line Item': ctx.oppLineItem,
+    'Recorrente?': p.recorrente, 'Sigiloso?': p.sigiloso,
+    'Sócio do projeto': pessoa(ctx.socio), 'Gerente do projeto': pessoa(ctx.gerente),
+    'Perfil do projeto': p.perfil, 'Overrun': p.overrun, 'Local prestação de serviço': p.localPrestacao,
+    'Despesas incluídas?': p.despesasIncluidas, 'Mod. de contratação impostos incluídos?': p.impostosIncluidos,
+    'Expectativa início do projeto': ctx.dataInicio, 'Expectativa término do projeto': ctx.dataFim,
+    'Valor da proposta (R$)': brl(ctx.valorProposta),
+    'Status Risk / Acceptance Summary': servico.id === 2 ? (ctx.riskStatus || 'Aprovado (Acceptance Summary concluída)') : ''
+  }));
+
+  secoes.push(tituloSecao('4. Distribuição de Horas e Rateio da Receita'));
+  secoes.push(secaoHtml('Elemento PEP', {
+    'Tipo de Serviço': p.tipoServico || `Não se aplica (o catálogo T-xxxx é da LoS TAX; LoS ${p.los})`,
+    'Produto / Subtipo do PEP': p.produto || (p.tipoServico ? '' : 'Não se aplica'),
+    'Nome do PEP': ctx.oppName || ctx.nomeProjeto
+  }).replace(/^<div[^>]*>.*?<\/div>/, ''));
+  secoes.push(`<div style="margin:10px 0 0;font-weight:700">Distribuição de Horas</div>` + tabelaHtml(
+    ['Categoria do profissional', 'Horas', 'Taxa de custo', 'Taxa de venda', 'Custo CEM (R$)', 'Preço sugerido'],
+    p.linhasHoras.map(l => [l.categoria, String(l.horas), n2(l.custo), n2(l.venda), l.horas ? n2(l.custoCem) : '-', l.horas ? n2(l.preco) : '-']),
+    ['Total', String(p.totalHoras), '-', '-', n2(p.totalCusto), n2(p.totalPreco)],
+    ['left', 'right', 'right', 'right', 'right', 'right']));
+  const rt = p.rateio;
+  secoes.push(`<div style="margin:10px 0 0;font-weight:700">Rateio da Receita</div>` + tabelaHtml(
+    ['Sócio PEP', 'Sócio PEP (%)', 'Gerente PEP', 'Gerente PEP (%)', 'Second Owner', 'Second Owner (%)'],
+    [[rt.socio || '', rt.pctSocio + '%', rt.gerente || '', rt.pctGerente + '%', rt.secondOwner || 'Não se aplica', rt.secondOwner ? rt.pctSecond + '%' : '-']]));
+
+  secoes.push(secaoHtml('6. Faturamento e Recebimento', {
+    'Prazo de pagamento (dias)': String(p.prazoPagamentoDias), 'Moeda de faturamento': p.moeda,
+    'Data da primeira emissão': p.primeiraEmissao, 'Periodicidade (dias)': String(p.periodicidadeDias),
+    'Quantidade de parcelas': p.qtdParcelas === 1 ? '1 parcela única' : `${p.qtdParcelas} parcelas mensais`,
+    'Última parcela atrelada à entrega?': ctx.ultimaAtreladaEntrega || 'Não',
+    'Despesas de Viagens estimadas (R$)': p.despesasViagem ? brl(p.despesasViagem) : 'Não há (despesas não incluídas no valor da proposta)'
+  }));
+
+  const d = dadosCompletos(servico, ctx);
+  if (d.solicitacao) secoes.push(secaoHtml('Dados da Solicitação (' + servico.nome + ')', d.solicitacao));
+  secoes.push(secaoResponsaveis(ctx));
   return envelopeHtml({ aberturaTexto: aberturaServico(servico.id, ctx), secoes, anexos, r });
 }
 
