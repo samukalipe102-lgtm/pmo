@@ -403,6 +403,8 @@ function emailHtmlPricing(servico, ctx, actors, anexos) {
     'Despesas incluídas?': p.despesasIncluidas, 'Mod. de contratação impostos incluídos?': p.impostosIncluidos,
     'Expectativa início do projeto': ctx.dataInicio, 'Expectativa término do projeto': ctx.dataFim,
     'Valor da proposta (R$)': brl(ctx.valorProposta),
+    'Valor original do contrato (R$)': /Aditivo|Aceite/.test(p.overrun || '') && p.overrunValorOriginal ? brl(p.overrunValorOriginal) : '',
+    'Valor do aditivo / overrun (R$)': /Aditivo|Aceite/.test(p.overrun || '') && p.overrunValorOriginal ? brl((Number(ctx.valorProposta) || 0) - p.overrunValorOriginal) + ' (Termo de Aditivo em anexo)' : '',
     'Status Risk / Acceptance Summary': servico.id === 2 ? (ctx.riskStatus || 'Aprovado (Acceptance Summary concluída)') : ''
   }));
 

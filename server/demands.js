@@ -13,6 +13,9 @@ import { INDUSTRIAS, PROSPECTS_ABERTURA, pick, pickSemRepetir } from './seed-dat
 import { emailDe as emailLideranca } from './lideranca-data.js';
 import { montarPricingDemanda } from './pricing-demanda.js';
 import { tomadorNfse } from './cliente-cadastro.js';
+import { registrarOppDaDemanda } from './salesforce.js';
+import { termoDaDemanda } from './termo-aditivo.js';
+import { gerarTermoAditivoPdf } from './pdf/termo-aditivo.js';
 import {
   bpDe as bpDeriv, numeroGEDe, contatosDe, centroCustoDe, oppIdDe, oppLineItemDe,
   oppNameDe, salesforceLinkDe, valorBrutoDe, statusSapDe, corrigirCnpj
@@ -432,6 +435,15 @@ export async function gerarDemanda(servicoId) {
   }
 
   const attachments = await anexosPorServico(servicoId, ctx);
+  // Overrun por Aditivo Contratual / Aceite Formal: o Termo de Aditivo vai anexado ao e-mail.
+  if (ctx.pricing && /Aditivo Contratual|Aceite Formal/.test(ctx.pricing.overrun || '')) {
+    try {
+      const pdf = await gerarTermoAditivoPdf(termoDaDemanda(ctx));
+      attachments.push({ filename: `Termo_Aditivo_Contratual_${String(ctx.cliente || 'Cliente').replace(/[^\w]+/g, '_').slice(0, 40)}.pdf`, content: pdf, mime: 'application/pdf' });
+    } catch (e) { console.error('[demanda] termo aditivo', e.message); }
+  }
+  // A oportunidade passa a existir no Salesforce (consulta) com o MESMO Opportunity ID do e-mail.
+  if (ehAbertura) registrarOppDaDemanda(ctx, servicoId);
   const corpo = await gerarCorpoDemanda({ servico, ctx, actors: a, anexos: attachments.map(x => x.filename) });
 
   return {

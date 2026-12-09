@@ -148,3 +148,20 @@
 
 /* Distribuição de Horas: linha de Total cinza claro */
 #content .ep-tbl.ep-horas tfoot tr.ep-horas-tot td { background: #E5E5E5 !important; border-top: 1px solid #C8C8C8 !important; font-weight: bold; }
+
+/* v1.45 — Overrun obrigatório, faixa de totais das parcelas e Resumo do Projeto */
+#content .ep-overrun { border: 1.5px solid #F7941D; background: #FFF8EF; padding: 10px 12px; margin: 4px 0 12px; border-radius: 4px !important; }
+#content .ep-overrun.err { border-color: #E0301E; background: #FFF4F3; }
+#content .ep-overrun-t { font-weight: bold; color: #D04A02; font-size: 12.5px !important; margin-bottom: 2px; }
+#content .ep-overrun-lista { margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+#content .ep-overrun-arq a { color: #D04A02; font-weight: bold; text-decoration: none; }
+#content .ep-overrun-acts { display: flex; gap: 8px; }
+#content .ep-totband { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); background: #F7941D; color: #FFFFFF; margin-top: 8px; }
+#content .ep-totcell { padding: 7px 8px; border-right: 1px solid rgba(255,255,255,.35); min-width: 0; }
+#content .ep-totcell:last-child { border-right: none; }
+#content .ep-totk { font-size: 10px !important; font-weight: bold; opacity: .95; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#content .ep-totv { font-size: 12.5px !important; font-weight: bold; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#content .ep-totcell.bad .ep-totv { color: #7A0000; }
+#content .ep-cards.ep-cards2 { grid-template-columns: repeat(2, minmax(0, 260px)); margin-top: 10px; }
+#content .ep-tbl.ep-res th.ep-res-lb { background: #F7941D; color: #FFFFFF; text-align: left; font-weight: bold; border-bottom: 1px solid rgba(255,255,255,.4); width: 220px; }
+#content .ep-tbl.ep-res tbody tr:last-child th.ep-res-lb { background: #D04A02; }

@@ -15,6 +15,9 @@ import { gerarDemanda } from './demands.js';
 import { seedKb } from './kb.js';
 import { seedBase, normalizarClientes } from './seed.js';
 import { initBrasoes } from './brasoes.js';
+import * as SF from './salesforce.js';
+import { gerarTermoAditivoPdf } from './pdf/termo-aditivo.js';
+import { termoDaPricing } from './termo-aditivo.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 import { ESCRITORIOS_OFICIAIS, EMPRESAS_CONTRATADAS, ENTIDADES, SIGLAS_FILIAIS, entidadeDaEmpresa } from './escritorios-oficiais.js';
@@ -35,6 +38,7 @@ export async function startServer({ userDataPath } = {}) {
   try { normalizarClientes(); } catch (e) { console.error('[seed] normalizarClientes', e.message); }
   initBrasoes(userDataPath);
   Teams.initTeams(userDataPath);
+  SF.initSalesforce();
 
   const app = express();
   app.use(express.json({ limit: '25mb' }));
@@ -416,7 +420,7 @@ export async function startServer({ userDataPath } = {}) {
     const now = nowBR();
     // Ação do OPERADOR: ao salvar a Pricing Tool, o cliente NOVO digitado passa a existir no banco
     // (tabela clientes) — é o único momento em que um prospect de abertura é persistido.
-    try { persistirClienteDaPricing(b.data || {}); } catch (_) { /* não bloqueia o save */ }
+    try { persistirClienteDaPricing(b.data || {}); SF.sincronizarContas(); } catch (_) { /* não bloqueia o save */ }
     if (b.id) {
       db.prepare('UPDATE pricing SET protocolo=?,status=?,data=?,atualizado_em=? WHERE id=?')
         .run(b.protocolo || null, b.status || 'Rascunho', JSON.stringify(b.data || {}), now, b.id);
@@ -496,6 +500,9 @@ export async function startServer({ userDataPath } = {}) {
     try {
       const r = db.prepare('SELECT * FROM pricing WHERE id=?').get(req.params.id);
       if (!r) return res.status(404).json({ error: 'not found' });
+      const dOv = safeJson(r.data);
+      if (/^(Aditivo Contratual|Aceite Formal Cliente)$/.test(dOv.overrun || '') && !(Array.isArray(dOv.overrunAnexos) && dOv.overrunAnexos.length))
+        return res.status(400).json({ error: 'Overrun por ' + dOv.overrun + ': anexe o comprovante (Aditivo Contratual / Aceite Formal do Cliente) antes de enviar para aprovação.' });
       db.prepare('UPDATE pricing SET status=? WHERE id=?').run('Em revisão', r.id);
       // (PDF de revisão/aprovação e envio real são montados no handler de pricing-pdf + email)
       const { gerarPricingPdf } = await import('./pdf/pricing.js');
@@ -802,6 +809,42 @@ export async function startServer({ userDataPath } = {}) {
   app.get('/api/teams/chamados', tw((req) => Teams.chamadosParaVincular(req.query.q)));
   app.get('/api/teams/atividade', tw(() => Teams.atividade()));
   app.get('/api/teams/calendario', tw(() => Teams.calendario()));
+
+  // ---------- Salesforce (Approvals) — ambiente de CONSULTA independente da Pricing Tool ----------
+  const sfw = (fn) => (req, res) => { try { const r = fn(req); if (r == null) return res.status(404).json({ error: 'not found' }); res.json(r); } catch (e) { res.status(e.status || 500).json({ error: e.message }); } };
+  app.get('/api/sf/opcoes', sfw(() => SF.opcoes()));
+  app.get('/api/sf/opportunities', sfw((req) => SF.listarOpps(req.query.q)));
+  app.get('/api/sf/opportunities/:id', sfw((req) => SF.getOpp(Number(req.params.id))));
+  app.post('/api/sf/opportunities', sfw((req) => SF.salvarOpp(req.body || {})));
+  app.get('/api/sf/accounts', sfw((req) => SF.listarContas(req.query.q)));
+  app.get('/api/sf/accounts/:id', sfw((req) => SF.getConta(Number(req.params.id))));
+
+  // ---------- Pricing Tool: anexos comprobatórios de Overrun + Termo de Aditivo ----------
+  const BASE_DADOS = userDataPath || path.join(process.cwd(), 'data');
+  const salvarAnexoPricing = (nome, mime, buf) => {
+    const dir = path.join(BASE_DADOS, 'pricing-anexos'); fs.mkdirSync(dir, { recursive: true });
+    const limpo = path.basename(String(nome || 'arquivo')).replace(/[^\w.\- ()À-ú&]+/g, '_').slice(0, 120) || 'arquivo';
+    const rel = ['pricing-anexos', `${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${limpo}`].join('/');
+    fs.writeFileSync(path.join(BASE_DADOS, rel), buf);
+    return { nome: limpo, mime: mime || mimePorExtensao(limpo), tamanho: buf.length, caminho_rel: rel, enviado_em: nowBR() };
+  };
+  app.post('/api/pricing/anexos', (req, res) => {
+    const b = req.body || {};
+    if (!b.nome || !b.base64) return res.status(400).json({ error: 'Arquivo não informado.' });
+    if (!/\.(pdf|docx?|msg|eml)$/i.test(b.nome)) return res.status(400).json({ error: 'Formato não aceito. Use .pdf, .docx, .msg ou .eml.' });
+    const buf = Buffer.from(String(b.base64), 'base64');
+    if (!buf.length || buf.length > 20 * 1024 * 1024) return res.status(400).json({ error: 'Arquivo vazio ou acima de 20 MB.' });
+    res.json(salvarAnexoPricing(b.nome, b.mime, buf));
+  });
+  app.post('/api/pricing/termo-aditivo', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const t = termoDaPricing(b.data || {}, { id: b.id, protocolo: b.protocolo });
+      const pdf = await gerarTermoAditivoPdf(t);
+      const nome = `Termo_Aditivo_${String(t.numero).replace(/[^\w-]/g, '')}.pdf`;
+      res.json({ ...salvarAnexoPricing(nome, 'application/pdf', pdf), gerado: true });
+    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  });
 
   // ---------- Base de Conhecimento ----------
   app.get('/api/kb', (req, res) => {

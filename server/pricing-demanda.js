@@ -103,6 +103,10 @@ export function montarPricingDemanda({ seed, ctx, socioRow, gerenteRow, gerentes
       gerente: gerenteRow ? gerenteRow.nome : ctx.gerente, pctGerente: 100,
       secondOwner: secondOwner ? secondOwner.nome : null, pctSecond: secondOwner ? 50 : 0
     },
+    // Overrun (Aditivo Contratual): valor/horas do contrato ORIGINAL (~80% do novo total) e escopo adicional
+    overrunValorOriginal: Math.round(vp * 0.8 / 1000) * 1000,
+    overrunHorasOriginais: Math.round(totalHoras * 0.8),
+    overrunEscopo: `Ampliação do escopo contratado de ${ctx.oppName || ctx.nomeProjeto || 'projeto'}: inclusão de atividades adicionais solicitadas pelo cliente, com horas e honorários complementares conforme a Distribuição de Horas desta proposta.`,
     // Seção 6
     prazoPagamentoDias: parseInt(ctx.prazoPagamento, 10) || 30, moeda: ctx.moeda || 'BRL',
     primeiraEmissao, periodicidadeDias: 30, qtdParcelas: nParc, despesasViagem

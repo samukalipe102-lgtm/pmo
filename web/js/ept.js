@@ -6,7 +6,17 @@
   const { el, toast } = UI;
 
   // ---------------- constantes ----------------
-  const IMPOSTO = 0.1425; // alíquota de impostos sobre o honorário
+  // Impostos sobre o honorário: PIS 1,65% + COFINS 7,60% (não cumulativo) + ISS do município do
+  // Escritório Contratado (padrão 5%; Barueri 2%). SP/RJ/BH/Curitiba etc. = 14,25% no total.
+  const PIS = 0.0165, COFINS = 0.076;
+  const ISS_MUNICIPIO = { barueri: 0.02 };
+  const ESC_CIDADE = {};
+  const semAcento = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  function impostoDe(d) {
+    const cidade = ESC_CIDADE[d && d.escritorioContratado] || '';
+    const iss = ISS_MUNICIPIO[semAcento(cidade)] != null ? ISS_MUNICIPIO[semAcento(cidade)] : 0.05;
+    return { pis: PIS, cofins: COFINS, iss, total: PIS + COFINS + iss, cidade };
+  }
   const SN = ['Sim', 'Não'];
   const CATS = [
     ['Partner', 2330.16, 6256.80], ['Associate Partner', 675.21, 1813.02], ['Director 2', 598.93, 1608.20],
@@ -68,6 +78,7 @@
         API.teamsContatos(''), API.teamsPresenca().catch(() => ({ nome: '' }))
       ]);
       LKF = { socios, gerentes, losCombo, escritorios, empresas, contatos, operador: pres.nome || '' };
+      escritorios.forEach(e => { ESC_CIDADE[e.escritorio] = e.cidade; });
     }
     // Clientes e projetos mudam durante o uso: sempre frescos.
     const [clientes, projetos] = await Promise.all([API.lookup('clientes'), API.lookup('projetos')]);
@@ -259,7 +270,7 @@
       contatoNome: '', contatoEmail: '', emailContasPagar: '', telContasPagar: '',
       pepPosteriorAtivo: '', codigoProjetoPrincipal: '', nomeProjetoPrincipal: '', recorrente: '', codProjFyAnterior: '', codProjFyAtual: '',
       opportunityId: '', sigiloso: '', chamadoBsFinancas: '', possuiAceiteCliente: '', aberturaPreProjeto: '', socioProjeto: '', gerenteProjeto: '',
-      dadosNotaFiscal: '', despesasIncluidas: '', desativarBitributacao: 'Não', overrun: '', atualizacaoBsaOverrun: '', perfilProjeto: '',
+      dadosNotaFiscal: '', despesasIncluidas: '', desativarBitributacao: 'Não', overrun: '', overrunAnexos: [], overrunValorOriginal: 0, overrunHorasOriginais: 0, overrunEscopo: '', atualizacaoBsaOverrun: '', perfilProjeto: '',
       localPrestacao: '', expectativaInicio: '', expectativaTermino: '', chargeCode: '', modContratacaoImpostos: '', valorProposta: 0,
       peps: [novoPep()], margemAmbition: 55, margemAceitavel: 52, margemBreakeven: 44,
       prazoPagamentoDias: 30, ultimaParcelaEntrega: 'Não', operacaoRiscoSacado: 'Não', taxaRiscoSacado: '', clientePagador: '',
@@ -278,16 +289,20 @@
     }
     d.peps = d.peps.map(p => Object.assign(novoPep(), p, { rateio: Array.isArray(p.rateio) && p.rateio.length ? p.rateio : novoPep().rateio }));
     d.valorProposta = num(d.valorProposta);
+    if (d.overrun === 'Não se aplica') d.overrun = 'N/A';
+    if (!Array.isArray(d.overrunAnexos)) d.overrunAnexos = [];
     if (!Array.isArray(d.parcelas)) d.parcelas = [];
     return d;
   }
 
+  const textoImposto = (c) => `(-) Imposto: PIS ${n2(c.tx.pis * 100)}% + COFINS ${n2(c.tx.cofins * 100)}% + ISS ${n2(c.tx.iss * 100)}%${c.tx.cidade ? ' (' + c.tx.cidade + ')' : ''} = ${n2(c.tx.total * 100)}% sobre o honorário bruto • EM ${n2(c.emPct)}%`;
   // ---------------- cálculos ----------------
   function calcular(d) {
     const vp = num(d.valorProposta);
     const incl = d.modContratacaoImpostos === 'Sim';
-    const bruto = incl ? vp : (vp > 0 ? vp / (1 - IMPOSTO) : 0);
-    const liquido = incl ? vp * (1 - IMPOSTO) : vp;
+    const tx = impostoDe(d);
+    const bruto = incl ? vp : (vp > 0 ? vp / (1 - tx.total) : 0);
+    const liquido = incl ? vp * (1 - tx.total) : vp;
     const peps = d.peps.map(p => {
       let h = 0, custo = 0, venda = 0;
       CATS.forEach(([c, rc, rv]) => { const x = num(p.horas[c]); h += x; custo += x * rc; venda += x * rv; });
@@ -301,7 +316,7 @@
     });
     const desp = peps.reduce((a, p) => a + p.desp, 0);
     const em = liquido - totCusto - desp;
-    return { vp, bruto, liquido, imposto: bruto - liquido, peps, totH, totVenda, totCusto, desp, em,
+    return { vp, bruto, liquido, imposto: bruto - liquido, tx, peps, totH, totVenda, totCusto, desp, em,
       emPct: liquido > 0 ? em / liquido * 100 : 0, taxaLiq: totH > 0 ? liquido / totH : 0, taxaBruta: totH > 0 ? bruto / totH : 0,
       duracao: meses(d.expectativaInicio, d.expectativaTermino) };
   }
@@ -559,11 +574,12 @@
       ], 'c5'));
       b.appendChild(grid([
         campo({ k: 'desativarBitributacao', lb: 'Desativar bitributação', t: 'sel', ops: SN, dis: true, cap: 'Bloqueado' }),
-        campo({ k: 'overrun', lb: 'Overrun', req: true, t: 'sel', ops: ['Não se aplica', 'Aditivo Contratual', 'Overrun'] }),
+        campo({ k: 'overrun', lb: 'Overrun', req: true, t: 'sel', ph: 'Selecionar', ops: ['N/A', 'Aditivo Contratual', 'Aceite Formal Cliente'] }),
         campo({ k: 'atualizacaoBsaOverrun', lb: 'Atualização BSA/Overrun?', req: true, t: 'sel', ops: SN }),
         campo({ k: 'perfilProjeto', lb: 'Perfil do projeto - PC (Projeto Cobrável) ou PI (Projeto Interno)', req: true, t: 'sel', ops: [{ v: 'PC', t: 'PC - Projeto Cobrável' }, { v: 'PI', t: 'PI - Projeto Interno' }] }),
         campo({ k: 'localPrestacao', lb: 'Local prestação de serviço', req: true, t: 'sel', ops: ['No país do cliente', 'Fora do país do cliente'] })
       ], 'c5'));
+      if (/^(Aditivo Contratual|Aceite Formal Cliente)$/.test(d.overrun || '')) b.appendChild(blocoOverrun());
       b.appendChild(grid([
         campo({ k: 'expectativaInicio', lb: 'Expectativa início do projeto', req: true, t: 'date', on: (v) => { if (!d.dataInicioProjeto) d.dataInicioProjeto = v; } }),
         campo({ k: 'expectativaTermino', lb: 'Expectativa término do projeto', req: true, t: 'date', on: (v) => { if (!d.dataFimProjeto) d.dataFimProjeto = v; },
@@ -574,6 +590,53 @@
       ], 'c5'));
       b.appendChild(grid([campo({ k: 'valorProposta', lb: 'Valor da proposta', req: true, t: 'money' })], 'c5'));
     });
+
+    // Bloco obrigatório de Overrun: anexo comprobatório (Aditivo Contratual / Aceite Formal do Cliente)
+    function blocoOverrun() {
+      const box = el('div', { class: 'ep-overrun', 'data-k': 'overrunAnexos' });
+      box.appendChild(el('div', { class: 'ep-overrun-t' }, [document.createTextNode('Anexo Comprobatório de Overrun (Aditivo Contratual / Aceite Formal do Cliente) '), el('span', { class: 'ep-req', text: '*' })]));
+      box.appendChild(el('div', { class: 'ep-sub', text: 'Anexe o documento enviado pelo Gerente/Sócio (.pdf, .docx, .msg ou .eml). Sem anexo, a Pricing não pode ser enviada para aprovação.' }));
+      const lista = el('div', { class: 'ep-overrun-lista' });
+      if (!d.overrunAnexos.length) lista.appendChild(el('div', { class: 'ep-cap warn', text: '⚠ Nenhum arquivo anexado.' }));
+      d.overrunAnexos.forEach((a, i) => lista.appendChild(el('div', { class: 'ep-overrun-arq' }, [
+        el('a', { href: '/api/pdf/' + a.caminho_rel, target: '_blank', text: (a.gerado ? '📄 ' : '📎 ') + a.nome }),
+        el('span', { class: 'ep-sub', text: ' ' + Math.max(1, Math.round((a.tamanho || 0) / 1024)) + ' KB • ' + (a.enviado_em || '') }),
+        !ro ? el('button', { class: 'ep-act', title: 'Remover anexo', text: '✕', onclick: () => { d.overrunAnexos.splice(i, 1); redraw(); } }) : null
+      ])));
+      box.appendChild(lista);
+      box.appendChild(grid([
+        campo({ k: 'overrunValorOriginal', lb: 'Valor original do contrato (R$)', t: 'money' }),
+        campo({ k: 'overrunHorasOriginais', lb: 'Horas originais', t: 'num' }),
+        campo({ k: 'overrunEscopo', lb: 'Descrição técnica do escopo adicional', span: 2 }),
+        ro_('Valor aditado / Overrun', num(d.overrunValorOriginal) ? brl(num(d.valorProposta) - num(d.overrunValorOriginal)) : '—', null, 'ovrAditado')
+      ], 'c5'));
+      if (!ro) {
+        const file = el('input', { type: 'file', accept: '.pdf,.docx,.doc,.msg,.eml', multiple: 'multiple', style: 'display:none', 'data-act': 'overrun-file' });
+        file.addEventListener('change', async () => {
+          for (const f of Array.from(file.files || [])) {
+            try {
+              const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
+              d.overrunAnexos.push(await API.post('/api/pricing/anexos', { nome: f.name, mime: f.type, base64: b64 }));
+            } catch (e) { toast('Erro ao anexar ' + f.name + ': ' + e.message, 'err'); }
+          }
+          redraw();
+        });
+        box.appendChild(el('div', { class: 'ep-overrun-acts' }, [
+          file,
+          el('button', { class: 'ep-btn', 'data-act': 'overrun-anexar', text: '📎 Anexar arquivo', onclick: () => file.click() }),
+          el('button', { class: 'ep-btn ep-btn-pri', 'data-act': 'gerar-termo', text: 'Gerar Modelo de Termo de Aditivo (PDF)', onclick: async () => {
+            try {
+              const a = await API.post('/api/pricing/termo-aditivo', { id: F.id, protocolo: F.protocolo, data: coletar(F, F.status) });
+              d.overrunAnexos.push(a); redraw();
+              window.open('/api/pdf/' + a.caminho_rel, '_blank');
+              toast('Termo de Aditivo gerado e anexado.', 'ok');
+            } catch (e) { toast(e.message, 'err'); }
+          } })
+        ]));
+      }
+      reqs.push({ sec: 2, lb: 'Anexo Comprobatório de Overrun (Aditivo Contratual / Aceite Formal do Cliente)', ok: () => d.overrunAnexos.length > 0, w: box });
+      return box;
+    }
 
     // ===== 4. Dados do Elemento PEP =====
     const optSoc = LK.socios.map(s => s.nome), optGer = LK.gerentes.map(s => s.nome), optTodos = LK.contatos.map(s => s.nome);
@@ -725,7 +788,7 @@
 
       const linhas = derivarParcelas(d, c);
       const pt = el('table', { class: 'ep-tbl ep-parc' });
-      pt.appendChild(el('thead', {}, [el('tr', {}, ['Parcela', 'Já faturada', 'Emissão', 'Vencimento', 'Prazo pgto (meses)', 'Vlr líq. ACCA', 'Valor Bruto', 'Recebimento', 'Prev. WIP', 'Horas x Mês', 'Saldo/WP cov.', 'Custo fin.', 'Saldo Total', '% (fat)', 'Total unc.', 'Time unc.', 'Ação'].map(h => el('th', { text: h })))]));
+      pt.appendChild(el('thead', {}, [el('tr', {}, ['Parcela', 'Já faturada', 'Emissão', 'Vencimento', 'Prazo pgto (meses)', 'Vlr líq. ACCA', 'Valor Bruto', 'Recebimento', 'Prev. WIP', 'Horas x Mês', 'Saldo/WIP cov.', 'Custo fin.', 'Saldo Total', '% (fat)', 'Total unc.', 'Time unc.', 'Ação'].map(h => el('th', { text: h })))]));
       const pb = el('tbody');
       if (!linhas.length) pb.appendChild(el('tr', {}, [el('td', { colspan: '17', class: 'ep-vazio', text: 'Nenhuma parcela. Preencha os campos acima e clique em "Gerar parcelas".' })]));
       linhas.forEach((l, j) => {
@@ -747,29 +810,36 @@
       });
       pt.appendChild(pb);
       b.appendChild(el('div', { class: 'ep-tbl-wrap' }, [pt]));
-      // Totais
+      if (!ro) b.appendChild(el('button', { class: 'ep-dashed', 'data-act': 'add-linha', text: '+ Adicionar linha', onclick: () => {
+        const ult = d.parcelas[d.parcelas.length - 1];
+        const base = ult && ult.emissao ? addDias(ult.emissao, num(d.periodicidadeDias) || 30) : (d.dataPrimeiraEmissao || d.dataInicioProjeto || d.expectativaInicio || '');
+        d.parcelas.push({ numero: d.parcelas.length + 1, jaFaturada: false, emissao: base, vencimento: base ? addDias(base, num(d.prazoPagamentoDias)) : '', liquido: 0, valorBruto: 0 });
+        redraw();
+      } }));
+      // Faixa de totais (11 indicadores)
       const tB = linhas.reduce((a, l) => a + num(l.valorBruto), 0), tL = linhas.reduce((a, l) => a + num(l.liquido), 0);
       const tR = linhas.filter(l => l.jaFaturada).reduce((a, l) => a + num(l.valorBruto), 0);
       const tH = linhas.reduce((a, l) => a + l.horasMes, 0), tCF = linhas.reduce((a, l) => a + l.custoFin, 0), tPct = linhas.reduce((a, l) => a + l.pct, 0);
       const mUnc = linhas.length ? linhas.reduce((a, l) => a + l.totalUnc, 0) / linhas.length : 0, tTime = linhas.reduce((a, l) => a + l.timeUnc, 0);
-      const alertaValor = linhas.length ? (Math.abs(tB - c.bruto) < 0.05 ? '✓ OK' : '⚠ Diferença de ' + brl(c.bruto - tB)) : '—';
-      const alertaHoras = linhas.length ? (Math.abs(tH - c.totH) < 0.01 ? '✓ OK' : '⚠ Divergente') : '—';
-      const tt = el('table', { class: 'ep-tbl ep-tot' });
-      tt.appendChild(el('thead', {}, [el('tr', {}, ['Total fat. (R$)', 'Vlr fat. líquido', 'Vlr fat. bruto', 'Vlr receb. bruto', 'Alerta valor', 'Total horas', 'Alerta horas', 'Custo fin.', 'Fat. (%)', 'Méd. total unc.', 'Total time unc.'].map(h => el('th', { text: h })))]));
-      tt.appendChild(el('tbody', {}, [el('tr', {}, [
-        el('td', { class: 'num', text: n2(tB) }), el('td', { class: 'num', text: n2(tL) }), el('td', { class: 'num', text: n2(tB) }), el('td', { class: 'num', text: n2(tR) }),
-        el('td', { class: alertaValor.startsWith('✓') ? 'ok' : 'bad', text: alertaValor }), el('td', { class: 'num', text: n2(tH) }),
-        el('td', { class: alertaHoras.startsWith('✓') ? 'ok' : 'bad', text: alertaHoras }), el('td', { class: 'num', text: n2(tCF) }),
-        el('td', { class: 'num', text: n2(tPct) + '%' }), el('td', { class: 'num', text: n2(mUnc) }), el('td', { text: String(tTime) })
-      ])]));
-      b.appendChild(el('div', { class: 'ep-tbl-wrap' }, [tt]));
-      const ini = d.dataInicioProjeto || d.expectativaInicio;
-      const adiant = linhas.length && ini && linhas[0].emissao && linhas[0].emissao < ini;
-      const selfF = linhas.length ? linhas.every(l => l.saldoWp <= 0.005) : false;
-      b.appendChild(grid([
-        ro_('Adiantamento', linhas.length ? (adiant ? 'Sim — 1ª emissão antes do início do projeto' : 'Não') : '—', null, 'adiant'),
-        ro_('Self-funding', linhas.length ? (selfF ? 'Sim — faturamento cobre o WIP em todas as parcelas' : 'Não — há WIP descoberto') : '—', null, 'selfF')
-      ], 'c5'));
+      const okV = linhas.length && Math.abs(tB - c.bruto) < 0.05, okH = linhas.length && Math.abs(tH - c.totH) < 0.01;
+      const ind = [
+        ['Total fat. (R$)', brl(tB)], ['Vlr fat. líquido', n2(tL)], ['Vlr fat. bruto', n2(tB)], ['Vlr receb. bruto', n2(tR)],
+        ['Alerta valor', linhas.length ? (okV ? 'OK' : 'Dif. ' + n2(c.bruto - tB)) : '—', okV ? 'ok' : 'bad'], ['Total horas', n2(tH)],
+        ['Alerta horas', linhas.length ? (okH ? 'OK' : 'Divergente') : '—', okH ? 'ok' : 'bad'], ['Custo fin.', n2(tCF)],
+        ['Fat. (%)', n2(tPct) + '%'], ['Méd. total unc.', n2(mUnc)], ['Total time unc.', String(tTime)]
+      ];
+      b.appendChild(el('div', { class: 'ep-totband', 'data-calc': 'totband' }, ind.map(([k, v, cls]) => el('div', { class: 'ep-totcell' + (cls ? ' ' + cls : '') }, [el('div', { class: 'ep-totk', text: k }), el('div', { class: 'ep-totv', text: v })]))));
+      // Adiantamento = % do honorário bruto emitido até a data de fim do projeto.
+      // Self-funding = cobertura do WIP previsto pelo faturamento líquido (limitado a 100%).
+      const fim = d.dataFimProjeto || d.expectativaTermino;
+      const ateFim = linhas.filter(l => !fim || (l.emissao && l.emissao <= fim)).reduce((a, l) => a + num(l.valorBruto), 0);
+      const adiantPct = c.bruto > 0 && linhas.length ? Math.min(100, ateFim / c.bruto * 100) : 0;
+      const wipTot = linhas.reduce((a, l) => a + l.prevWip, 0);
+      const selfPct = wipTot > 0 ? Math.min(100, tL / wipTot * 100) : 0;
+      b.appendChild(el('div', { class: 'ep-cards ep-cards2' }, [
+        el('div', { class: 'ep-card' }, [el('div', { class: 'ep-card-l', text: 'Adiantamento' }), el('div', { class: 'ep-card-v', 'data-calc': 'adiant', text: linhas.length ? n2(adiantPct) + '%' : '—' })]),
+        el('div', { class: 'ep-card' }, [el('div', { class: 'ep-card-l', text: 'Self-funding' }), el('div', { class: 'ep-card-v', 'data-calc': 'selfF', text: linhas.length ? n2(selfPct) + '%' : '—' })])
+      ]));
       if (linhas.length) reqs.push({ sec: 5, lb: 'Parcelas: soma do Valor Bruto igual ao Honorário Bruto', ok: () => Math.abs(d.parcelas.reduce((a, p) => a + num(p.valorBruto), 0) - calcular(d).bruto) < 0.05, w: null });
       else reqs.push({ sec: 5, lb: 'Gerar as parcelas de faturamento', ok: () => d.parcelas.length > 0, w: null });
     });
@@ -779,8 +849,8 @@
     rs.appendChild(el('div', { class: 'ep-sub-h', text: 'Resumo do Projeto' }));
     const rtab = el('table', { class: 'ep-tbl ep-res' });
     rtab.appendChild(el('thead', {}, [el('tr', {}, [el('th', { text: '' })].concat(d.peps.map((p, i) => el('th', { text: p.nomePep || 'PEP ' + (i + 1) }))).concat([el('th', { text: 'Total' })]))]));
-    const linhaRes = (lb, fn, tot, k) => el('tr', {}, [el('td', { text: lb })].concat(c.peps.map((cp, i) => el('td', { class: 'num', 'data-calc': k + i, text: brl(fn(cp)) }))).concat([el('td', { class: 'num tot', 'data-calc': k + 'T', text: brl(tot) })]));
-    const despRow = el('tr', {}, [el('td', { text: '(-) Despesas de Viagens' })].concat(d.peps.map((p, i) => {
+    const linhaRes = (lb, fn, tot, k) => el('tr', {}, [el('th', { class: 'ep-res-lb', scope: 'row', text: lb })].concat(c.peps.map((cp, i) => el('td', { class: 'num', 'data-calc': k + i, text: brl(fn(cp)) }))).concat([el('td', { class: 'num tot', 'data-calc': k + 'T', text: brl(tot) })]));
+    const despRow = el('tr', {}, [el('th', { class: 'ep-res-lb', scope: 'row', text: '(-) Despesas de Viagens' })].concat(d.peps.map((p, i) => {
       const x = el('input', { type: 'text', class: 'num', value: n2(p.despesasViagem), 'data-desp': String(i) }); if (ro) x.disabled = true;
       x.addEventListener('input', () => { p.despesasViagem = num(x.value); atualizar(); });
       x.addEventListener('blur', redraw);
@@ -795,6 +865,7 @@
       linhaRes('(=) Margem de engajamento (EM)', cp => cp.em, c.em, 're')
     ]));
     rs.appendChild(el('div', { class: 'ep-tbl-wrap' }, [rtab]));
+    rs.appendChild(el('div', { class: 'ep-cap', 'data-calc': 'impostoInfo', text: textoImposto(c) }));
     sc.appendChild(rs);
 
     // ===== Botões =====
@@ -834,6 +905,8 @@
         set('rb' + i, brl(cp.bruto)); set('ri' + i, brl(cp.imposto)); set('rl' + i, brl(cp.liquido)); set('rc' + i, brl(cp.custo)); set('re' + i, brl(cp.em));
       });
       d.peps.forEach((p, i) => p.rateio.forEach((r, j) => ['pctSocio', 'pctGerente', 'pctSecond'].forEach(k => set('rr' + i + '_' + j + '_' + k, brl(cc.peps[i].bruto * num(r[k]) / 100)))));
+      set('impostoInfo', textoImposto(cc));
+      set('ovrAditado', num(d.overrunValorOriginal) ? brl(num(d.valorProposta) - num(d.overrunValorOriginal)) : '—');
       set('rbT', brl(cc.bruto)); set('riT', brl(cc.imposto)); set('rlT', brl(cc.liquido)); set('rcT', brl(cc.totCusto)); set('despT', brl(cc.desp)); set('reT', brl(cc.em));
       ['margemAmbition', 'margemAceitavel', 'margemBreakeven'].forEach(k => main.querySelectorAll('[data-calc="sit_' + k + '"]').forEach(x => { const ok = cc.emPct >= num(d[k]); x.textContent = ok ? '✓ Atingida' : '✗ Abaixo'; x.className = ok ? 'ok' : 'bad'; }));
       marcar();
