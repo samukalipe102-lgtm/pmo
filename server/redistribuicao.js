@@ -176,6 +176,7 @@ export async function gerarXlsxRedistribuicao(ctx, plano) {
     ['Indústria / Setor', [ctx.industriaDesc, ctx.industriaCod].filter(Boolean).join(' (') + (ctx.industriaCod ? ')' : '')],
     ['Contato Principal do Cliente', ctx.contatoNome || '—'],
     ['E-mail do Contato (Cliente)', ctx.contatoEmail || '—'],
+    ['Responsável Financeiro (Contas a Pagar)', ctx.apNome || '—'],
     ['E-mail Contas a Pagar', ctx.apEmail || '—'],
     ['Endereço', ctx.enderecoCliente || '—'],
     ['Município / UF', ctx.municipioPagador || ctx.municipioCliente || '—'],

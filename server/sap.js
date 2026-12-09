@@ -154,6 +154,7 @@ export function carregarDespesasFaturar() {
   for (const c of chamados) {
     let f = {}; try { f = JSON.parse(c.form_data || '{}'); } catch {}
     const pep = f.numeroPep || f.codigoPep || f.numeroProjeto; if (!pep) continue;
+    if (c.servico_id === 8 && f.tipoBaixa === 'WIP') continue;   // WO de WIP não abate despesas
     const base = baseDoCodigo(pep);
     porPep[base] = porPep[base] || { nd: 0, wo: 0 };
     const v = Number(f.valorDespesa || f.valorBaixar || f.valorBruto || 0) || 0;

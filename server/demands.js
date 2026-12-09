@@ -83,16 +83,22 @@ function clienteSemPepAtivo() {
 // PROSPECT de abertura (cliente NOVO, fora do banco) — sorteado do catálogo externo PROSPECTS_ABERTURA.
 // Monta uma linha "estilo cliente" com os dados do catálogo + derivações determinísticas (BP/contatos),
 // SEM inserir nada no banco (a tabela `clientes` só recebe o registro quando o operador salvar).
+// Nomes de contato já atribuídos a clientes da base (para não repetir em prospects).
+function contatosEmUso() {
+  const s = new Set();
+  getDb().prepare('SELECT contato_nome, ap_nome FROM clientes').all().forEach(r => { if (r.contato_nome) s.add(r.contato_nome); if (r.ap_nome) s.add(r.ap_nome); });
+  return s;
+}
 function prospectAbertura() {
   if (!PROSPECTS_ABERTURA || !PROSPECTS_ABERTURA.length) return null;
   const p = pickSemRepetir('cliente', PROSPECTS_ABERTURA);
   const ind = INDUSTRIAS[p.ind] || INDUSTRIAS[0];
-  const ct = contatosDe(p.nome);
+  const ct = contatosDe(p.nome, contatosEmUso());
   return {
     nome: p.nome, cnpj: corrigirCnpj(p.cnpj) || p.cnpj, grupo_economico: p.grupo,
     bp: bpDeriv(p.nome), cliente_network: p.nome, numero_grupo_economico: numeroGEDe(p.grupo),
     industria_cod: ind.cod, industria_desc: ind.desc,
-    contato_nome: ct.contatoNome, contato_email: ct.contatoEmail, ap_email: ct.apEmail, ap_telefone: ct.apTelefone,
+    contato_nome: ct.contatoNome, contato_email: ct.contatoEmail, ap_nome: ct.apNome, ap_email: ct.apEmail, ap_telefone: ct.apTelefone,
     los: null, escritorio: null, socio: null, gerente: null,
     __prospect: true
   };
@@ -313,7 +319,7 @@ export async function gerarDemanda(servicoId) {
   const opportunityId = oppIdFixo || oppIdDe(seedDet);
   const oppName = contatosFonte?.nomeProjeto || oppNameDe(cli.nome, losResolvido, subLosResolvido, fim.getFullYear());
   const valorReal = (valorBrutoFixo != null) ? valorBrutoFixo : valorBrutoDe(seedDet);
-  const contatos = contatosDe(cli.nome);
+  const contatos = contatosDe(cli.nome, contatosEmUso());
 
   const ctx = {
     cliente: cli.nome,
@@ -335,7 +341,7 @@ export async function gerarDemanda(servicoId) {
     // Contatos do cliente lidos do banco (contato principal + Contas a Pagar):
     contatoNome: (contatosFonte && contatosFonte.contatoNome) || cliRow2.contato_nome || contatos.contatoNome,
     contatoEmail: (contatosFonte && contatosFonte.contatoEmail) || cliRow2.contato_email || contatos.contatoEmail,
-    apNome: contatos.apNome,
+    apNome: cliRow2.ap_nome || contatos.apNome,
     apEmail: (contatosFonte && contatosFonte.financeiroEmail) || cliRow2.ap_email || contatos.apEmail,
     apTelefone: (contatosFonte && contatosFonte.contatoTelefone) || cliRow2.ap_telefone || contatos.apTelefone,
     // OPP (Salesforce) — do PEP real ou derivada estável na abertura:

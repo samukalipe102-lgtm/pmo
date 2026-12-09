@@ -234,6 +234,7 @@ export const SERVICES = [
       // Informações Complementares
       { key: 'observacoes', label: 'Observações', type: 'textarea', group: 'Informações Complementares', w: '990px' },
       { key: 'exigePedidoCompra', label: 'Cliente exige pedido de Compra?', type: 'select', options: ['Selecione uma Opção', 'Sim', 'Não'], group: 'Informações Complementares', w: '565px' },
+      { key: 'numeroPO', label: 'Número do PO (Pedido de Compra)', type: 'text', group: 'Informações Complementares', w: '565px', help: 'Obrigatório quando o cliente exige PO para faturar. Impresso na discriminação da NFS-e.' },
       { key: 'exigePortalNfe', label: 'Cliente exige cadastramento da NFe no Portal?', type: 'select', options: ['Selecione uma Opção', 'Sim', 'Não'], group: 'Informações Complementares', w: '770px' }
     ],
     instrucao: 'Informamos que o SLA de atendimento é D+1 e os faturamentos serão gerados, na data da sua emissão, se a mesma for solicitada até às 12:00 do dia anterior. Portanto, os chamados serão atendidos por ordem de chegada. Após esse horário, por favor optar pela data seguinte e/ou em casos excepcionais entrar em contato com a equipe de Faturamento de Nota Fiscal (Honorários) pelo e-mail: br_bs_financas@pwc.com e/ou contatar os pontos focais - https://sites.google.com/pwc.com/one-sdc-brasil/bst/pontos-focais'
@@ -346,7 +347,7 @@ export const SERVICES = [
       { key: 'procurarCliente', label: 'Procure o Cliente Utilizando Nome / CPNJ / SIR', type: 'text', required: true, group: 'Informações', w: '520px' },
       { key: 'cliente', label: 'Cliente Faturado', type: 'lookup', lookupTipo: 'clientes', required: true, group: 'Informações', w: '370px' },
       { key: 'numeroNf', label: 'Numero da Nota', type: 'text', required: true, group: 'Informações', w: '370px' },
-      { key: 'campoCorrigir', label: 'Escolha os Campos a Serem Corrigidos', type: 'select', required: true, options: ['Selecione uma Opção', 'Histórico / Descrição dos serviços', 'Dados do tomador (endereço)', 'Inscrição Municipal / Estadual', 'Código de serviço', 'Outros'], group: 'Informações', w: '760px' },
+      { key: 'campoCorrigir', label: 'Escolha os Campos a Serem Corrigidos', type: 'select', required: true, options: ['Selecione uma Opção', 'Histórico / Descrição dos serviços', 'Pedido de Compra (PO)'], group: 'Informações', w: '760px' },
       { key: 'textoCorrigido', label: 'Retificações a Serem Consideradas', type: 'textarea', required: true, group: 'Informações', w: '680px' }
     ]
   },

@@ -244,7 +244,7 @@
   const COLS_CLI_AMP = COLS_CLI.concat([
     ['NIF', 'nif'], ['PRID Entidade', 'prid'], ['DUNS', 'duns'], ['Party ID', 'partyId'], ['Governo', 'governo'],
     ['Cliente Network', 'clienteNetwork'], ['Sócio', 'socio'], ['Gerente', 'gerente'], ['LoS', 'los'], ['Escritório', 'escritorio'],
-    ['Contato', 'contato'], ['E-mail do contato', 'contatoEmail'], ['E-mail Contas a Pagar', 'apEmail'], ['Telefone Contas a Pagar', 'apTelefone'],
+    ['Contato', 'contato'], ['E-mail do contato', 'contatoEmail'], ['Responsável Financeiro', 'apNome'], ['Independence', 'independence'], ['Exige PO', 'exigePo', r => r.exigePo ? 'Sim' : 'Não'], ['PO padrão', 'numeroPoPadrao'], ['E-mail Contas a Pagar', 'apEmail'], ['Telefone Contas a Pagar', 'apTelefone'],
     ['Qtd. Produtos', 'produtos', r => String(r.produtos.length)]
   ]);
   const COLS_PROD = [
@@ -339,6 +339,29 @@
         kv('Código Grupo Econômico', c.codigoGrupo), kv('Descrição Grupo Econômico', c.grupo), kv('Governo', c.governo)
       ]);
       area.appendChild(el('div', { class: 'db-onepage' }, [esq, dir]));
+      if (c.id) {
+        const ind = el('select', { 'data-k': 'independence' }, ['Unrestricted', 'Restricted - Audit Client', 'SEC Restricted'].map(v => el('option', { value: v, text: v })));
+        ind.value = c.independence || 'Unrestricted';
+        const po = el('select', { 'data-k': 'exigePo' }, [el('option', { value: '0', text: 'Não' }), el('option', { value: '1', text: 'Sim' })]);
+        po.value = c.exigePo ? '1' : '0';
+        const poNum = el('input', { type: 'text', 'data-k': 'numeroPoPadrao', value: c.numeroPoPadrao || '', placeholder: 'Nº PO padrão' });
+        const kvE = (k, ctl) => el('div', { class: 'db-kv' }, [el('div', { class: 'db-k', text: k }), el('div', { class: 'db-v' }, [ctl])]);
+        area.appendChild(el('div', { class: 'db-card db-gov' }, [
+          el('div', { class: 'db-card-h', text: 'GOVERNANÇA & FATURAMENTO' }),
+          kvE('Independence Restriction Status (R&I)', ind),
+          kvE('Exige Pedido de Compra / PO para Faturar?', po),
+          kvE('Número do PO padrão', poNum),
+          kvE('Contato Principal', el('span', { text: [c.contato, c.contatoEmail].filter(Boolean).join(' • ') || '--' })),
+          kvE('Responsável Financeiro (Contas a Pagar)', el('span', { text: [c.apNome, c.apEmail, c.apTelefone].filter(Boolean).join(' • ') || '--' })),
+          el('div', { style: 'padding:6px 12px' }, [el('button', { class: 'db-btn-limpar', 'data-act': 'salvar-gov', text: 'Salvar governança', onclick: async () => {
+            try {
+              await API.post('/api/clientes/' + c.id + '/governanca', { independence: ind.value, exigePo: po.value === '1', numeroPoPadrao: poNum.value });
+              Object.assign(c, { independence: ind.value, exigePo: po.value === '1', numeroPoPadrao: poNum.value });
+              toast('Governança do cliente salva.', 'ok');
+            } catch (e) { toast(e.message, 'err'); }
+          } })])
+        ]));
+      }
       if (c.produtos && c.produtos.length) {
         area.appendChild(el('div', { class: 'db-card-h db-card-h-solo', text: 'PRODUTOS DE VENDA DO PARCEIRO (' + c.produtos.length + ')' }));
         area.appendChild(tabela(COLS_PROD.filter(x => x[1] !== 'cliente' && x[1] !== 'bp'), c.produtos, { total: false }));

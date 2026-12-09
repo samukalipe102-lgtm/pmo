@@ -979,3 +979,25 @@ html body #content .novo-chamado .desc-editor span { font-size: 13px !important;
 html body #content .cd-content button.cd-enviar-pdf, html body #content .cd-content button.cd-enviar-pdf * {
   font-family: Tahoma, Arial, sans-serif !important; font-size: 11px !important; padding: 1px 8px !important; vertical-align: middle; cursor: pointer;
 }
+
+/* v1.46 — alertas de governança no modal de conclusão */
+.modal .cd-gov-err { background: #FDECEA; border: 1px solid #E0301E; color: #9B1C10; padding: 6px 8px; margin: 6px 0; }
+.modal .cd-gov-err.ok { background: #E6F4EA; border-color: #93C7A5; color: #1E6B34; }
+.modal .cd-gov-warn { background: #FFF5E5; border: 1px solid #F7941D; color: #7A3300; padding: 6px 8px; margin: 6px 0; }
+.modal .cd-gov-err input[type=file] { margin-top: 4px; }
+
+/* v1.46 — Controle de WIP & Aging */
+#content .wip-root { padding: 6px; }
+#content .wip-title { font-weight: bold; font-size: 14px !important; margin-bottom: 2px; }
+#content .wip-sub { color: #555; margin: 4px 0; }
+#content .wip-kpis { display: flex; gap: 6px; margin: 6px 0; }
+#content .wip-kpi { border: 1px solid #C8C8C8; background: #F7F7F7; padding: 4px 10px; cursor: pointer; min-width: 140px; }
+#content .wip-kpi.on { border-color: #D04A02; background: #FFF0E6; }
+#content .wip-kpi.crit .wip-kpi-v { color: #C00000; }
+#content .wip-kpi-v { font-weight: bold; }
+#content .wip-bar { display: flex; gap: 12px; align-items: center; margin: 6px 0; }
+#content table.wip-grid td.num { text-align: right; white-space: nowrap; }
+#content table.wip-grid td.b { font-weight: bold; }
+#content table.wip-grid tr.wip-crit td { color: #C00000; }
+#content table.wip-grid tr.wip-crit td.faixa { font-weight: bold; background: #FDECEA; }
+#content table.wip-grid button { margin-right: 4px; }

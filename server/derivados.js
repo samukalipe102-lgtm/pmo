@@ -45,15 +45,31 @@ export function telDe(seed) {
   return `(${ddd}) ${String(p1).slice(0, 5)}-${String(p2).slice(0, 4)}`;
 }
 
-// Contatos do cliente (nome/e-mail do contato principal e do Contas a Pagar) — determinísticos.
-export function contatosDe(cliente) {
-  const tok = primeiroToken(cliente);
+// Nomes brasileiros (catálogo demo) para o Contato Principal e o Responsável Financeiro do cliente.
+export const PRENOMES = ['Ricardo', 'Patrícia', 'Fernando', 'Juliana', 'Rodrigo', 'Camila', 'Marcelo', 'Beatriz', 'Gustavo', 'Renata', 'Eduardo', 'Aline', 'Leonardo', 'Vanessa', 'Thiago', 'Mariana', 'Rafael', 'Luciana', 'Bruno', 'Daniela', 'André', 'Carolina', 'Felipe', 'Tatiane', 'Paulo', 'Simone', 'Henrique', 'Fabiana', 'Diego', 'Cristina', 'Vinícius', 'Adriana', 'Alexandre', 'Larissa', 'Márcio', 'Priscila', 'Sérgio', 'Gabriela', 'Roberto', 'Natália'];
+export const SOBRENOMES = ['Vasconcelos', 'Drummond', 'Albuquerque', 'Cavalcanti', 'Monteiro', 'Figueiredo', 'Bittencourt', 'Carvalho', 'Moreira', 'Nascimento', 'Siqueira', 'Barbosa', 'Teixeira', 'Rezende', 'Fonseca', 'Pacheco', 'Queiroz', 'Medeiros', 'Andrade', 'Brandão', 'Castro', 'Duarte', 'Guimarães', 'Lacerda', 'Machado', 'Peixoto', 'Rangel', 'Sampaio', 'Tavares', 'Valente', 'Xavier', 'Coutinho', 'Assunção', 'Falcão', 'Leme', 'Mattos', 'Nogueira', 'Portela', 'Quintela', 'Ribeiro'];
+const N_NOMES = PRENOMES.length * SOBRENOMES.length;
+export const nomePorIndice = (i) => { const k = ((i % N_NOMES) + N_NOMES) % N_NOMES; return PRENOMES[k % PRENOMES.length] + ' ' + SOBRENOMES[Math.floor(k / PRENOMES.length) % SOBRENOMES.length]; };
+export const emailDeNome = (nome, dom) => String(nome).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@' + dom;
+// Nome genérico legado ("Contato 57084", "Financeiro Omega", "Contato Grupo"...).
+export const nomeGenerico = (n) => !n || /^(contato|financeiro)(\s+\S+)?$/i.test(String(n).trim());
+
+// Contatos do cliente: Contato Principal e Responsável Financeiro = DUAS pessoas diferentes.
+// `usados` (Set) evita repetir nomes já atribuídos a outros clientes.
+export function contatosDe(cliente, usados) {
   const dom = dominioDe(cliente);
+  const livre = (i0) => { let i = i0; let n = nomePorIndice(i); let g = 0; while (usados && usados.has(n) && g++ < N_NOMES) n = nomePorIndice(++i); return { n, i }; };
+  const c = livre(hashStr('ct|' + cliente));
+  if (usados) usados.add(c.n);
+  let a = livre(hashStr('ap|' + cliente));
+  if (a.n === c.n || a.n.split(' ')[1] === c.n.split(' ')[1]) a = livre(a.i + 41);
+  if (a.n === c.n) a = livre(a.i + 1);
+  if (usados) usados.add(a.n);
   return {
-    contatoNome: `Contato ${tok}`,
-    contatoEmail: `contato@${dom}`,
+    contatoNome: c.n,
+    contatoEmail: emailDeNome(c.n, dom),
     contatoTelefone: telDe(cliente + '|contato'),
-    apNome: `Financeiro ${tok}`,
+    apNome: a.n,
     apEmail: `financeiro@${dom}`,
     apTelefone: telDe(cliente + '|ap')
   };

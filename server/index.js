@@ -13,9 +13,10 @@ import * as Teams from './teams.js';
 import { LOS_COMBOS } from './los-combos.js';
 import { gerarDemanda } from './demands.js';
 import { seedKb } from './kb.js';
-import { seedBase, normalizarClientes } from './seed.js';
+import { seedBase, normalizarClientes, garantirContatosReais, seedGovernanca } from './seed.js';
 import { initBrasoes } from './brasoes.js';
 import * as SF from './salesforce.js';
+import * as GOV from './governanca.js';
 import { gerarTermoAditivoPdf } from './pdf/termo-aditivo.js';
 import { termoDaPricing } from './termo-aditivo.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
@@ -36,6 +37,7 @@ export async function startServer({ userDataPath } = {}) {
   seedKb();
   seedBase();
   try { normalizarClientes(); } catch (e) { console.error('[seed] normalizarClientes', e.message); }
+  try { garantirContatosReais(); seedGovernanca(); } catch (e) { console.error('[seed] contatos/governanca', e.message); }
   initBrasoes(userDataPath);
   Teams.initTeams(userDataPath);
   SF.initSalesforce();
@@ -71,7 +73,7 @@ export async function startServer({ userDataPath } = {}) {
     // Colunas expostas na consulta (lookup). Opportunity ID e OPP Line Item são CONFIDENCIAIS:
     // ficam salvos no banco/PDF/formulário, mas NÃO são retornados aqui — o operador consulta no e-mail da demanda.
     const COLS_PEP = "id,codigo,tipo,projeto_pai,cliente,socio,gerente,centro_custo,escritorio,empresa,los,sub_los,situacao,cnpj,bp,grupo_economico,protocolo,criado_em";
-    const COLS_CLI = "id,nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,inscricao_municipal,endereco,cep,criado_em";
+    const COLS_CLI = "id,nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,ap_nome,inscricao_municipal,endereco,cep,independence_status,exige_po,numero_po_padrao,criado_em";
     if (tipo === 'clientes') rows = db.prepare(`SELECT ${COLS_CLI} FROM clientes ORDER BY nome`).all();
     else if (tipo === 'projetos') rows = db.prepare(`SELECT ${COLS_PEP} FROM projetos_peps WHERE situacao!='Encerrado' ORDER BY codigo`).all();
     else if (tipo === 'peps') rows = db.prepare(`SELECT ${COLS_PEP} FROM projetos_peps WHERE tipo LIKE 'pep%' AND situacao!='Encerrado' ORDER BY codigo`).all();
@@ -236,6 +238,7 @@ export async function startServer({ userDataPath } = {}) {
       municipioPagador: cli.municipio_pagador || null,
       contatoNome: cli.contato_nome || null,
       contatoEmail: cli.contato_email || null,
+      apNome: cli.ap_nome || null,
       apEmail: cli.ap_email || null,
       apTelefone: cli.ap_telefone || null,
       socio: row.socio || cli.socio || null,
@@ -260,6 +263,7 @@ export async function startServer({ userDataPath } = {}) {
     const b = req.body || {};
     const servico = getService(b.servicoId);
     if (!servico) return res.status(400).json({ error: 'Serviço inválido' });
+    if (servico.id === 10) { const e = GOV.validarCce(b.formData || {}); if (e.length) return res.status(400).json({ error: e.join(' ') }); }
     const protocolo = novoProtocolo();
     const criado = new Date();
     const venc = new Date(criado.getTime() + 10 * 60 * 1000); // +10 min
@@ -310,10 +314,39 @@ export async function startServer({ userDataPath } = {}) {
   // ---------- Conclusão ----------
   app.post('/api/chamados/:protocolo/concluir', async (req, res) => {
     try {
-      const out = await concluirChamado(req.params.protocolo);
+      const out = await concluirChamado(req.params.protocolo, req.body || {});
       Teams.publicarChamado(req.params.protocolo, 'concluido');
       res.json(out);
+    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  });
+
+  // Painel de compliance do chamado (alertas/bloqueios exibidos no modal de conclusão).
+  app.get('/api/chamados/:protocolo/compliance', (req, res) => {
+    const ch = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
+    if (!ch) return res.status(404).json({ error: 'Chamado não encontrado' });
+    try {
+      const out = GOV.complianceChamado(ch);
+      const f = safeJson(ch.form_data);
+      out.assuntoPadrao = `[BS Finanças • ${ch.protocolo}] ${ch.servico_nome} | ${f.cliente || '—'} | PEP: ${f.numeroPep || f.codigoPep || f.elementoCustoPep || '(gerado na conclusão)'}`;
+      res.json(out);
     } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  // Anexo do chamado enviado pelo analista (ex.: e-mail de aprovação de Risk & Independence).
+  app.post('/api/chamados/:protocolo/anexos', (req, res) => {
+    const b = req.body || {};
+    const ch = db.prepare('SELECT protocolo FROM chamados WHERE protocolo=?').get(req.params.protocolo);
+    if (!ch) return res.status(404).json({ error: 'Chamado não encontrado' });
+    if (!b.nome || !b.base64) return res.status(400).json({ error: 'Arquivo não informado.' });
+    if (!/\.(pdf|docx?|msg|eml)$/i.test(b.nome)) return res.status(400).json({ error: 'Formato não aceito. Use .pdf, .docx, .msg ou .eml.' });
+    const buf = Buffer.from(String(b.base64), 'base64');
+    if (!buf.length || buf.length > 20 * 1024 * 1024) return res.status(400).json({ error: 'Arquivo vazio ou acima de 20 MB.' });
+    const origem = b.origem === 'ri' ? 'ri' : 'upload';
+    const limpo = path.basename(String(b.nome)).replace(/[^\w.\- ()À-ú&]+/g, '_').slice(0, 120);
+    const rel = ['pdfs', `${ch.protocolo}_${origem}_${Date.now()}_${limpo}`].join('/');
+    fs.writeFileSync(path.join(userDataPath || path.join(process.cwd(), 'data'), rel), buf);
+    db.prepare('INSERT INTO anexos (protocolo,nome,mime,origem,caminho_rel,criado_em) VALUES (?,?,?,?,?,?)').run(ch.protocolo, limpo, mimePorExtensao(limpo), origem, rel, nowBR());
+    db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(ch.protocolo, nowBR(), 'anexo', (origem === 'ri' ? 'Aprovação de Risk & Independence anexada: ' : 'Anexo incluído: ') + limpo);
+    res.json({ ok: true, nome: limpo, caminho_rel: rel, origem });
   });
 
   // Envia por e-mail (Gmail) os documentos GERADOS do chamado (ex.: Confirmacao_Cadastro_PEP_*.pdf).
@@ -335,16 +368,30 @@ export async function startServer({ userDataPath } = {}) {
       const base = userDataPath || path.join(process.cwd(), 'data');
       const attachments = gerados.filter(a => fs.existsSync(path.join(base, a.caminho_rel)))
         .map(a => ({ filename: a.nome, content: fs.readFileSync(path.join(base, a.caminho_rel)), mime: a.mime || mimePorExtensao(a.nome) }));
-      if (!attachments.length) return res.status(400).json({ error: 'O chamado não tem documentos gerados para enviar.' });
       const conc = safeJson(ch.conclusao);
       const pep = conc.codigoPepGerado || conc.codigoPep || '';
-      const assunto = String(b.assunto || '').trim() || `[Central BS Finanças] Conclusão do Chamado #${ch.protocolo} - ${ch.caminho || ch.servico_nome}${pep ? ' / PEP ' + pep : ''}`;
       const op = getConfig().operador;
-      const corpo = String(b.mensagem || '').trim() || `Olá,\n\nSegue em anexo o documento de conclusão do chamado #${ch.protocolo} (${ch.servico_nome})${pep ? ', PEP ' + pep : ''}.\n\nAtenciosamente,\n${op.nome}\nBS Finanças — Central de Solicitações 0800 PMO`;
+      let assunto = String(b.assunto || '').trim();
+      let corpo = String(b.mensagem || '').trim();
+      if (b.padrao) {
+        // Retorno padronizado do PMO: assunto rastreável + corpo estruturado + anexos oficiais.
+        const pad = GOV.emailConclusaoPadrao(ch, base);
+        assunto = assunto && !/\(gerado na conclusão\)/.test(assunto) ? assunto : pad.assunto;
+        if (pad.pricing) {
+          const { gerarPricingPdf } = await import('./pdf/pricing.js');
+          attachments.push({ filename: `Pricing_Tool_Aprovada_${pad.pricing.id}.pdf`, content: await gerarPricingPdf(safeJson(pad.pricing.data), { status: 'APROVADA', protocolo: pad.pricing.protocolo, id: pad.pricing.id, criadoEm: pad.pricing.criado_em }), mime: 'application/pdf' });
+        }
+        pad.extras.forEach(a => { if (!attachments.some(x => x.filename === a.filename)) attachments.push(a); });
+        corpo = ['Olá,', '', `Informamos a conclusão do chamado #${ch.protocolo} (${ch.servico_nome}).`, '', ...pad.linhas,
+          `Anexos Oficiais: ${attachments.length ? attachments.map(a => a.filename).join(', ') : 'nenhum documento gerado neste serviço'}`,
+          ...(corpo ? ['', 'Parecer: ' + corpo] : []), '', 'Atenciosamente,', op.nome, 'BS Finanças — Central de Solicitações 0800 PMO'].join('\n');
+      } else if (!attachments.length) return res.status(400).json({ error: 'O chamado não tem documentos gerados para enviar.' });
+      assunto = assunto || `[BS Finanças • ${ch.protocolo}] ${ch.servico_nome}${pep ? ' | PEP: ' + pep : ''}`;
+      corpo = corpo || `Olá,\n\nSegue em anexo o documento de conclusão do chamado #${ch.protocolo} (${ch.servico_nome})${pep ? ', PEP ' + pep : ''}.\n\nAtenciosamente,\n${op.nome}\nBS Finanças — Central de Solicitações 0800 PMO`;
       const sent = await sendEmail({ to: para.join(', '), cc: cc.join(', '), subject: assunto, bodyText: corpo, threadId: ch.gmail_thread_id || undefined, attachments });
       db.prepare('INSERT INTO emails (protocolo,direcao,de,para,cc,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
         .run(ch.protocolo, 'enviado', op.email, para.join(', '), cc.join(', '), assunto, corpo, sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(attachments.map(a => a.filename)), nowBR());
-      const desc = `PDF enviado por e-mail para ${para.join(', ')}${sent.mode === 'gmail' ? '' : ' (Gmail desconectado: salvo como .eml)'} — ${attachments.map(a => a.filename).join(', ')}`;
+      const desc = `${b.padrao ? 'Retorno padronizado' : 'PDF'} enviado por e-mail para ${para.join(', ')}${sent.mode === 'gmail' ? '' : ' (Gmail desconectado: salvo como .eml)'} — ${attachments.map(a => a.filename).join(', ')}`;
       db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao,meta) VALUES (?,?,?,?,?)')
         .run(ch.protocolo, nowBR(), 'email_enviado', desc, JSON.stringify({ mode: sent.mode, gmail_message_id: sent.gmail_message_id, file: sent.file || null }));
       res.json({ ok: true, mode: sent.mode, para, assunto, anexos: attachments.map(a => a.filename), file: sent.file || null });
@@ -405,7 +452,8 @@ export async function startServer({ userDataPath } = {}) {
         codigoGrupo: String(c.numero_grupo_economico || '').replace(/\D/g, ''), grupo: c.grupo_economico || '',
         governo: '', clienteNetwork: c.cliente_network || '', industria: [c.industria_cod, c.industria_desc].filter(Boolean).join(' • '),
         municipio: c.municipio_pagador || '', socio: c.socio || '', gerente: c.gerente || '', los: c.los || '', escritorio: c.escritorio || '',
-        endereco: c.endereco || '', cep: c.cep || '', inscricaoMunicipal: c.inscricao_municipal || '',
+        endereco: c.endereco || '', cep: c.cep || '', inscricaoMunicipal: c.inscricao_municipal || '', apNome: c.ap_nome || '',
+        id: c.id, independence: c.independence_status || 'Unrestricted', exigePo: !!c.exige_po, numeroPoPadrao: c.numero_po_padrao || '',
         contato: c.contato_nome || '', contatoEmail: c.contato_email || '', apEmail: c.ap_email || '', apTelefone: c.ap_telefone || '',
         produtos: meus.map(p => ({ codigo: p.codigo, tipo: p.tipo, nome: p.nome_projeto || '', los: [p.los, p.sub_los].filter(Boolean).join(' / '),
           empresa: p.empresa || '', escritorio: p.escritorio || '', status: p.status_sap || p.situacao, valor: p.valor_bruto, opportunityId: p.opportunity_id || '',
@@ -445,12 +493,12 @@ export async function startServer({ userDataPath } = {}) {
       industria_cod: d.codigoIndustria || null, industria_desc: d.descIndustria || null,
       municipio_pagador: d.municipioClientePagador ? String(d.municipioClientePagador).trim().toUpperCase() : null,
       contato_nome: d.contatoNome || null, contato_email: d.contatoEmail || null,
-      ap_email: d.emailContasPagar || null, ap_telefone: d.telContasPagar || null,
+      ap_email: d.emailContasPagar || null, ap_telefone: d.telContasPagar || null, ap_nome: d.nomeContasPagar || null,
       inscricao_municipal: d.inscricaoMunicipal || null, endereco: d.enderecoCliente ? String(d.enderecoCliente).trim().toUpperCase() : null, cep: d.cepCliente || null
     };
     if (!ex) {
-      db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,inscricao_municipal,endereco,cep,criado_em)
-        VALUES (@nome,@cnpj,@grupo_economico,@socio,@gerente,@los,@escritorio,@bp,@cliente_network,@numero_grupo_economico,@industria_cod,@industria_desc,@municipio_pagador,@contato_nome,@contato_email,@ap_email,@ap_telefone,@inscricao_municipal,@endereco,@cep,@criado_em)`)
+      db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,ap_nome,inscricao_municipal,endereco,cep,independence_status,exige_po,criado_em)
+        VALUES (@nome,@cnpj,@grupo_economico,@socio,@gerente,@los,@escritorio,@bp,@cliente_network,@numero_grupo_economico,@industria_cod,@industria_desc,@municipio_pagador,@contato_nome,@contato_email,@ap_email,@ap_telefone,@ap_nome,@inscricao_municipal,@endereco,@cep,'Unrestricted',0,@criado_em)`)
         .run({ nome, ...campos, criado_em: nowBR() });
     } else {
       const sets = []; const vals = {};
@@ -501,6 +549,8 @@ export async function startServer({ userDataPath } = {}) {
       const r = db.prepare('SELECT * FROM pricing WHERE id=?').get(req.params.id);
       if (!r) return res.status(404).json({ error: 'not found' });
       const dOv = safeJson(r.data);
+      const pendGov = GOV.validarPricing(dOv);
+      if (pendGov.length) return res.status(400).json({ error: pendGov.join(' ') });
       if (/^(Aditivo Contratual|Aceite Formal Cliente)$/.test(dOv.overrun || '') && !(Array.isArray(dOv.overrunAnexos) && dOv.overrunAnexos.length))
         return res.status(400).json({ error: 'Overrun por ' + dOv.overrun + ': anexe o comprovante (Aditivo Contratual / Aceite Formal do Cliente) antes de enviar para aprovação.' });
       db.prepare('UPDATE pricing SET status=? WHERE id=?').run('Em revisão', r.id);
@@ -606,6 +656,8 @@ export async function startServer({ userDataPath } = {}) {
       if (b.simularPct != null) horas = Math.round((Number(linha.horasOrcadas) || 0) * (Number(b.simularPct) || 0) / 100);
       else if (b.horasRealizadas != null) horas = Math.max(0, Math.round(Number(b.horasRealizadas) || 0));
       else return res.status(400).json({ error: 'Informe horasRealizadas ou simularPct.' });
+      const lim = db.prepare('SELECT pre_projeto, horas_limite FROM projetos_peps WHERE codigo=?').get(codigo);
+      if (lim && lim.pre_projeto && lim.horas_limite != null && horas > lim.horas_limite) return res.status(400).json({ error: `PEP em Pré-Projeto: teto de ${lim.horas_limite} horas (apontamento de ${horas}h recusado).` });
       db.prepare('UPDATE projetos_peps SET horas_realizadas=? WHERE codigo=?').run(horas, codigo);
       const atualizado = carregarPeps().find(x => x.codigo === codigo);
       res.json({ ok: true, codigo, horasRealiz: atualizado.horasRealiz, horasOrcadas: atualizado.horasOrcadas, pctBurn: atualizado.pctBurn, alerta: atualizado.alerta });
@@ -816,6 +868,10 @@ export async function startServer({ userDataPath } = {}) {
   app.get('/api/sf/opportunities', sfw((req) => SF.listarOpps(req.query.q)));
   app.get('/api/sf/opportunities/:id', sfw((req) => SF.getOpp(Number(req.params.id))));
   app.post('/api/sf/opportunities', sfw((req) => SF.salvarOpp(req.body || {})));
+  app.get('/api/sf/opp-status', sfw((req) => GOV.oppStatus(req.query.uid)));
+  // Governança: WIP & Aging + cadastro de independência/PO do cliente
+  app.get('/api/governanca/wip', sfw(() => GOV.carregarWip()));
+  app.post('/api/clientes/:id/governanca', sfw((req) => GOV.salvarGovernanca(Number(req.params.id), req.body || {})));
   app.get('/api/sf/accounts', sfw((req) => SF.listarContas(req.query.q)));
   app.get('/api/sf/accounts/:id', sfw((req) => SF.getConta(Number(req.params.id))));
 

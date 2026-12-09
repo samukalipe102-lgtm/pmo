@@ -56,8 +56,8 @@ export function initSalesforce() {
 export function sincronizarContas() {
   const db = getDb();
   const ins = db.prepare(`INSERT INTO sf_accounts (name, ultimate_parent, sector, party_type, independence, street, city_state, cep, country, cnpj, cliente_id, criado_em)
-    VALUES (@name,@up,@sector,'Client','Unrestricted',@street,@city,@cep,'Brazil',@cnpj,@cid,@ts)
-    ON CONFLICT(name) DO UPDATE SET cliente_id=excluded.cliente_id,
+    VALUES (@name,@up,@sector,'Client',@ind,@street,@city,@cep,'Brazil',@cnpj,@cid,@ts)
+    ON CONFLICT(name) DO UPDATE SET cliente_id=excluded.cliente_id, independence=excluded.independence,
       street=COALESCE(sf_accounts.street, excluded.street), city_state=COALESCE(sf_accounts.city_state, excluded.city_state),
       cep=COALESCE(sf_accounts.cep, excluded.cep), cnpj=COALESCE(sf_accounts.cnpj, excluded.cnpj),
       ultimate_parent=COALESCE(sf_accounts.ultimate_parent, excluded.ultimate_parent)`);
@@ -65,7 +65,7 @@ export function sincronizarContas() {
     db.prepare('SELECT * FROM clientes').all().forEach(c => ins.run({
       name: c.nome, up: c.grupo_economico || c.nome, sector: setorDe(c.industria_desc || c.industria_cod),
       street: c.endereco || null, city: c.municipio_pagador ? String(c.municipio_pagador).toUpperCase() : null, cep: c.cep || null,
-      cnpj: c.cnpj || null, cid: c.id, ts: nowBR()
+      cnpj: c.cnpj || null, cid: c.id, ind: c.independence_status || 'Unrestricted', ts: nowBR()
     }));
   })();
 }
@@ -261,6 +261,8 @@ export function salvarOpp(b) {
       db.prepare('DELETE FROM sf_team WHERE opp_id=?').run(id);
       b.team.filter(t => t && lid.has(t.member)).forEach(t => db.prepare('INSERT INTO sf_team (opp_id,member,role) VALUES (?,?,?)').run(id, t.member, t.role || 'Engagement Team Member'));
     }
+    if (reg.stage === 'Won' && reg.acceptance_status === 'Approved')
+      db.prepare("UPDATE projetos_peps SET pre_projeto=0, status_sap='LIB' WHERE opportunity_id=? AND pre_projeto=1").run(reg.opp_uid);
     return id;
   });
   return getOpp(tx());

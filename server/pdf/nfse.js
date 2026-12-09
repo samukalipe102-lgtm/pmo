@@ -120,6 +120,7 @@ export async function gerarNfsePdf(dados) {
     };
     rico([[true, 'Referência Projeto / PEP: '], [false, `${dados.pep || dados.projeto || '—'} • `], [true, 'Chamado BS Finanças: '], [false, dados.protocolo ? '#' + dados.protocolo : '—']], y + 6);
     rico([[true, 'Parcela: '], [false, `${dados.parcela || '01/01'} • `], [true, 'Vencimento: '], [false, `${venc} • `], [true, 'Forma de Pagamento: '], [false, dados.formaPagamento || 'Transferência Bancária / Boleto']], d.y + 3);
+    if (dados.po) rico([[true, 'Pedido de Compra (PO): '], [false, String(dados.po)]], d.y + 3);
     d.font('Helvetica').fontSize(8.5).fillColor(COR.texto)
       .text(dados.discriminacao || 'Prestação de serviços técnicos especializados de consultoria e auditoria conforme proposta comercial aprovada e escopo contratual.', L + 6, d.y + 10, { width: W - 12 })
       .text('Retenções na fonte conforme legislação vigente (IRRF 1,50% • PIS 0,65% • COFINS 3,00% • CSLL 1,00%).', L + 6, d.y + 1, { width: W - 12 });

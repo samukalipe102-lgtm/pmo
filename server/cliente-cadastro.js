@@ -27,7 +27,7 @@ export function completarComCliente(o) {
   set('grupoEconomico', c.grupo_economico); set('numeroGrupoEconomico', c.numero_grupo_economico);
   set('industriaCod', c.industria_cod); set('industriaDesc', c.industria_desc);
   set('contatoNome', c.contato_nome); set('contatoEmail', c.contato_email);
-  set('apEmail', c.ap_email); set('apTelefone', c.ap_telefone);
+  set('apNome', c.ap_nome); set('apEmail', c.ap_email); set('apTelefone', c.ap_telefone);
   set('municipioPagador', c.municipio_pagador); set('municipioCliente', c.municipio_pagador);
   set('enderecoCliente', [c.endereco, c.cep ? 'CEP: ' + c.cep : ''].filter(Boolean).join(' - '));
   set('inscricaoMunicipalCliente', c.inscricao_municipal);

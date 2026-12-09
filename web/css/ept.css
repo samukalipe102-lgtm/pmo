@@ -165,3 +165,4 @@
 #content .ep-cards.ep-cards2 { grid-template-columns: repeat(2, minmax(0, 260px)); margin-top: 10px; }
 #content .ep-tbl.ep-res th.ep-res-lb { background: #F7941D; color: #FFFFFF; text-align: left; font-weight: bold; border-bottom: 1px solid rgba(255,255,255,.4); width: 220px; }
 #content .ep-tbl.ep-res tbody tr:last-child th.ep-res-lb { background: #D04A02; }
+#content .ep-gov-alert { background: #FDECEA; border: 1.5px solid #E0301E; color: #9B1C10; padding: 8px 10px; margin: 4px 0 10px; border-radius: 4px !important; }

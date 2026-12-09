@@ -47,8 +47,14 @@ function migrate() {
     ['industria_cod', 'TEXT'], ['industria_desc', 'TEXT'], ['municipio_pagador', 'TEXT'],
     ['contato_nome', 'TEXT'], ['contato_email', 'TEXT'], ['ap_email', 'TEXT'], ['ap_telefone', 'TEXT'],
     // Dados fiscais do Tomador (NFS-e)
-    ['inscricao_municipal', 'TEXT'], ['endereco', 'TEXT'], ['cep', 'TEXT']
+    ['inscricao_municipal', 'TEXT'], ['endereco', 'TEXT'], ['cep', 'TEXT'],
+    // Responsável Financeiro (Contas a Pagar) — pessoa distinta do Contato Principal
+    ['ap_nome', 'TEXT'],
+    // Governança: Risk & Independence e Pedido de Compra
+    ['independence_status', 'TEXT'], ['exige_po', 'INTEGER'], ['numero_po_padrao', 'TEXT']
   ]);
+  // projetos_peps: Pré-Projeto (código provisório) e Write-Off de WIP aprovado
+  addCols('projetos_peps', [['pre_projeto', 'INTEGER DEFAULT 0'], ['horas_limite', 'REAL'], ['wo_wip_acumulado', 'REAL'], ['ultimo_faturamento_em', 'TEXT']]);
   // demandas_recebidas: guarda o OPP Line Item e o vínculo numérico ao Projeto/PEP real.
   addCols('demandas_recebidas', [['opp_line_item', 'TEXT'], ['projeto_pep_id', 'INTEGER']]);
   // chat_mensagens: flag de leitura (para badge de não lidas).

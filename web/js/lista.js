@@ -358,51 +358,88 @@
 
     const pepConhecido = (ch.conclusao && (ch.conclusao.codigoPepGerado || ch.conclusao.codigoPep)) || (ch.form_data && (ch.form_data.codigoPep || ch.form_data.numeroPep || ch.form_data.pep)) || '';
     const PEP_PEND = '(gerado na conclusão)';
+    // ---- Compliance / governança do chamado ----
+    const govBox = el('div', { class: 'cd-gov' });
+    m.body.insertBefore(govBox, m.body.firstChild.nextSibling);
+    const extra = { numeroPO: null, justificativa: null };
+    let cmp = { bloqueios: [], alertas: [] };
+    const btnOk = el('button', { class: 'btn btn-classic', 'data-act': 'confirmar-conclusao', html: UI.icoCheck() + 'Concluir' });
+    async function carregarCompliance() {
+      try { cmp = await API.get('/api/chamados/' + protocolo + '/compliance'); } catch (_) { return; }
+      govBox.innerHTML = '';
+      cmp.bloqueios.forEach(t => govBox.appendChild(el('div', { class: 'cd-gov-err', text: '⛔ ' + t })));
+      cmp.alertas.forEach(t => govBox.appendChild(el('div', { class: 'cd-gov-warn', text: '⚠ ' + t })));
+      if (cmp.servicoId === 2 && cmp.exigeRi) {
+        const fi = el('input', { type: 'file', accept: '.pdf,.docx,.doc,.msg,.eml', 'data-act': 'ri-file' });
+        fi.addEventListener('change', async () => {
+          const f = fi.files && fi.files[0]; if (!f) return;
+          try {
+            const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
+            await API.post('/api/chamados/' + protocolo + '/anexos', { nome: f.name, base64: b64, origem: 'ri' });
+            toast('Aprovação R&I anexada.', 'ok'); carregarCompliance();
+          } catch (e) { toast('Erro: ' + e.message, 'err'); }
+        });
+        govBox.appendChild(el('div', { class: 'cd-gov-err' + (cmp.temRi ? ' ok' : '') }, [
+          el('b', { text: (cmp.temRi ? '✔ ' : '') + 'E-mail de Aprovação de Risk & Independence (R&I) * ' }),
+          el('span', { text: 'Cliente ' + cmp.cliente.independence + '. ' }), cmp.temRi ? null : fi]));
+      }
+      if (cmp.servicoId === 6 && cmp.exigePo) {
+        const po = el('input', { type: 'text', 'data-k': 'numeroPO', value: cmp.po || cmp.poPadrao || '', style: 'width:220px;' });
+        extra.numeroPO = po;
+        govBox.appendChild(el('div', { class: 'cd-gov-warn' }, [el('b', { text: 'Cliente exige Pedido de Compra (PO). Número do PO *: ' }), po]));
+      }
+      if (cmp.servicoId === 9 && cmp.prazo && cmp.prazo.expirado) {
+        const ta = el('textarea', { 'data-k': 'justificativa', style: 'width:100%; height:50px;', placeholder: 'Justificativa formal da Substituição / Nota de Crédito' });
+        extra.justificativa = ta;
+        govBox.appendChild(el('div', { class: 'cd-gov-warn' }, [el('b', { text: 'Justificativa formal obrigatória *' }), ta]));
+      }
+      const travado = cmp.bloqueios.length > 0;
+      btnOk.disabled = travado; btnOk.title = travado ? 'Resolva as pendências de governança para concluir.' : '';
+      if (cmp.assuntoPadrao && !assInp.dataset.editado) assInp.value = cmp.assuntoPadrao;
+    }
     const chkEmail = el('input', { type: 'checkbox', 'data-act': 'chk-email-pdf' });
     chkEmail.checked = true;
     const emailBox = el('div', { class: 'cd-email-box' });
     const paraInp = el('input', { type: 'text', value: ch.solicitante_email || '', style: 'width:100%;', placeholder: 'email1@pwc.com, email2@pwc.com', 'data-k': 'para' });
     const assInp = el('input', { type: 'text', style: 'width:100%;', 'data-k': 'assunto',
-      value: '[Central BS Finanças] Conclusão do Chamado #' + ch.protocolo + ' - ' + (ch.caminho || ch.servico_nome || '') + ' / PEP ' + (pepConhecido || PEP_PEND) });
+      value: '[BS Finanças • ' + ch.protocolo + '] ' + (ch.servico_nome || '') + ' | ' + ((ch.form_data && ch.form_data.cliente) || '—') + ' | PEP: ' + (pepConhecido || PEP_PEND) });
+    assInp.addEventListener('input', () => { assInp.dataset.editado = '1'; });
     destinatarioPadrao(ch).then(v => { if (v && !paraInp.value) paraInp.value = v; });
     const fldE = (lbl, ctrl) => el('div', { class: 'row', style: 'margin:3px 0;' }, [el('div', { class: 'field', style: 'width:100%;' }, [el('label', { text: lbl, style: 'min-width:90px;' }), ctrl])]);
     emailBox.appendChild(fldE('Para (E-mail):', paraInp));
     emailBox.appendChild(fldE('Assunto:', assInp));
     chkEmail.addEventListener('change', () => { emailBox.style.display = chkEmail.checked ? '' : 'none'; });
     m.body.appendChild(el('label', { class: 'cd-chk', style: 'display:flex; gap:6px; align-items:center; margin-top:8px;' }, [
-      chkEmail, document.createTextNode('Enviar PDF de confirmação por e-mail ao concluir')
+      chkEmail, document.createTextNode('Enviar e-mail de retorno padronizado com o PDF de confirmação ao concluir')
     ]));
     m.body.appendChild(emailBox);
+    carregarCompliance();
 
+    btnOk.addEventListener('click', async () => {
+      if (chkEmail.checked && !paraInp.value.trim()) { toast('Informe o e-mail do destinatário ou desmarque o envio.', 'err'); paraInp.focus(); return; }
+      if (extra.numeroPO && !extra.numeroPO.value.trim()) { toast('Informe o Número do PO.', 'err'); extra.numeroPO.focus(); return; }
+      if (extra.justificativa && !extra.justificativa.value.trim()) { toast('Informe a justificativa formal.', 'err'); extra.justificativa.focus(); return; }
+      const done = UI.progressOverlay('Aguarde...', 'Concluindo chamado...');
+      let out;
+      try {
+        out = await API.concluir(protocolo, { parecer: parecer.value, numeroPO: extra.numeroPO ? extra.numeroPO.value.trim() : undefined, justificativaSubstituicao: extra.justificativa ? extra.justificativa.value.trim() : undefined });
+      } catch (e) { await done(); toast('Conclusão bloqueada: ' + e.message, 'err'); carregarCompliance(); return; }
+      let msgEmail = '';
+      if (chkEmail.checked) {
+        const r = (out && out.resultado) || {};
+        const pepGerado = r.codigoPepGerado || r.codigoPep || pepConhecido;
+        let assunto = assInp.value;
+        if (assunto.includes(PEP_PEND)) assunto = assunto.replace(PEP_PEND, pepGerado || '—');
+        const anexos = ((out && out.anexos) || []).map(a => a.caminho_rel).filter(Boolean);
+        try {
+          const env = await API.enviarPdfChamado(protocolo, { para: paraInp.value, assunto, mensagem: parecer.value, anexos, padrao: true });
+          msgEmail = env.mode === 'gmail' ? ' Retorno enviado por e-mail para ' + env.para.join(', ') + '.' : ' Gmail desconectado: e-mail salvo como .eml.';
+        } catch (e) { msgEmail = ' Falha ao enviar o e-mail: ' + e.message; }
+      }
+      await done(); m.close(); toast('Chamado concluído.' + msgEmail, /Falha/.test(msgEmail) ? 'err' : 'ok'); renderDetail(root, protocolo);
+    });
     m.foot.appendChild(el('div'));
-    m.foot.appendChild(el('div', { class: 'btn-row' }, [
-      el('button', {
-        class: 'btn btn-classic', 'data-act': 'confirmar-conclusao', html: UI.icoCheck() + 'Concluir', onclick: async () => {
-          if (chkEmail.checked && !paraInp.value.trim()) { toast('Informe o e-mail do destinatário ou desmarque o envio.', 'err'); paraInp.focus(); return; }
-          const done = UI.progressOverlay('Aguarde...', 'Concluindo chamado...');
-          let out;
-          try { out = await API.concluir(protocolo, { parecer: parecer.value }); }
-          catch (e) { await done(); toast('Erro ao concluir: ' + e.message, 'err'); return; }
-          let msgEmail = '';
-          if (chkEmail.checked) {
-            const r = (out && out.resultado) || {};
-            const pepGerado = r.codigoPepGerado || r.codigoPep || pepConhecido;
-            let assunto = assInp.value;
-            if (assunto.includes(PEP_PEND)) assunto = pepGerado ? assunto.replace(PEP_PEND, pepGerado) : assunto.replace(' / PEP ' + PEP_PEND, '');
-            const anexos = ((out && out.anexos) || []).map(a => a.caminho_rel).filter(Boolean);
-            if (!anexos.length) msgEmail = ' Nenhum PDF foi gerado nesta conclusão; e-mail não enviado.';
-            else {
-              try {
-                const env = await API.enviarPdfChamado(protocolo, { para: paraInp.value, assunto, mensagem: parecer.value + '\n\nSegue em anexo o PDF de confirmação.', anexos });
-                msgEmail = env.mode === 'gmail' ? ' PDF enviado por e-mail para ' + env.para.join(', ') + '.' : ' Gmail desconectado: e-mail salvo como .eml.';
-              } catch (e) { msgEmail = ' Falha ao enviar o e-mail: ' + e.message; }
-            }
-          }
-          await done(); m.close(); toast('Chamado concluído.' + msgEmail, /Falha/.test(msgEmail) ? 'err' : 'ok'); renderDetail(root, protocolo);
-        }
-      }),
-      el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => m.close() })
-    ]));
+    m.foot.appendChild(el('div', { class: 'btn-row' }, [btnOk, el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => m.close() })]));
   }
 
   // Destinatário padrão: e-mail do solicitante; senão o e-mail do gerente do chamado (base oficial).

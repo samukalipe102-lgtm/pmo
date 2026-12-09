@@ -270,7 +270,7 @@
       contatoNome: '', contatoEmail: '', emailContasPagar: '', telContasPagar: '',
       pepPosteriorAtivo: '', codigoProjetoPrincipal: '', nomeProjetoPrincipal: '', recorrente: '', codProjFyAnterior: '', codProjFyAtual: '',
       opportunityId: '', sigiloso: '', chamadoBsFinancas: '', possuiAceiteCliente: '', aberturaPreProjeto: '', socioProjeto: '', gerenteProjeto: '',
-      dadosNotaFiscal: '', despesasIncluidas: '', desativarBitributacao: 'Não', overrun: '', overrunAnexos: [], overrunValorOriginal: 0, overrunHorasOriginais: 0, overrunEscopo: '', atualizacaoBsaOverrun: '', perfilProjeto: '',
+      dadosNotaFiscal: '', despesasIncluidas: '', desativarBitributacao: 'Não', overrun: '', overrunAnexos: [], riAnexos: [], alcadaAnexos: [], nomeContasPagar: '', overrunValorOriginal: 0, overrunHorasOriginais: 0, overrunEscopo: '', atualizacaoBsaOverrun: '', perfilProjeto: '',
       localPrestacao: '', expectativaInicio: '', expectativaTermino: '', chargeCode: '', modContratacaoImpostos: '', valorProposta: 0,
       peps: [novoPep()], margemAmbition: 55, margemAceitavel: 52, margemBreakeven: 44,
       prazoPagamentoDias: 30, ultimaParcelaEntrega: 'Não', operacaoRiscoSacado: 'Não', taxaRiscoSacado: '', clientePagador: '',
@@ -291,6 +291,8 @@
     d.valorProposta = num(d.valorProposta);
     if (d.overrun === 'Não se aplica') d.overrun = 'N/A';
     if (!Array.isArray(d.overrunAnexos)) d.overrunAnexos = [];
+    if (!Array.isArray(d.riAnexos)) d.riAnexos = [];
+    if (!Array.isArray(d.alcadaAnexos)) d.alcadaAnexos = [];
     if (!Array.isArray(d.parcelas)) d.parcelas = [];
     return d;
   }
@@ -375,6 +377,7 @@
     if (F.protocolo && !F.d.chamadoBsFinancas) F.d.chamadoBsFinancas = F.protocolo;
     S.F = F;
     if (F.d.chamadoBsFinancas) validarChamado(F, F.d.chamadoBsFinancas, false);
+    if (String(F.d.opportunityId || '').length === 18) checarOpp(F, F.d.opportunityId);
     desenhar(main, F, LK);
   }
 
@@ -538,13 +541,30 @@
         campo({ k: 'enderecoCliente', lb: 'Endereço do Cliente', ph: 'Rua, número - bairro', blurUpper: true }),
         campo({ k: 'cepCliente', lb: 'CEP', ph: '00000-000', max: 9, filtro: (v) => v.replace(/\D/g, '').slice(0, 8).replace(/^(\d{5})(\d)/, '$1-$2') })
       ], 'c5'));
+      b.appendChild(grid([campo({ k: 'nomeContasPagar', lb: 'Responsável Financeiro (Contas a Pagar)', ph: 'Nome completo' })], 'c5'));
+      const cliGov = LK.clientes.find(x => x.nome === d.clientePwcBrasil);
+      const indep = (cliGov && cliGov.independence_status) || 'Unrestricted';
+      if (indep !== 'Unrestricted') {
+        b.appendChild(el('div', { class: 'ep-gov-alert', 'data-k': 'riGov' }, [el('b', { text: '⛔ Compliance — Risk & Independence: ' }), document.createTextNode(`cliente ${indep}. É obrigatório anexar o e-mail de aprovação de Risk & Independence (R&I) antes de enviar para aprovação / criar o PEP.`)]));
+        b.appendChild(blocoAnexos({ key: 'riAnexos', sec: 1, titulo: 'E-mail de Aprovação de Risk & Independence (R&I)' }));
+      }
     });
 
     // ===== 3. Dados do Projeto =====
     const referido = d.peps.some(p => p.servicoReferido === 'Sim');
     if (!referido && d.chargeCode) d.chargeCode = '';
     const opp = String(d.opportunityId || '');
+    const oppNaoGanha = !!(F.oppSt && opp.length === 18 && !F.oppSt.won);
     secao(2, (b) => {
+      if (oppNaoGanha) {
+        b.appendChild(el('div', { class: 'ep-gov-alert', 'data-k': 'oppGov' }, [
+          el('b', { text: '⛔ PEP Cobrável definitivo bloqueado — ' }),
+          document.createTextNode((F.oppSt.found ? `a oportunidade está em ${F.oppSt.stage} / Acceptance ${F.oppSt.acceptance}` : 'a oportunidade não foi localizada no Salesforce') +
+            '. Só é permitida a Abertura de Pré-Projeto (código provisório): marque "Abertura de pré-projeto? = Sim", até 40 horas, faturamento bloqueado até Won / Approved.')
+        ]));
+        reqs.push({ sec: 2, lb: 'Oportunidade sem Won/Approved: "Abertura de pré-projeto?" deve ser Sim', ok: () => d.aberturaPreProjeto === 'Sim', w: null });
+        reqs.push({ sec: 3, lb: 'Pré-Projeto: no máximo 40 horas na Distribuição de Horas', ok: () => calcular(d).totH <= 40, w: null });
+      }
       b.appendChild(grid([
         campo({ k: 'pepPosteriorAtivo', lb: 'PEP apoio negociado posterior ao principal ativo?', req: true, t: 'sel', ops: SN, on: (v) => { if (v !== 'Sim') d.codigoProjetoPrincipal = ''; } }),
         campo({ k: 'codigoProjetoPrincipal', lb: 'Código do projeto principal', dis: d.pepPosteriorAtivo !== 'Sim', ph: d.pepPosteriorAtivo === 'Sim' ? 'PC.XXX.XXXXXXX' : 'Bloqueado (não aplicável)', list: LK.projetos.filter(p => p.tipo === 'projeto').map(p => p.codigo), req: d.pepPosteriorAtivo === 'Sim' }),
@@ -554,7 +574,9 @@
       ], 'c5'));
       const oppW = campo({ k: 'opportunityId', lb: 'Opportunity ID', req: true, max: 18, ph: '18 caracteres', ok: () => String(d.opportunityId || '').length === 18,
         cap: (opp.length === 18 ? '✓ ' : '') + opp.length + '/18 caracteres', capCls: opp.length === 18 ? 'ok' : 'warn',
-        onInput: (v, w) => { const cp = w.querySelector('.ep-cap'); cp.textContent = (v.length === 18 ? '✓ ' : '') + v.length + '/18 caracteres'; cp.className = 'ep-cap ' + (v.length === 18 ? 'ok' : 'warn'); } });
+        onInput: (v, w) => { const cp = w.querySelector('.ep-cap'); cp.textContent = (v.length === 18 ? '✓ ' : '') + v.length + '/18 caracteres'; cp.className = 'ep-cap ' + (v.length === 18 ? 'ok' : 'warn'); if (v.length === 18) checarOpp(F, v); else if (F.oppSt) { F.oppSt = null; } } });
+      if (F.oppSt && opp.length === 18) oppW.appendChild(el('div', { class: 'ep-cap ' + (F.oppSt.won ? 'ok' : 'err'), 'data-calc': 'oppSt',
+        text: F.oppSt.won ? '✓ Salesforce: Won / Approved' : (F.oppSt.found ? `⚠ Salesforce: ${F.oppSt.stage} / ${F.oppSt.acceptance}` : '⚠ Não localizada no Salesforce') }));
       const chW = campo({ k: 'chamadoBsFinancas', lb: 'Chamado BS Finanças', req: true, ph: 'Somente números', max: 7, filtro: (v) => v.replace(/\D/g, ''),
         ok: () => !!(F.sealChamado && F.sealChamado.ok), on: (v) => validarChamado(F, v, true, redraw) });
       if (F.sealChamado) chW.appendChild(el('div', { class: 'ep-cap ' + (F.sealChamado.ok ? 'ok' : 'err'), text: F.sealChamado.txt }));
@@ -592,6 +614,34 @@
     });
 
     // Bloco obrigatório de Overrun: anexo comprobatório (Aditivo Contratual / Aceite Formal do Cliente)
+    function blocoAnexos({ key, sec, titulo }) {
+      const box = el('div', { class: 'ep-overrun', 'data-k': key });
+      box.appendChild(el('div', { class: 'ep-overrun-t' }, [document.createTextNode(titulo + ' '), el('span', { class: 'ep-req', text: '*' })]));
+      const lista = el('div', { class: 'ep-overrun-lista' });
+      if (!d[key].length) lista.appendChild(el('div', { class: 'ep-cap warn', text: '⚠ Nenhum arquivo anexado (.pdf, .docx, .msg ou .eml).' }));
+      d[key].forEach((a, i) => lista.appendChild(el('div', { class: 'ep-overrun-arq' }, [
+        el('a', { href: '/api/pdf/' + a.caminho_rel, target: '_blank', text: '📎 ' + a.nome }),
+        el('span', { class: 'ep-sub', text: ' ' + (a.enviado_em || '') }),
+        !ro ? el('button', { class: 'ep-act', title: 'Remover anexo', text: '✕', onclick: () => { d[key].splice(i, 1); redraw(); } }) : null
+      ])));
+      box.appendChild(lista);
+      if (!ro) {
+        const file = el('input', { type: 'file', accept: '.pdf,.docx,.doc,.msg,.eml', style: 'display:none', 'data-act': key + '-file' });
+        file.addEventListener('change', async () => {
+          for (const f of Array.from(file.files || [])) {
+            try {
+              const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
+              d[key].push(await API.post('/api/pricing/anexos', { nome: f.name, mime: f.type, base64: b64 }));
+            } catch (e) { toast('Erro ao anexar ' + f.name + ': ' + e.message, 'err'); }
+          }
+          redraw();
+        });
+        box.appendChild(el('div', { class: 'ep-overrun-acts' }, [file, el('button', { class: 'ep-btn', 'data-act': key + '-anexar', text: '📎 Anexar arquivo', onclick: () => file.click() })]));
+      }
+      reqs.push({ sec, lb: titulo, ok: () => d[key].length > 0, w: box });
+      return box;
+    }
+
     function blocoOverrun() {
       const box = el('div', { class: 'ep-overrun', 'data-k': 'overrunAnexos' });
       box.appendChild(el('div', { class: 'ep-overrun-t' }, [document.createTextNode('Anexo Comprobatório de Overrun (Aditivo Contratual / Aceite Formal do Cliente) '), el('span', { class: 'ep-req', text: '*' })]));
@@ -736,6 +786,10 @@
 
     // ===== 5. Margens =====
     secao(4, (b) => {
+      if (c.liquido > 0 && c.emPct < 35) {
+        b.appendChild(el('div', { class: 'ep-gov-alert', 'data-k': 'alcadaGov' }, [el('b', { text: '⚠ Alçada de Margem Baixa (< 35%): ' }), document.createTextNode(`EM de ${n2(c.emPct)}%. É obrigatório anexar a Aprovação do Sócio Líder de LoS / Territory para concluir a Pricing.`)]));
+        b.appendChild(blocoAnexos({ key: 'alcadaAnexos', sec: 4, titulo: 'Aprovação do Sócio Líder de LoS / Territory (Alçada de Margem)' }));
+      }
       b.appendChild(el('div', { class: 'ep-cards' }, [
         el('div', { class: 'ep-card' }, [el('div', { class: 'ep-card-l', text: 'Margem de engajamento (EM)' }), el('div', { class: 'ep-card-v', 'data-calc': 'em', text: brl(c.em) })]),
         el('div', { class: 'ep-card' }, [el('div', { class: 'ep-card-l', text: 'Margem de engajamento %' }), el('div', { class: 'ep-card-v', 'data-calc': 'emPct', text: n2(c.emPct) + '%' })]),
@@ -778,7 +832,7 @@
       b.appendChild(grid([
         campo({ k: 'periodicidadeDias', lb: 'Periodicidade (em dias)', t: 'num' }),
         campo({ k: 'qtdParcelas', lb: 'Quantidade de parcelas', t: 'num' }),
-        el('div', { class: 'ep-f ep-f-btn' }, [el('label', { text: ' ' }), el('button', { class: 'ep-btn ep-btn-pri', 'data-act': 'gerar-parcelas', text: 'Gerar parcelas', disabled: ro ? 'disabled' : null, onclick: () => {
+        el('div', { class: 'ep-f ep-f-btn' }, [el('label', { text: ' ' }), el('button', { class: 'ep-btn ep-btn-pri', 'data-act': 'gerar-parcelas', text: oppNaoGanha ? 'Faturamento bloqueado (Pré-Projeto)' : 'Gerar parcelas', disabled: ro || oppNaoGanha ? 'disabled' : null, onclick: () => {
           const cc = calcular(d);
           if (!(cc.bruto > 0)) { toast('Informe o Valor da proposta antes de gerar as parcelas.', 'err'); return; }
           if (!(d.dataPrimeiraEmissao || d.dataInicioProjeto || d.expectativaInicio)) { toast('Informe a Data da primeira emissão.', 'err'); return; }
@@ -840,7 +894,8 @@
         el('div', { class: 'ep-card' }, [el('div', { class: 'ep-card-l', text: 'Adiantamento' }), el('div', { class: 'ep-card-v', 'data-calc': 'adiant', text: linhas.length ? n2(adiantPct) + '%' : '—' })]),
         el('div', { class: 'ep-card' }, [el('div', { class: 'ep-card-l', text: 'Self-funding' }), el('div', { class: 'ep-card-v', 'data-calc': 'selfF', text: linhas.length ? n2(selfPct) + '%' : '—' })])
       ]));
-      if (linhas.length) reqs.push({ sec: 5, lb: 'Parcelas: soma do Valor Bruto igual ao Honorário Bruto', ok: () => Math.abs(d.parcelas.reduce((a, p) => a + num(p.valorBruto), 0) - calcular(d).bruto) < 0.05, w: null });
+      if (oppNaoGanha) reqs.push({ sec: 5, lb: 'Pré-Projeto: faturamento bloqueado — remova as parcelas', ok: () => d.parcelas.length === 0, w: null });
+      else if (linhas.length) reqs.push({ sec: 5, lb: 'Parcelas: soma do Valor Bruto igual ao Honorário Bruto', ok: () => Math.abs(d.parcelas.reduce((a, p) => a + num(p.valorBruto), 0) - calcular(d).bruto) < 0.05, w: null });
       else reqs.push({ sec: 5, lb: 'Gerar as parcelas de faturamento', ok: () => d.parcelas.length > 0, w: null });
     });
 
@@ -918,6 +973,12 @@
   }
 
   // ---------------- integrações do formulário ----------------
+  // Estágio da oportunidade no Salesforce (Won + Approved libera o PEP Cobrável definitivo).
+  async function checarOpp(F, uid) {
+    try { F.oppSt = await API.get('/api/sf/opp-status?uid=' + encodeURIComponent(uid)); } catch (_) { F.oppSt = null; }
+    if (F.redraw) F.redraw();
+  }
+
   async function validarChamado(F, v, avisar, redraw) {
     const p = String(v || '').trim();
     if (!p) { F.sealChamado = null; F.protocolo = null; redraw && redraw(); return; }
@@ -951,7 +1012,7 @@
       set('codigoIndustria', cli.industria_cod); set('descIndustria', cli.industria_desc);
       set('municipioClientePagador', cli.municipio_pagador ? String(cli.municipio_pagador).toUpperCase() : '');
       set('contatoNome', cli.contato_nome); set('contatoEmail', cli.contato_email);
-      set('emailContasPagar', cli.ap_email); set('telContasPagar', cli.ap_telefone);
+      set('emailContasPagar', cli.ap_email); set('telContasPagar', cli.ap_telefone); set('nomeContasPagar', cli.ap_nome);
       if (cli.cliente_network && cli.cliente_network !== cli.nome) { d.clienteNetworkMesmo = 'Não'; d.clienteNetwork = cli.cliente_network; }
       F.clienteCarregado = cli.nome;
       F.bannerPep = 'cadastro';
@@ -959,7 +1020,7 @@
       d.clientePwcBrasil = p.nome;
       d.bpCliente = bp;
       // Saiu de um cliente cadastrado para um NOVO: limpa só o que veio do cadastro anterior.
-      if (anterior) ['cnpj', 'inscricaoMunicipal', 'enderecoCliente', 'cepCliente', 'grupoEconomico', 'numeroGrupoEconomico', 'codigoIndustria', 'descIndustria', 'municipioClientePagador', 'contatoNome', 'contatoEmail', 'emailContasPagar', 'telContasPagar'].forEach(k => { d[k] = ''; });
+      if (anterior) ['cnpj', 'inscricaoMunicipal', 'enderecoCliente', 'cepCliente', 'grupoEconomico', 'numeroGrupoEconomico', 'codigoIndustria', 'descIndustria', 'municipioClientePagador', 'contatoNome', 'contatoEmail', 'emailContasPagar', 'telContasPagar', 'nomeContasPagar'].forEach(k => { d[k] = ''; });
       F.clienteCarregado = null;
     }
     if (d.clienteNetworkMesmo === 'Sim') d.clienteNetwork = clienteDisplay(d);

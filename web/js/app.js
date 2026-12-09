@@ -72,6 +72,7 @@
       case 'despesasFaturar': return (root) => DespesasFaturar.render(root);
       case 'dashPeps': return (root) => Dashboards.renderPeps(root);
       case 'dashClientes': return (root) => Dashboards.renderClientes(root);
+      case 'wip': return (root) => Wip.render(root);
       case 'salesforce': return (root) => Salesforce.render(root);
       case 'teams': return (root) => Teams.render(root, params || {});
       default: return (root) => Portal.render(root);
@@ -91,6 +92,7 @@
     if (view === 'despesasFaturar') { openTab('despesasFaturar', 'Despesas a Faturar', renderFor('despesasFaturar'), true); return; }
     if (view === 'dashPeps') { openTab('dashPeps', 'CAD-FIN-CADASTRODEPEPS', renderFor('dashPeps'), true); return; }
     if (view === 'dashClientes') { openTab('dashClientes', 'CAD-FIN-CADASTRODECLIENTES', renderFor('dashClientes'), true); return; }
+    if (view === 'wip') { openTab('wip', 'Controle de WIP & Aging', renderFor('wip'), true); return; }
     if (view === 'salesforce') { openTab('salesforce', 'Salesforce (Approvals)', renderFor('salesforce'), true); return; }
     if (view === 'teams') { openTab('teams', 'Microsoft Teams', (root) => Teams.render(root, params), true); return; }
     if (view === 'pricing') {

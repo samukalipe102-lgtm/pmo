@@ -11,6 +11,7 @@ import * as docs from './pdf/docs.js';
 import { prestadorPara } from './empresas.js';
 import { parseEscritorio, entidadeDaEmpresa } from './escritorios-oficiais.js';
 import { completarComCliente, tomadorNfse } from './cliente-cadastro.js';
+import * as GOV from './governanca.js';
 import { planejarRedistribuicao, aplicarNoHorasJson, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME, CATEGORIAS_PRICING } from './redistribuicao.js';
 import { aplicarStatusCascata } from './sap.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
@@ -69,12 +70,13 @@ function persistirClienteCompleto(f, pep) {
     contato_nome: f.contatoNome || null,
     contato_email: f.contatoEmail || null,
     ap_email: f.apEmail || f.financeiroEmail || f.emailContasPagar || null,
-    ap_telefone: f.apTelefone || f.telContasPagar || null
+    ap_telefone: f.apTelefone || f.telContasPagar || null,
+    ap_nome: f.apNome || f.nomeContasPagar || null
   };
   const ex = db.prepare('SELECT * FROM clientes WHERE nome = ?').get(f.cliente);
   if (!ex) {
-    db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,criado_em)
-      VALUES (@nome,@cnpj,@grupo_economico,@socio,@gerente,@los,@escritorio,@bp,@cliente_network,@numero_grupo_economico,@industria_cod,@industria_desc,@municipio_pagador,@contato_nome,@contato_email,@ap_email,@ap_telefone,@criado_em)`)
+    db.prepare(`INSERT INTO clientes (nome,cnpj,grupo_economico,socio,gerente,los,escritorio,bp,cliente_network,numero_grupo_economico,industria_cod,industria_desc,municipio_pagador,contato_nome,contato_email,ap_email,ap_telefone,ap_nome,criado_em)
+      VALUES (@nome,@cnpj,@grupo_economico,@socio,@gerente,@los,@escritorio,@bp,@cliente_network,@numero_grupo_economico,@industria_cod,@industria_desc,@municipio_pagador,@contato_nome,@contato_email,@ap_email,@ap_telefone,@ap_nome,@criado_em)`)
       .run({ nome: f.cliente, ...campos, criado_em: nowBR() });
   } else {
     // completa apenas o que está vazio no registro existente (não sobrescreve dado bom).
@@ -238,11 +240,29 @@ function pepDespesas(projetoPrincipal) {
   return `${base}-I.001`;
 }
 
-export async function concluirChamado(protocolo) {
+export async function concluirChamado(protocolo, opts = {}) {
   const db = getDb();
   const ch = db.prepare('SELECT * FROM chamados WHERE protocolo = ?').get(protocolo);
   if (!ch) throw new Error('Chamado não encontrado');
   const f = JSON.parse(ch.form_data || '{}');
+  // Complementos informados no modal de conclusão (PO, justificativa de substituição).
+  const extra = {};
+  if (opts.numeroPO) extra.numeroPO = String(opts.numeroPO).trim().slice(0, 40);
+  if (opts.justificativaSubstituicao) extra.justificativaSubstituicao = String(opts.justificativaSubstituicao).trim().slice(0, 2000);
+  if (Object.keys(extra).length) { Object.assign(f, extra); db.prepare('UPDATE chamados SET form_data=? WHERE protocolo=?').run(JSON.stringify(f), protocolo); }
+  const bloqueio = (msg) => Object.assign(new Error(msg), { status: 400 });
+  // ---- Travas de governança (antes de gerar qualquer documento) ----
+  if (ch.servico_id === 10) { const e = GOV.validarCce(f); if (e.length) throw bloqueio(e.join(' ')); }
+  if (ch.servico_id === 11) {
+    const pend = GOV.pendenciasEncerramento(f.elementoCustoPep || f.codigoPep || f.numeroPep);
+    if (pend.length) throw bloqueio('Encerramento bloqueado — pendências do PEP: ' + pend.join(' | '));
+  }
+  let prazoNf = null;
+  if (ch.servico_id === 9) {
+    prazoNf = GOV.prazoCancelamento(f.dataEmissaoNf);
+    if (prazoNf.expirado && !String(f.justificativaSubstituicao || '').trim())
+      throw bloqueio(`Prazo fiscal de cancelamento expirado (emissão ${prazoNf.emissao}; limite ${prazoNf.limite}). Informe a justificativa formal para converter em Substituição / Nota de Crédito.`);
+  }
   const servico = getService(ch.servico_id);
   const resultado = { protocolo, servicoId: ch.servico_id, dataHora: nowBR() };
   const anexos = []; // {filename, content(Buffer), mime}
@@ -257,6 +277,9 @@ export async function concluirChamado(protocolo) {
     // Completa 100% dos dados (CNPJ/BP/OPP/OPP Line Item/Valor Bruto/Centro de Custo) a partir da
     // Pricing Tool e da demanda_recebida do MESMO cliente — para nada sair com "-".
     completarDadosAbertura(f);
+    const cmp = GOV.complianceChamado({ ...ch, form_data: JSON.stringify(f) });
+    if (cmp.bloqueios.length) throw bloqueio(cmp.bloqueios.join(' '));
+    const preProjeto = !cmp.opp.won;   // só chega aqui sem Won/Approved se a Pricing marcou Pré-Projeto
     const empresaCod = empresaDoEscritorio(f.escritorioGerente || f.escritorio) || '0008';
     const proj = novoNumeroProjeto(empresaCod, f.perfil || f.perfilProjeto);
     const pep = `${proj}-B.001`;
@@ -289,6 +312,11 @@ export async function concluirChamado(protocolo) {
     resultado.pricingToolId = pricingId || null;
     resultado.pdfPep = pdfRel;
     resultado.situacao = 'Ativo';
+    if (preProjeto) {
+      db.prepare("UPDATE projetos_peps SET pre_projeto=1, horas_limite=?, status_sap='BLQ' WHERE codigo IN (?, ?)").run(GOV.TETO_PRE_PROJETO_HORAS, proj, pep);
+      resultado.preProjeto = `Código provisório (Pré-Projeto): teto de ${GOV.TETO_PRE_PROJETO_HORAS}h e faturamento bloqueado até a oportunidade ficar Won / Approved.`;
+    }
+    if (cmp.exigeRi) resultado.riskIndependence = 'Aprovação R&I anexada (' + cmp.cliente.independence + ')';
   }
 
   // ---- Encerramento de Projeto/PEP (11): Ativo -> Encerrado ----
@@ -374,6 +402,14 @@ export async function concluirChamado(protocolo) {
       const st = db.prepare('SELECT situacao FROM projetos_peps WHERE codigo=? OR codigo LIKE ? ORDER BY (codigo=?) DESC LIMIT 1').get(codPep, String(codPep).split(/-[BI]\./)[0] + '-%', codPep);
       if (st && st.situacao === 'Encerrado') throw new Error(`O PEP ${codPep} está ENCERRADO e não pode ser faturado. Solicite a Reabertura (serviço 12) antes de emitir a NF.`);
     }
+    if (ch.servico_id === 6) {
+      const prePep = codPep ? db.prepare('SELECT pre_projeto FROM projetos_peps WHERE codigo=? OR codigo LIKE ? LIMIT 1').get(codPep, String(codPep).split(/-[BI]\./)[0] + '-%') : null;
+      if (prePep && prePep.pre_projeto) throw bloqueio('PEP em Pré-Projeto: faturamento bloqueado até a oportunidade ficar Won / Approved no Salesforce.');
+    }
+    const govCli = GOV.govCliente(f.cliente);
+    const poNf = String(f.numeroPO || f.numeroPo || (govCli.exigePo ? govCli.poPadrao : '') || '').trim();
+    if (govCli.exigePo && !poNf) throw bloqueio(`O cliente ${govCli.nome} exige Pedido de Compra (PO) para faturar: informe o Número do PO.`);
+    if (poNf) resultado.numeroPO = poNf;
     const num = String(nextSequence('nfse')).padStart(7, '0'); // 0000143...
     const valor = Number(f.valorBruto || f.valorDespesa || 0);
     resultado.numeroNfse = `${num} - Série E`;
@@ -393,9 +429,15 @@ export async function concluirChamado(protocolo) {
       referencia: f.numeroProjeto || f.numeroPep || '-', vencimento: f.vencimento || f.dataVencimento || '-',
       valorServicos: valor, cancelada: null,
       projeto: f.numeroProjeto || (f.numeroPep ? String(f.numeroPep).split('-B.')[0] : '-'), pep: f.numeroPep || f.codigoPep || '-', protocolo,
-      codigoServico: f.codigoServicos ? ('Código LC 116/2003: ' + f.codigoServicos) : undefined
+      codigoServico: f.codigoServicos ? ('Código LC 116/2003: ' + f.codigoServicos) : undefined,
+      po: poNf || undefined
     });
     anexos.push({ filename: `NFSe_${num}_SerieE.pdf`, mime: 'application/pdf', content: pdf });
+    // Baixa a próxima parcela pendente da Pricing Tool do PEP (FIFO).
+    if (ch.servico_id === 6 && codPep) {
+      const pr = db.prepare('SELECT p.id, p.data FROM pricing p JOIN projetos_peps x ON x.pricing_tool_id=p.id WHERE x.codigo=? OR x.codigo LIKE ? LIMIT 1').get(codPep, String(codPep).split(/-[BI]\./)[0] + '-%');
+      if (pr) { const d = JSON.parse(pr.data || '{}'); const px = (d.parcelas || []).find(p => !p.jaFaturada); if (px) { px.jaFaturada = true; px.nfse = num; db.prepare('UPDATE pricing SET data=? WHERE id=?').run(JSON.stringify(d), pr.id); resultado.parcelaFaturada = px.numero; } }
+    }
     // VÍNCULO REAL (Consulta SAP): o faturamento (06) soma no faturado_acumulado do PEP,
     // abatendo automaticamente do Saldo a Faturar. (07 = Nota de Débito/reembolso não soma honorário.)
     if (ch.servico_id === 6 && valor > 0 && codPep) {
@@ -403,7 +445,7 @@ export async function concluirChamado(protocolo) {
         .get(codPep, String(codPep).split(/-[BI]\./)[0] + '-%', codPep);
       if (pepRow) {
         const acum = Math.round(((Number(pepRow.faturado_acumulado) || 0) + valor) * 100) / 100;
-        db.prepare('UPDATE projetos_peps SET faturado_acumulado=? WHERE id=?').run(acum, pepRow.id);
+        db.prepare('UPDATE projetos_peps SET faturado_acumulado=?, ultimo_faturamento_em=? WHERE id=?').run(acum, new Date().toISOString().slice(0, 10), pepRow.id);
         resultado.faturadoAcumulado = acum;
         resultado.saldoAFaturar = Math.round((((Number(pepRow.valor_bruto) || 0)) - acum) * 100) / 100;
         resultado.pepFaturado = pepRow.codigo;
@@ -412,7 +454,11 @@ export async function concluirChamado(protocolo) {
   }
 
   // ---- Cancelamento de NF (09): carimba a NFS-e (mesma empresa/filial de origem) ----
-  if (ch.servico_id === 9) {
+  if (ch.servico_id === 9 && prazoNf && prazoNf.expirado) {
+    resultado.fluxoConvertido = 'Substituição / Nota de Crédito';
+    resultado.prazoCancelamento = `Expirado (emissão ${prazoNf.emissao}; limite ${prazoNf.limite})`;
+    resultado.justificativa = f.justificativaSubstituicao;
+  } else if (ch.servico_id === 9) {
     const valor = Number(f.valorBrutoNf || 0);
     const origem = origemProjetoPep(f.codigoPep || f.numeroProjeto);
     const prestador = prestadorPara(f.empresaEmissora || origem?.empresa || '0008', f.escritorioEmissor || origem?.escritorio || 'São Paulo');
@@ -431,6 +477,18 @@ export async function concluirChamado(protocolo) {
     anexos.push({ filename: `NFSe_Cancelada_Carimbada.pdf`, mime: 'application/pdf', content: pdf });
   }
 
+  // ---- Write-Off de WIP (08 com tipoBaixa = WIP): abate o saldo de WIP do PEP ----
+  if (ch.servico_id === 8 && f.tipoBaixa === 'WIP') {
+    const cod = f.codigoPep || f.numeroPep;
+    const v = Number(f.valorBaixar) || 0;
+    const row = cod ? db.prepare('SELECT id, wo_wip_acumulado FROM projetos_peps WHERE codigo=?').get(cod) : null;
+    if (row && v > 0) {
+      const acum = Math.round(((Number(row.wo_wip_acumulado) || 0) + v) * 100) / 100;
+      db.prepare('UPDATE projetos_peps SET wo_wip_acumulado=? WHERE id=?').run(acum, row.id);
+      resultado.writeOffWip = v; resultado.woWipAcumulado = acum; resultado.codigoPep = cod;
+    }
+  }
+
   // ---- Alteração (05) — Redistribuição de Horas ----
   // Atualiza o horas_json da Pricing Tool do PEP, gera a planilha .xlsx de prova (3 abas)
   // e o PDF espelho da Pricing já atualizada. Ambos entram como anexos (auditoria).
@@ -441,7 +499,7 @@ export async function concluirChamado(protocolo) {
 
   // Atualiza o chamado
   db.prepare(`UPDATE chamados SET status=?, concluido_em=?, conclusao=? WHERE protocolo=?`)
-    .run(ch.servico_id === 9 ? 'Cancelado' : 'Concluído', nowBR(), JSON.stringify(resultado), protocolo);
+    .run(ch.servico_id === 9 && !resultado.fluxoConvertido ? 'Cancelado' : 'Concluído', nowBR(), JSON.stringify(resultado), protocolo);
   db.prepare(`INSERT INTO timeline (protocolo,ts,tipo,descricao,meta) VALUES (?,?,?,?,?)`)
     .run(protocolo, nowBR(), 'conclusao', `Conclusão oficial: ${servico.nome}`, JSON.stringify(resultado));
 

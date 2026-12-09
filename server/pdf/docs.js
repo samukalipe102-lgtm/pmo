@@ -359,7 +359,7 @@ function tabelaPadrao(ctx) {
   if (ctx.honorarioBruto != null && ctx.honorarioBruto !== ctx.valorProposta) rows.push(['Honorário Bruto (Pricing)', money(ctx.honorarioBruto)]);
   if (ctx.contatoNome || ctx.contatoEmail) rows.push(['Contato do Cliente', [ctx.contatoNome, ctx.contatoEmail].filter(Boolean).join(' — ')]);
   if (ctx.contatoTelefone) rows.push(['Telefone do Contato', ctx.contatoTelefone]);
-  if (ctx.financeiroEmail) rows.push(['Financeiro / Contas a Pagar', ctx.financeiroEmail]);
+  if (ctx.financeiroEmail || ctx.apEmail) rows.push(['Financeiro / Contas a Pagar', [ctx.apNome, ctx.financeiroEmail || ctx.apEmail].filter(Boolean).join(' — ')]);
   if (!rows.length) rows.push(['Solicitação', ctx.titulo || 'Formalização PMO']);
   // Largura de conteúdo A4 com margem EXM=40: 595.28 - 80 = 515.28 pt.
   return { cols: [{ t: 'Campo', w: 250 }, { t: 'Valor', w: 265 }], rows };
@@ -556,7 +556,7 @@ function tabelaSecao2PorProcesso(ctx) {
   const rows = [...linhasComuns];
   if (ctx.contatoNome || ctx.contatoEmail) rows.push(['Contato do Cliente', [ctx.contatoNome, ctx.contatoEmail].filter(Boolean).join(' — ')]);
   if (ctx.contatoTelefone) rows.push(['Telefone do Contato', ctx.contatoTelefone]);
-  if (ctx.financeiroEmail) rows.push(['Financeiro / Contas a Pagar', ctx.financeiroEmail]);
+  if (ctx.financeiroEmail || ctx.apEmail) rows.push(['Financeiro / Contas a Pagar', [ctx.apNome, ctx.financeiroEmail || ctx.apEmail].filter(Boolean).join(' — ')]);
   if (ctx.socioEmail || ctx.gerenteEmail) rows.push(['E-mail do Responsável (PwC)', ctx.socioEmail || ctx.gerenteEmail]);
   if (!rows.length) rows.push(['Solicitação', ctx.titulo || 'Formalização PMO']);
   return { cols: C2, rows };

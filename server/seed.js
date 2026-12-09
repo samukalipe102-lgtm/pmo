@@ -9,7 +9,7 @@ import { entidadeDaEmpresa } from './escritorios-oficiais.js';
 import { CATEGORIAS_PRICING } from './redistribuicao.js';
 import {
   bpDe, numeroGEDe, contatosDe, centroCustoDe, oppIdDe, oppLineItemDe,
-  oppNameDe, valorBrutoDe, statusSapDe, hashStr, corrigirCnpj, cnpjDe, enderecoFiscalDe
+  oppNameDe, valorBrutoDe, statusSapDe, hashStr, corrigirCnpj, cnpjDe, enderecoFiscalDe, nomeGenerico, emailDeNome, dominioDe
 } from './derivados.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
@@ -178,6 +178,78 @@ export function normalizarClientes() {
   tx();
 }
 
+// Garante Contato Principal e Responsável Financeiro com NOMES REAIS e DISTINTOS por cliente,
+// únicos na base. Substitui nomes genéricos ("Contato 57084", "Financeiro Omega"...).
+// - todos os clientes: troca nomes genéricos/duplicados;
+// - clientes do catálogo demo ou cadastrados automaticamente (force): preenche o que faltar.
+// Nomes digitados pelo operador nunca são sobrescritos.
+export function garantirContatosReais({ nome, force } = {}) {
+  const db = getDb();
+  const catalogo = new Set(CLIENTES.concat(PROSPECTS_ABERTURA || []).map(c => c.nome));
+  const todos = db.prepare('SELECT id, nome, contato_nome, contato_email, ap_nome FROM clientes ORDER BY id').all();
+  const usados = new Set();
+  const alvos = [];
+  for (const c of todos) {
+    const precisaC = nomeGenerico(c.contato_nome) || usados.has(c.contato_nome);
+    if (!precisaC) usados.add(c.contato_nome);
+    const precisaA = (c.ap_nome ? (nomeGenerico(c.ap_nome) || usados.has(c.ap_nome) || c.ap_nome === c.contato_nome) : true);
+    if (!precisaA) usados.add(c.ap_nome);
+    if ((precisaC || precisaA) && (!nome || c.nome === nome)) alvos.push({ c, precisaC, precisaA });
+  }
+  const tx = db.transaction(() => {
+    for (const { c, precisaC, precisaA } of alvos) {
+      const autoriza = force || catalogo.has(c.nome) || nomeGenerico(c.contato_nome) || (c.ap_nome && nomeGenerico(c.ap_nome));
+      if (!autoriza) continue;
+      const ct = contatosDe(c.nome, usados);
+      const up = {};
+      if (precisaC) {
+        up.contato_nome = ct.contatoNome;
+        if (!c.contato_email || /^contato@/i.test(c.contato_email)) up.contato_email = emailDeNome(ct.contatoNome, dominioDe(c.nome));
+      }
+      if (precisaA) up.ap_nome = (up.contato_nome || c.contato_nome) === ct.apNome ? ct.contatoNome : ct.apNome;
+      const ks = Object.keys(up);
+      if (!ks.length) continue;
+      db.prepare(`UPDATE clientes SET ${ks.map(k => k + '=@' + k).join(',')} WHERE id=@id`).run({ ...up, id: c.id });
+      if (up.contato_nome) db.prepare('UPDATE projetos_peps SET contato_nome=?, contato_email=? WHERE cliente=? AND (contato_nome IS NULL OR contato_nome LIKE \'Contato %\' OR contato_nome LIKE \'Financeiro %\')')
+        .run(up.contato_nome, up.contato_email || c.contato_email, c.nome);
+    }
+  });
+  tx();
+}
+
+// Governança (catálogo demo): status de independência e exigência de PO, quando ainda não definidos.
+export function seedGovernanca() {
+  const db = getDb();
+  // PEPs do catálogo demo ainda sem apontamento: horas apontadas (40-95% do orçado), faturado parcial
+  // e data do último faturamento variada, para o Controle de WIP & Aging ter cenários reais de aging.
+  const demo = db.prepare("SELECT p.id, p.codigo, p.valor_bruto, p.pricing_tool_id FROM projetos_peps p WHERE p.protocolo IS NULL AND p.tipo LIKE 'pep%' AND COALESCE(p.horas_realizadas,0)=0 AND COALESCE(p.faturado_acumulado,0)=0 AND p.ultimo_faturamento_em IS NULL").all();
+  const DIAS = [12, 45, 78, 130, 25, 64, 200];
+  db.transaction(() => demo.forEach((p, i) => {
+    const h = hashStr('wip|' + p.codigo);
+    const pr = p.pricing_tool_id ? db.prepare('SELECT data FROM pricing WHERE id=?').get(p.pricing_tool_id) : null;
+    let orcH = 0; try { orcH = (JSON.parse(pr.data).horas_json || []).reduce((a, x) => a + (Number(x.horas) || 0), 0); } catch (_) {}
+    const burn = 0.4 + (h % 56) / 100;
+    const fat = Math.round((Number(p.valor_bruto) || 0) * (0.15 + (h % 30) / 100) / 100) * 100;
+    const dt = new Date(Date.now() - DIAS[i % DIAS.length] * 86400000).toISOString().slice(0, 10);
+    db.prepare('UPDATE projetos_peps SET horas_realizadas=?, faturado_acumulado=?, ultimo_faturamento_em=? WHERE id=?').run(Math.round(orcH * burn), fat, dt, p.id);
+  }))();
+  const catalogo = new Set(CLIENTES.map(c => c.nome));
+  db.transaction(() => {
+    db.prepare('SELECT id, nome, independence_status, exige_po FROM clientes').all().forEach(c => {
+      const up = {};
+      const h = hashStr('gov|' + c.nome);
+      if (!c.independence_status) up.independence_status = !catalogo.has(c.nome) ? 'Unrestricted' : (h % 7 === 0 ? 'Restricted - Audit Client' : (h % 13 === 5 ? 'SEC Restricted' : 'Unrestricted'));
+      if (c.exige_po == null) {
+        const exige = catalogo.has(c.nome) && h % 4 === 1;
+        up.exige_po = exige ? 1 : 0;
+        if (exige) up.numero_po_padrao = '4500' + String(hashStr('po|' + c.nome) % 1000000).padStart(6, '0');
+      }
+      const ks = Object.keys(up);
+      if (ks.length) db.prepare(`UPDATE clientes SET ${ks.map(k => k + '=@' + k).join(',')} WHERE id=@id`).run({ ...up, id: c.id });
+    });
+  })();
+}
+
 export function seedBase() {
   const db = getDb();
   seedPessoas(); // catálogo fixo de pessoas sempre garantido
@@ -241,4 +313,7 @@ export function garantirCliente(c) {
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     c.nome, c.cnpj || null, c.grupo || null, c.socio || null, c.gerente || null, c.los || 'TAX', c.escritorio || 'PWCSC SP',
     c.bp || bpDe(c.nome), c.clienteNetwork || c.nome, numeroGEDe(c.grupo), ct.contatoNome, ct.contatoEmail, ct.apEmail, ct.apTelefone, nowBR());
+  // cadastro AUTOMÁTICO: contatos reais, distintos e únicos na base + governança padrão
+  garantirContatosReais({ nome: c.nome, force: true });
+  db.prepare("UPDATE clientes SET independence_status=COALESCE(independence_status,'Unrestricted'), exige_po=COALESCE(exige_po,0) WHERE nome=?").run(c.nome);
 }
