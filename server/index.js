@@ -492,7 +492,7 @@ export async function startServer({ userDataPath } = {}) {
       los: d.los || null, escritorio: d.escritorioContratado || null, bp,
       cliente_network: d.clienteNetwork || nome, numero_grupo_economico: d.numeroGrupoEconomico || null,
       industria_cod: d.codigoIndustria || null, industria_desc: d.descIndustria || null,
-      municipio_pagador: d.municipioClientePagador ? String(d.municipioClientePagador).trim().toUpperCase() : null,
+      municipio_pagador: d.municipioClientePagador ? String(d.municipioClientePagador).trim() : null,
       contato_nome: d.contatoNome || null, contato_email: d.contatoEmail || null,
       ap_email: d.emailContasPagar || null, ap_telefone: d.telContasPagar || null, ap_nome: d.nomeContasPagar || null,
       inscricao_municipal: d.inscricaoMunicipal || null, endereco: d.enderecoCliente ? String(d.enderecoCliente).trim().toUpperCase() : null, cep: d.cepCliente || null
@@ -880,6 +880,7 @@ export async function startServer({ userDataPath } = {}) {
   app.get('/api/sf/opp-status', sfw((req) => GOV.oppStatus(req.query.uid)));
   // Governança: WIP & Aging + cadastro de independência/PO do cliente
   app.get('/api/governanca/wip', sfw(() => { const n = WipN.ultimasNotificacoes(); return GOV.carregarWip().map(w => ({ ...w, notificacao: n[w.codigo] || null })); }));
+  app.get('/api/governanca/wip/:codigo/texto', sfw((req) => { const w = GOV.carregarWip().find(x => x.codigo === String(req.params.codigo)); if (!w) return null; const pri = String(w.gerente || '').split(' ')[0]; const sec = w.socio && w.socio !== w.gerente ? ' e ' + String(w.socio).split(' ')[0] : ''; const t = WipN.textoDiagnostico(w); return { texto: `Olá ${pri}${sec}, ${t.charAt(0).toLowerCase() + t.slice(1)} Podem me enviar a solicitação formal por e-mail para eu abrir o chamado?` }; }));
   app.post('/api/governanca/wip/:codigo/notificar', sfw((req) => WipN.notificar(String(req.params.codigo), req.body || {})));
   app.get('/api/sf/users/:nome', sfw((req) => SF.getUsuario(String(req.params.nome))));
   app.post('/api/clientes/:id/governanca', sfw((req) => GOV.salvarGovernanca(Number(req.params.id), req.body || {})));

@@ -24,20 +24,21 @@ export const ENTIDADES = [
 // A "sigla" é o que aparece depois do prefixo no Escritório Contratado ("PWCRV SP" -> sigla "SP").
 export const FILIAIS_OFICIAIS = [
   { sigla: 'SP', cidade: 'São Paulo', uf: 'SP', endereco: 'Av. Francisco Matarazzo, 1400 - Torre Torino - Água Branca', cep: '05001-903', im: '1.234.567-8', cnpjFilial: '0001-90', imPorEntidade: { '0001': '1.048.920-4' } },
-  { sigla: 'RJ', cidade: 'Rio de Janeiro', uf: 'RJ', endereco: 'Rua do Russel, 804, 6º e 7º andares - Glória', cep: '22210-010', im: '0.234.112-0', cnpjFilial: '0002-70' },
-  { sigla: 'PR', cidade: 'Curitiba', uf: 'PR', endereco: 'Al. Dr. Carlos de Carvalho, 417, 10º andar - Centro', cep: '80410-180', im: '4.678.556-4', cnpjFilial: '0014-50' },
-  { sigla: 'MG', cidade: 'Belo Horizonte', uf: 'MG', endereco: 'Rua dos Inconfidentes, 911, 17º e 18º andares - Savassi', cep: '30140-120', im: '0.345.223-1', cnpjFilial: '0005-13' },
-  { sigla: 'RS', cidade: 'Porto Alegre', uf: 'RS', endereco: 'Av. Carlos Gomes, 222, 4º andar - Boa Vista', cep: '90480-000', im: '5.789.667-5', cnpjFilial: '0007-20' },
-  { sigla: 'DF', cidade: 'Brasília', uf: 'DF', endereco: 'SHS Quadra 6, Bloco A, Ed. Brasil 21, Sala 801 - Asa Sul', cep: '70316-109', im: '6.890.778-6', cnpjFilial: '0009-80' },
-  { sigla: 'PE', cidade: 'Recife', uf: 'PE', endereco: 'Av. Agamenon Magalhães, 4575, 6º andar - Ilha do Leite', cep: '50070-160', im: '7.901.889-7', cnpjFilial: '0016-00' },
+  { sigla: 'RJ', cidade: 'Rio de Janeiro', uf: 'RJ', endereco: 'Rua do Russel, 804 - 6º e 7º andares - Glória', cep: '22210-907', im: '0.234.112-0', cnpjFilial: '0002-70' },
+  { sigla: 'PR', cidade: 'Curitiba', uf: 'PR', endereco: 'Alameda Dr. Carlos de Carvalho, 417 - 10º andar - Centro', cep: '80410-180', im: '4.678.556-4', cnpjFilial: '0014-50' },
+  { sigla: 'MG', cidade: 'Belo Horizonte', uf: 'MG', endereco: 'Rua dos Inconfidentes, 867 - 15º andar - Savassi', cep: '30140-128', im: '0.345.223-1', cnpjFilial: '0005-13' },
+  { sigla: 'RS', cidade: 'Porto Alegre', uf: 'RS', endereco: 'Av. Carlos Gomes, 222 - 9º andar - Boa Vista', cep: '90480-000', im: '5.789.667-5', cnpjFilial: '0007-20' },
+  { sigla: 'DF', cidade: 'Brasília', uf: 'DF', endereco: 'SHS Quadra 06, Conjunto A, Bloco C, Sala 801 - Asa Sul', cep: '70316-109', im: '6.890.778-6', cnpjFilial: '0009-80' },
+  { sigla: 'PE', cidade: 'Recife', uf: 'PE', endereco: 'Av. República do Líbano, 251 - Torre A, 14º andar - Pina', cep: '51110-160', im: '7.901.889-7', cnpjFilial: '0016-00' },
   { sigla: 'BA', cidade: 'Salvador', uf: 'BA', endereco: 'Av. Tancredo Neves, 620, Sala 3307 - Caminho das Árvores', cep: '41820-020', im: '8.012.990-8', cnpjFilial: '0018-30' },
-  { sigla: 'Campinas', cidade: 'Campinas', uf: 'SP', endereco: 'Av. Coronel Silva Telles, 977, 10º andar - Cambuí', cep: '13024-001', im: '2.456.334-2', cnpjFilial: '0008-05' },
+  { sigla: 'Campinas', cidade: 'Campinas', uf: 'SP', endereco: 'Av. José de Souza Campos, 900 - 11º andar - Nova Campinas', cep: '13092-123', im: '2.456.334-2', cnpjFilial: '0008-05' },
   { sigla: 'Ribeirão Preto', cidade: 'Ribeirão Preto', uf: 'SP', endereco: 'Av. Antônio Diederichsen, 400, 21º andar - Jardim América', cep: '14020-250', im: '3.567.445-3', cnpjFilial: '0011-00' },
   { sigla: 'Sorocaba', cidade: 'Sorocaba', uf: 'SP', endereco: 'Av. Antônio Carlos Comitre, 1074, 8º andar - Parque Campolim', cep: '18047-620', im: '9.123.001-9', cnpjFilial: '0021-10' },
   { sigla: 'SJC', cidade: 'São José dos Campos', uf: 'SP', endereco: 'Av. Dr. Nelson d\'Ávila, 389, 5º andar - Jardim São Dimas', cep: '12245-030', im: '1.234.112-1', cnpjFilial: '0023-40' },
   { sigla: 'Maringá', cidade: 'Maringá', uf: 'PR', endereco: 'Av. São Paulo, 1601, 9º andar - Zona 03', cep: '87013-100', im: '2.345.223-2', cnpjFilial: '0025-70' },
   { sigla: 'GO', cidade: 'Goiânia', uf: 'GO', endereco: 'Av. 136, 797, Sala 1203 - Setor Sul', cep: '74093-250', im: '3.456.334-3', cnpjFilial: '0027-90' },
-  { sigla: 'SC', cidade: 'Florianópolis', uf: 'SC', endereco: 'Av. Rio Branco, 404, Sala 505 - Centro', cep: '88015-200', im: '4.567.445-4', cnpjFilial: '0029-10' }
+  { sigla: 'SC', cidade: 'Florianópolis', uf: 'SC', endereco: 'Av. Rio Branco, 404, Sala 505 - Centro', cep: '88015-200', im: '4.567.445-4', cnpjFilial: '0029-10' },
+  { sigla: 'Barueri', cidade: 'Barueri', uf: 'SP', endereco: 'Av. Marcos Penteado de Ulhôa Rodrigues, 939, conj 1201 - Tamboré', cep: '06460-040', im: '5.678.556-5', cnpjFilial: '0031-40' }
 ];
 
 // Siglas na ORDEM oficial (para montar dropdowns por entidade).

@@ -10,7 +10,7 @@ import { prestadorPara } from './empresas.js';
 
 export const STATUS_INDEPENDENCIA = ['Unrestricted', 'Restricted - Audit Client', 'SEC Restricted'];
 export const TETO_PRE_PROJETO_HORAS = 40;
-export const MARGEM_MINIMA = 35;
+export const METAS_MARGEM = { ambition: 55, aceitavel: 52, breakeven: 44 };
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const brl = (v) => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const safe = (s) => { try { return JSON.parse(s || '{}'); } catch { return {}; } };
@@ -75,8 +75,12 @@ export function validarPricing(d) {
     if (Array.isArray(d.parcelas) && d.parcelas.length) p.push('Pré-Projeto: faturamento bloqueado até a oportunidade ficar Won / Approved (remova as parcelas).');
   }
   const em = Number(d.margemEngajamentoPct);
-  if (isFinite(em) && d.margemEngajamentoPct != null && em < MARGEM_MINIMA && !(Array.isArray(d.alcadaAnexos) && d.alcadaAnexos.length))
-    p.push(`Alçada de Margem Baixa (EM ${em.toFixed(2).replace('.', ',')}% < ${MARGEM_MINIMA}%): anexe a aprovação do Sócio Líder de LoS / Territory.`);
+  const semAnexo = !(Array.isArray(d.alcadaAnexos) && d.alcadaAnexos.length);
+  if (isFinite(em) && d.margemEngajamentoPct != null && semAnexo) {
+    const emTxt = em.toFixed(2).replace('.', ',');
+    if (em < METAS_MARGEM.breakeven) p.push(`Alçada Excepcional (EM ${emTxt}% abaixo do Breakeven de ${METAS_MARGEM.breakeven}%): anexe a Aprovação do Sócio Líder de LoS & Comitê de Risco/Pricing.`);
+    else if (em < METAS_MARGEM.aceitavel) p.push(`Alçada de Margem Abaixo do Aceitável (EM ${emTxt}% < ${METAS_MARGEM.aceitavel}%): anexe a Aprovação do Sócio Líder de LoS / Territory.`);
+  }
   return p;
 }
 
@@ -107,10 +111,25 @@ export function carregarWip() {
     const wip = r2(Math.max(0, apontado - x.faturado - wo));
     const ref = ultimaNf[baseDe(x.codigo)] || r.ultimo_faturamento_em || r.vigencia_inicio || r.criado_em;
     const dias = wip > 0 ? diasDesde(ref) : 0;
-    return { codigo: x.codigo, projetoPai: x.projetoPai, cliente: x.cliente, bp: x.bp, socio: x.socio, gerente: x.gerente, empresa: x.empresa, escritorio: x.escritorio,
+    const saldoFaturar = r2(x.orcamento - x.faturado);
+    const pr = r.pricing_tool_id ? db.prepare('SELECT data FROM pricing WHERE id=?').get(r.pricing_tool_id) : null;
+    const dPr = pr ? safe(pr.data) : {};
+    const aceite = dPr.overrun === 'Aceite Formal Cliente' || dPr.overrun === 'Aditivo Contratual' && Array.isArray(dPr.overrunAnexos) && dPr.overrunAnexos.length > 0;
+    const diag = diagnosticoWip({ wip, saldoFaturar, dias, aceite });
+    return { valorContrato: x.orcamento, saldoFaturar, aceiteCobranca: aceite, diagnostico: diag, codigo: x.codigo, projetoPai: x.projetoPai, cliente: x.cliente, bp: x.bp, socio: x.socio, gerente: x.gerente, empresa: x.empresa, escritorio: x.escritorio,
       horasApontadas: x.horasRealiz, horasOrcadas: x.horasOrcadas, taxaMedia: r2(taxa), valorApontado: apontado, faturado: x.faturado, woWip: wo, saldoWip: wip,
       agingDias: dias, faixa: wip > 0 ? faixaAging(dias) : 'Sem WIP', critico: wip > 0 && dias > 90, preProjeto: !!r.pre_projeto, fonteHoras: x.fonteBurn };
   });
+}
+
+// Diagnóstico da ação financeira do WIP (Faturamento x Write-Off x Parcial).
+export function diagnosticoWip({ wip, saldoFaturar, dias, aceite }) {
+  if (!(wip > 0)) return { acao: 'nenhuma', rotulo: 'Sem ação', motivo: 'Sem saldo de WIP acumulado.', valorFaturar: 0, valorWo: 0, servicos: [] };
+  if (saldoFaturar <= 0) return { acao: 'wo', rotulo: 'Solicitar Write-Off (WO)', motivo: 'Teto contratual 100% faturado — excedente não cobrável sem aditivo.', valorFaturar: 0, valorWo: wip, servicos: [8] };
+  if (dias > 90 && !aceite) return { acao: 'wo', rotulo: 'Solicitar Write-Off (WO)', motivo: `Aging de ${dias} dias (> 90) sem aceite de cobrança do cliente.`, valorFaturar: 0, valorWo: wip, servicos: [8] };
+  if (wip <= saldoFaturar) return { acao: 'faturar', rotulo: 'Emitir Faturamento', motivo: `Saldo contratual disponível: ${brl(saldoFaturar)}.`, valorFaturar: wip, valorWo: 0, servicos: [6] };
+  return { acao: 'parcial', rotulo: 'Faturamento Parcial + WO', motivo: `Faturar ${brl(saldoFaturar)} até o teto do contrato; excedente de ${brl(r2(wip - saldoFaturar))} precisa de WO ou Aditivo.`,
+    valorFaturar: saldoFaturar, valorWo: r2(wip - saldoFaturar), servicos: [6, 8] };
 }
 
 // ---------------- Trava de Encerramento (Close-out) ----------------

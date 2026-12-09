@@ -65,6 +65,14 @@
     const m = s.match(/^(\d{3,7})\s*-\s*(.+)$/);
     return m ? { bp: m[1], nome: m[2].trim() } : { bp: '', nome: s };
   }
+  // "SÃO PAULO - SP" / "sao paulo-sp" -> "São Paulo - SP"
+  const MINUSC = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+  const fmtMunicipio = (v) => {
+    const t = String(v || '').trim(); if (!t) return '';
+    const m = t.match(/^(.*?)\s*[-\/]\s*([A-Za-z]{2})$/);
+    const cid = (m ? m[1] : t).toLowerCase().split(/\s+/).map((w, i) => i && MINUSC.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    return m ? cid + ' - ' + m[2].toUpperCase() : cid;
+  };
   const mascaraCnpj = (v) => { const n = String(v).replace(/\D/g, '').slice(0, 14); return n.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2'); };
   const cnpjOk = (c) => { const n = String(c || '').replace(/\D/g, ''); if (n.length !== 14 || /^(\d)\1+$/.test(n)) return false; const dv = (b, w) => { let s = 0; for (let i = 0; i < w.length; i++) s += +b[i] * w[i]; const r = s % 11; return r < 2 ? 0 : 11 - r; }; const d1 = dv(n, [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]); return d1 === +n[12] && dv(n, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) === +n[13]; };
   const clienteDisplay = (d) => (d.bpCliente ? d.bpCliente + ' - ' : '') + (d.clientePwcBrasil || '');
@@ -298,6 +306,18 @@
   }
 
   const textoImposto = (c) => `(-) Imposto: PIS ${n2(c.tx.pis * 100)}% + COFINS ${n2(c.tx.cofins * 100)}% + ISS ${n2(c.tx.iss * 100)}%${c.tx.cidade ? ' (' + c.tx.cidade + ')' : ''} = ${n2(c.tx.total * 100)}% sobre o honorário bruto • EM ${n2(c.emPct)}%`;
+  // Metas corporativas de margem (fixas) e alçada de aprovação.
+  const METAS = { margemAmbition: 55, margemAceitavel: 52, margemBreakeven: 44 };
+  function alcadaDe(c) {
+    if (!(c.liquido > 0)) return null;
+    if (c.emPct < METAS.margemBreakeven) return { nivel: 'excepcional', titulo: '⛔ Alçada Excepcional (Abaixo do Breakeven)',
+      texto: `EM de ${n2(c.emPct)}% abaixo da Margem Breakeven (${METAS.margemBreakeven}%). Envio bloqueado sem a Aprovação do Sócio Líder de LoS & Comitê de Risco/Pricing.`,
+      anexo: 'Aprovação do Sócio Líder de LoS & Comitê de Risco/Pricing' };
+    if (c.emPct < METAS.margemAceitavel) return { nivel: 'aceitavel', titulo: '⚠ Alçada de Margem Abaixo do Aceitável (< 52%)',
+      texto: `EM de ${n2(c.emPct)}% abaixo da Margem Aceitável (${METAS.margemAceitavel}%). É obrigatório anexar a Aprovação do Sócio Líder de LoS / Territory.`,
+      anexo: 'Aprovação do Sócio Líder de LoS / Territory' };
+    return null;
+  }
   // ---------------- cálculos ----------------
   function calcular(d) {
     const vp = num(d.valorProposta);
@@ -442,13 +462,14 @@
         ctl.addEventListener('input', () => { if (o.filtro) ctl.value = o.filtro(ctl.value); obj[o.k] = o.t === 'num' ? num(ctl.value) : ctl.value; if (o.onInput) o.onInput(ctl.value, w); atualizar(); });
         ctl.addEventListener('change', () => { if (o.on) o.on(ctl.value); if (o.redraw) redraw(); });
         if (o.blurUpper) ctl.addEventListener('blur', () => { ctl.value = ctl.value.toUpperCase(); obj[o.k] = ctl.value; });
+        if (o.blurMunicipio) ctl.addEventListener('blur', () => { ctl.value = fmtMunicipio(ctl.value); obj[o.k] = ctl.value; });
       }
       if (dis) ctl.disabled = true;
       w.appendChild(ctl);
       if (o.cap) w.appendChild(el('div', { class: 'ep-cap ' + (o.capCls || ''), text: o.cap }));
-      if (o.req && !o.dis) {
+      if (o.req && (!o.dis || o.reqDis)) {
         const ok = o.ok || (() => !vazio(obj[o.k]) && !(o.t === 'money' && !num(obj[o.k])));
-        reqs.push({ sec: secAtual, lb: o.lb, ok, w });
+        reqs.push({ sec: secAtual, lb: o.lb, ok, w, dep: !!o.dep });
       }
       return w;
     }
@@ -510,32 +531,51 @@
 
     // ===== 2. Dados do Cliente =====
     const optsCliente = LK.clientes.map(x => (x.bp ? x.bp + ' - ' : '') + x.nome);
+    // Cliente Network (quando diferente): clientes do MESMO grupo econômico primeiro; depois os demais.
+    const optsNetwork = () => {
+      const g = String(d.grupoEconomico || '').toLowerCase();
+      const fmt = (x) => (x.bp ? x.bp + ' - ' : '') + x.nome;
+      const mesmo = LK.clientes.filter(x => g && String(x.grupo_economico || '').toLowerCase() === g && x.nome !== d.clientePwcBrasil);
+      return mesmo.map(fmt).concat(LK.clientes.filter(x => !mesmo.includes(x) && x.nome !== d.clientePwcBrasil).map(fmt));
+    };
+    const optsMunicipios = () => [...new Set(LK.clientes.map(x => x.municipio_pagador).filter(Boolean).map(fmtMunicipio)
+      .concat(LK.escritorios.map(e => fmtMunicipio(e.cidade + ' - ' + e.uf))))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
     secao(1, (b) => {
       b.appendChild(grid([
         campo({ k: '_cliente', obj: { _cliente: clienteDisplay(d) }, lb: 'Cliente PwC Brasil', req: true, ph: 'BP - RAZÃO SOCIAL', list: optsCliente, span: 2,
           ok: () => !vazio(d.clientePwcBrasil),
-          onInput: (v) => { const p = parseCliente(v); d.clientePwcBrasil = p.nome; d.bpCliente = p.bp; if (d.clienteNetworkMesmo === 'Sim') d.clienteNetwork = clienteDisplay(d); },
+          onInput: (v) => {
+            const p = parseCliente(v); d.clientePwcBrasil = p.nome; d.bpCliente = p.bp;
+            if (d.clienteNetworkMesmo === 'Sim') { d.clienteNetwork = clienteDisplay(d); const ni = main.querySelector('[data-k="clienteNetwork"] input'); if (ni) ni.value = d.clienteNetwork; }
+          },
           on: (v) => escolherCliente(F, LK, v, redraw) }),
         campo({ k: 'clienteNetworkMesmo', lb: 'Cliente Network é o mesmo do Cliente PwC Brasil?', req: true, t: 'sel', ops: SN, on: (v) => { d.clienteNetwork = v === 'Sim' ? clienteDisplay(d) : ''; } }),
-        campo({ k: 'clienteNetwork', lb: 'Cliente Network (BP,Nome)', req: true, dis: d.clienteNetworkMesmo === 'Sim', ph: 'BP - Nome', ok: () => !vazio(d.clienteNetworkMesmo === 'Sim' ? clienteDisplay(d).trim() : d.clienteNetwork) }),
-        campo({ k: 'municipioClientePagador', lb: 'Município do Cliente Pagador', req: true, ph: 'Digite aqui', blurUpper: true })
+        campo({ reqDis: true, k: 'clienteNetwork', obj: d.clienteNetworkMesmo === 'Sim' ? { clienteNetwork: clienteDisplay(d) } : d, lb: 'Cliente Network (BP,Nome)', req: true, dis: d.clienteNetworkMesmo === 'Sim',
+          ph: d.clienteNetworkMesmo === 'Sim' ? 'Espelha o Cliente PwC Brasil' : 'Buscar cliente do grupo econômico', list: d.clienteNetworkMesmo === 'Sim' ? null : optsNetwork(),
+          ok: () => !vazio(d.clienteNetworkMesmo === 'Sim' ? d.clientePwcBrasil : d.clienteNetwork),
+          on: (v) => {
+            const pn = parseCliente(v); const cn = LK.clientes.find(x => (pn.bp && String(x.bp) === pn.bp) || x.nome.toLowerCase() === pn.nome.toLowerCase());
+            if (cn) { d.clienteNetwork = (cn.bp ? cn.bp + ' - ' : '') + cn.nome; if (vazio(d.municipioClientePagador) && cn.municipio_pagador) d.municipioClientePagador = fmtMunicipio(cn.municipio_pagador); }
+            redraw();
+          } }),
+        campo({ k: 'municipioClientePagador', lb: 'Município do Cliente Pagador', req: true, ph: 'Município - UF', list: optsMunicipios(), blurMunicipio: true })
       ], 'c5'));
       b.appendChild(grid([
-        campo({ k: 'clienteInterTerritory', lb: 'Cliente inter-territory PwC?', req: true, t: 'sel', ops: SN }),
-        campo({ k: 'grupoEconomico', lb: 'Grupo Econômico', req: true }),
-        campo({ k: 'numeroGrupoEconomico', lb: 'Número do Grupo Econômico', req: true }),
+        campo({ dep: true, k: 'clienteInterTerritory', lb: 'Cliente inter-territory PwC?', req: true, t: 'sel', ops: SN }),
+        campo({ dep: true, k: 'grupoEconomico', lb: 'Grupo Econômico', req: true }),
+        campo({ dep: true, k: 'numeroGrupoEconomico', lb: 'Número do Grupo Econômico', req: true }),
         campo({ k: 'idCluster', lb: 'ID Cluster' }),
         campo({ k: 'descCluster', lb: 'Descrição Cluster' })
       ], 'c5'));
       b.appendChild(grid([
-        campo({ k: 'codigoIndustria', lb: 'Código da Indústria', req: true }),
-        campo({ k: 'descIndustria', lb: 'Descrição da Indústria', req: true }),
-        campo({ k: 'contatoNome', lb: 'Nome do contato', req: true }),
-        campo({ k: 'contatoEmail', lb: 'E-mail do contato', req: true, ok: () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.contatoEmail || '') }),
-        campo({ k: 'emailContasPagar', lb: 'Email Contas a Pagar', req: true, ok: () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.emailContasPagar || '') })
+        campo({ dep: true, k: 'codigoIndustria', lb: 'Código da Indústria', req: true }),
+        campo({ dep: true, k: 'descIndustria', lb: 'Descrição da Indústria', req: true }),
+        campo({ dep: true, k: 'contatoNome', lb: 'Nome do contato', req: true }),
+        campo({ dep: true, k: 'contatoEmail', lb: 'E-mail do contato', req: true, ok: () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.contatoEmail || '') }),
+        campo({ dep: true, k: 'emailContasPagar', lb: 'Email Contas a Pagar', req: true, ok: () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.emailContasPagar || '') })
       ], 'c5'));
       b.appendChild(grid([
-        campo({ k: 'telContasPagar', lb: 'Telefone do Contas a Pagar', req: true, ph: '(11) 0000-0000' }),
+        campo({ dep: true, k: 'telContasPagar', lb: 'Telefone do Contas a Pagar', req: true, ph: '(11) 0000-0000' }),
         campo({ k: 'cnpj', lb: 'CNPJ do Cliente', ph: '00.000.000/0000-00', max: 18, filtro: mascaraCnpj, cap: d.cnpj && !cnpjOk(d.cnpj) ? '⚠ CNPJ inválido' : '', capCls: 'warn' }),
         campo({ k: 'inscricaoMunicipal', lb: 'Inscrição Municipal' }),
         campo({ k: 'enderecoCliente', lb: 'Endereço do Cliente', ph: 'Rua, número - bairro', blurUpper: true }),
@@ -786,9 +826,10 @@
 
     // ===== 5. Margens =====
     secao(4, (b) => {
-      if (c.liquido > 0 && c.emPct < 35) {
-        b.appendChild(el('div', { class: 'ep-gov-alert', 'data-k': 'alcadaGov' }, [el('b', { text: '⚠ Alçada de Margem Baixa (< 35%): ' }), document.createTextNode(`EM de ${n2(c.emPct)}%. É obrigatório anexar a Aprovação do Sócio Líder de LoS / Territory para concluir a Pricing.`)]));
-        b.appendChild(blocoAnexos({ key: 'alcadaAnexos', sec: 4, titulo: 'Aprovação do Sócio Líder de LoS / Territory (Alçada de Margem)' }));
+      const al = alcadaDe(c);
+      if (al) {
+        b.appendChild(el('div', { class: 'ep-gov-alert' + (al.nivel === 'excepcional' ? '' : ' warn'), 'data-k': 'alcadaGov', 'data-nivel': al.nivel }, [el('b', { text: al.titulo + ': ' }), document.createTextNode(al.texto)]));
+        b.appendChild(blocoAnexos({ key: 'alcadaAnexos', sec: 4, titulo: al.anexo }));
       }
       b.appendChild(el('div', { class: 'ep-cards' }, [
         el('div', { class: 'ep-card' }, [el('div', { class: 'ep-card-l', text: 'Margem de engajamento (EM)' }), el('div', { class: 'ep-card-v', 'data-calc': 'em', text: brl(c.em) })]),
@@ -798,7 +839,10 @@
       const mt = el('table', { class: 'ep-tbl ep-margens' });
       mt.appendChild(el('thead', {}, [el('tr', {}, ['', '% Margem Ambition', '% Margem Aceitável', '% Margem Breakeven'].map(h => el('th', { text: h })))]));
       const ks = ['margemAmbition', 'margemAceitavel', 'margemBreakeven'];
-      const inps = ks.map(k => { const x = el('input', { type: 'number', step: '0.01', value: String(num(d[k])) }); if (ro) x.disabled = true; x.addEventListener('input', () => { d[k] = num(x.value); atualizar(); }); x.addEventListener('change', redraw); return el('td', {}, [x]); });
+      // Metas corporativas fixas (não editáveis): sempre os valores oficiais.
+      ks.forEach(k => { d[k] = METAS[k]; });
+      const LOCK = 'Parâmetro corporativo fixado pela Linha de Serviço — não editável';
+      const inps = ks.map(k => { const x = el('input', { type: 'text', class: 'ep-meta-lock', value: n2(METAS[k]) + '%', readonly: 'readonly', disabled: 'disabled', title: LOCK, 'data-meta': k }); return el('td', { title: LOCK }, [el('span', { class: 'ep-lock', text: '🔒' }), x]); });
       const sit = ks.map(k => el('td', { 'data-calc': 'sit_' + k, class: c.emPct >= num(d[k]) ? 'ok' : 'bad', text: c.emPct >= num(d[k]) ? '✓ Atingida' : '✗ Abaixo' }));
       mt.appendChild(el('tbody', {}, [el('tr', {}, [el('td', { text: 'Meta (%)' })].concat(inps)), el('tr', {}, [el('td', { text: 'Situação (EM ' + n2(c.emPct) + '%)' })].concat(sit))]));
       b.appendChild(el('div', { class: 'ep-tbl-wrap' }, [mt]));
@@ -939,14 +983,17 @@
     sc.appendChild(acts);
 
     // --- marcadores de seção e destaques ---
+    // Campos que dependem do cliente só contam depois que o Cliente PwC Brasil é informado.
+    const reqAtivo = (r) => !(r.dep && vazio(d.clientePwcBrasil));
+    F.reqAtivo = reqAtivo;
     function marcar() {
       for (let i = 0; i < SECOES.length; i++) {
-        const falt = reqs.filter(r => r.sec === i && !r.ok());
+        const falt = reqs.filter(r => r.sec === i && reqAtivo(r) && !r.ok());
         const ico = secHeads[i]; if (!ico) continue;
         ico.textContent = falt.length ? '⚠ ' + falt.length + ' pendente(s)' : '✓';
         ico.className = 'ep-sec-st ' + (falt.length ? 'warn' : 'ok');
       }
-      reqs.forEach(r => { if (r.w) r.w.classList.toggle('err', F.validar && !r.ok()); });
+      reqs.forEach(r => { if (r.w) r.w.classList.toggle('err', F.validar && reqAtivo(r) && !r.ok()); });
     }
     // Atualização leve (sem redesenhar: preserva o foco durante a digitação).
     function atualizar() {
@@ -1010,7 +1057,8 @@
       set('enderecoCliente', cli.endereco); set('cepCliente', cli.cep);
       set('grupoEconomico', cli.grupo_economico); set('numeroGrupoEconomico', cli.numero_grupo_economico);
       set('codigoIndustria', cli.industria_cod); set('descIndustria', cli.industria_desc);
-      set('municipioClientePagador', cli.municipio_pagador ? String(cli.municipio_pagador).toUpperCase() : '');
+      set('municipioClientePagador', cli.municipio_pagador ? fmtMunicipio(cli.municipio_pagador) : '');
+      d.clienteInterTerritory = cli.cliente_network && cli.cliente_network !== cli.nome ? 'Sim' : 'Não';
       set('contatoNome', cli.contato_nome); set('contatoEmail', cli.contato_email);
       set('emailContasPagar', cli.ap_email); set('telContasPagar', cli.ap_telefone); set('nomeContasPagar', cli.ap_nome);
       if (cli.cliente_network && cli.cliente_network !== cli.nome) { d.clienteNetworkMesmo = 'Não'; d.clienteNetwork = cli.cliente_network; }
@@ -1066,7 +1114,7 @@
 
   async function enviarAprovacao(F, LK, main, reqs) {
     F.validar = true;
-    const falt = reqs.filter(r => !r.ok());
+    const falt = reqs.filter(r => (F.reqAtivo ? F.reqAtivo(r) : true) && !r.ok());
     if (falt.length) {
       falt.forEach(r => S.open.add(r.sec));
       F.redraw();

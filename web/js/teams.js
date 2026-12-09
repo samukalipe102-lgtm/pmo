@@ -396,7 +396,7 @@
       el('span', { class: 'tm-card-ev ev-' + (c.evento || ''), text: EVENTO_LB[c.evento] || c.evento || '' })
     ]));
     const linhas = c.tipo === 'wip'
-      ? [['PEP', c.pep], ['Cliente', c.cliente], ['Saldo WIP', c.saldoFmt], ['Aging', c.aging + ' dias (' + c.faixa + ')'], ['Horas apontadas', String(c.horas)], ['Faturado', fmtBRL(c.faturado)], ['Ação sugerida', c.acao]]
+      ? [['PEP', c.pep], ['Cliente', c.cliente], ['Saldo WIP', c.saldoFmt], ['Aging', c.aging + ' dias (' + c.faixa + ')'], ['Valor contrato', c.contrato != null ? fmtBRL(c.contrato) : ''], ['Já faturado', fmtBRL(c.faturado)], ['Saldo a faturar', c.saldoFaturar != null ? fmtBRL(c.saldoFaturar) : ''], ['Ação necessária', c.acao], ['Diagnóstico', c.motivo || '']]
       : c.tipo === 'pricing'
       ? [['Pricing Tool', '#' + (c.idExibicao || c.id)], ['Cliente', c.cliente], ['Projeto', c.projeto], ['Valor da proposta', fmtBRL(c.valor)], ['Sócio', c.socio], ['Gerente', c.gerente], ['Chamado', c.protocolo ? '#' + c.protocolo : ''], ['Status', c.status]]
       : [['Número do Chamado', '#' + c.protocolo], ['Título', c.titulo], ['PEP', c.pep], ['Solicitante', c.solicitante], ['Status', c.statusAtual || c.status]];

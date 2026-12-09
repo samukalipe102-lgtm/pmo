@@ -223,14 +223,17 @@ export function seedGovernanca() {
   // PEPs do catálogo demo ainda sem apontamento: horas apontadas (40-95% do orçado), faturado parcial
   // e data do último faturamento variada, para o Controle de WIP & Aging ter cenários reais de aging.
   const demo = db.prepare("SELECT p.id, p.codigo, p.valor_bruto, p.pricing_tool_id FROM projetos_peps p WHERE p.protocolo IS NULL AND p.tipo LIKE 'pep%' AND COALESCE(p.horas_realizadas,0)=0 AND COALESCE(p.faturado_acumulado,0)=0 AND p.ultimo_faturamento_em IS NULL").all();
-  const DIAS = [12, 45, 78, 130, 25, 64, 200];
   db.transaction(() => demo.forEach((p, i) => {
     const h = hashStr('wip|' + p.codigo);
     const pr = p.pricing_tool_id ? db.prepare('SELECT data FROM pricing WHERE id=?').get(p.pricing_tool_id) : null;
     let orcH = 0; try { orcH = (JSON.parse(pr.data).horas_json || []).reduce((a, x) => a + (Number(x.horas) || 0), 0); } catch (_) {}
-    const burn = 0.4 + (h % 56) / 100;
-    const fat = Math.round((Number(p.valor_bruto) || 0) * (0.15 + (h % 30) / 100) / 100) * 100;
-    const dt = new Date(Date.now() - DIAS[i % DIAS.length] * 86400000).toISOString().slice(0, 10);
+    // Cenários: 0/4 faturamento normal, 1 estouro parcial (WIP > saldo), 2 contrato 100% faturado, 3 aging > 90 dias.
+    const CEN = [{ burn: 0.4 + (h % 56) / 100, fat: 0.15 + (h % 30) / 100, dias: 12 }, { burn: 1.25, fat: 0.85, dias: 45 }, { burn: 1.12, fat: 1, dias: 64 },
+      { burn: 0.6, fat: 0.3, dias: 130 }, { burn: 0.4 + (h % 56) / 100, fat: 0.15 + (h % 30) / 100, dias: 25 }];
+    const cen = CEN[i % CEN.length];
+    const burn = cen.burn;
+    const fat = Math.round((Number(p.valor_bruto) || 0) * cen.fat / 100) * 100;
+    const dt = new Date(Date.now() - cen.dias * 86400000).toISOString().slice(0, 10);
     db.prepare('UPDATE projetos_peps SET horas_realizadas=?, faturado_acumulado=?, ultimo_faturamento_em=? WHERE id=?').run(Math.round(orcH * burn), fat, dt, p.id);
   }))();
   const catalogo = new Set(CLIENTES.map(c => c.nome));

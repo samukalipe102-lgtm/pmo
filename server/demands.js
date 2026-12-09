@@ -439,12 +439,18 @@ export async function gerarDemanda(servicoId, opts = {}) {
     const vf = 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
     ctx.wip = w;
     ctx.valorBrutoNf = v;
+    const tot = 'R$ ' + (Number(w.totalWip || v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+    const parcial = w.diag === 'parcial';
     if (servicoId === 6) {
-      ctx.historicoNF = `Honorários referentes ao WIP acumulado do PEP ${ctx.pep} (horas apontadas e não faturadas).`;
-      ctx.aberturaCustom = `Obrigado pelo aviso no Teams sobre o WIP do PEP ${ctx.pep} (${vf}, ${w.agingDias} dias em aberto). De acordo: pode emitir a Nota de Honorários do residual conforme a programação abaixo.`;
+      ctx.historicoNF = `Honorários referentes ao WIP acumulado do PEP ${ctx.pep} (horas apontadas e não faturadas)${parcial ? ', limitado ao saldo contratual' : ''}.`;
+      ctx.aberturaCustom = parcial
+        ? `Obrigado pelo aviso no Teams sobre o WIP do PEP ${ctx.pep} (${tot}, ${w.agingDias} dias em aberto). Pode emitir a Nota de Honorários de ${vf}, que é o saldo disponível até o teto do contrato; o excedente segue em e-mail separado de Write Off.`
+        : `Obrigado pelo aviso no Teams sobre o WIP do PEP ${ctx.pep} (${vf}, ${w.agingDias} dias em aberto). Como ainda há saldo contratual disponível, pode emitir a Nota de Honorários de ${vf} conforme a programação abaixo.`;
     } else {
       ctx.tipoBaixaWo = 'WIP não faturável';
-      ctx.aberturaCustom = `Obrigado pelo aviso no Teams sobre o WIP do PEP ${ctx.pep} (${vf}, ${w.agingDias} dias em aberto). Essas horas não serão cobradas do cliente: peço a baixa via Write Off (WIP não faturável). Segue a aprovação.`;
+      ctx.aberturaCustom = parcial
+        ? `Obrigado pelo aviso no Teams sobre o WIP do PEP ${ctx.pep} (${tot}, ${w.agingDias} dias em aberto). O excedente de ${vf} ultrapassa o teto do contrato e não será cobrado: peço a baixa via Write Off (WIP não faturável). Segue a aprovação.`
+        : `Obrigado pelo aviso no Teams sobre o WIP do PEP ${ctx.pep} (${vf}, ${w.agingDias} dias em aberto). ${w.motivo || ''} Peço a baixa via Write Off (WIP não faturável). Segue a aprovação.`;
     }
   }
 

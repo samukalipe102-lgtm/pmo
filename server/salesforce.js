@@ -5,13 +5,13 @@ import { getDb } from './db.js';
 import { ENTIDADES } from './escritorios-oficiais.js';
 import { hashStr, oppIdDe } from './derivados.js';
 import { prestadorPara } from './empresas.js';
+import { parseEscritorio, FILIAIS_OFICIAIS } from './escritorios-oficiais.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
 export const STAGES = ['Identify', 'Assess', 'Propose', 'Interact', 'Won'];
 export const LOS_SF = ['Tax', 'Advisory', 'Assurance'];
 export const OUTCOMES = ['Relationships', 'Competitive Bid', 'Scope Expansion'];
 export const SECTORS = ['Consumer', 'Industrial Products', 'Technology', 'Financial Services', 'Energy, Utilities & Resources', 'Health Industries'];
-const ENTIDADES_SF = ENTIDADES.map(e => e.nome).concat(['PwC Strategy& do Brasil']);
 
 // Catálogo de produtos por LoS (nome do produto no Salesforce + código).
 const PRODUTOS = {
@@ -75,18 +75,55 @@ export function sincronizarContas() {
 // Firmas PwC (Contracting Legal Entity) como Accounts "PwC Organisation", com CNPJ e endereço da matriz
 // (mesma fonte do Prestador da NFS-e: server/empresas.js).
 const FIRMA_0037 = { nome: 'PwC Strategy& do Brasil', cnpj: '19.633.903/0001-75', street: 'Av. Brigadeiro Faria Lima, 3732', city: 'SÃO PAULO - SP', cep: '04538-132' };
+// Praças regionais pré-cadastradas para cada firma (as demais filiais são criadas quando usadas).
+const PRACAS = ['SP', 'Barueri', 'RJ', 'MG', 'PR', 'RS', 'DF', 'Campinas', 'PE'];
+const nomeFirma = (ent, sigla) => { const f = FILIAIS_OFICIAIS.find(x => x.sigla === sigla); return !f || sigla === 'SP' ? ent.nome : `${ent.nome} - Filial ${f.cidade}`; };
+// Garante a Account "PwC Organisation" da firma + filial (CNPJ/endereço = Prestador da NFS-e).
+function garantirContaFirma(ent, sigla) {
+  const db = getDb();
+  const p = prestadorPara(ent.codigo, ent.prefixo + ' ' + sigla);
+  const name = nomeFirma(ent, sigla);
+  db.prepare(`INSERT INTO sf_accounts (name, ultimate_parent, sector, party_type, independence, street, city_state, cep, country, cnpj, criado_em)
+    VALUES (@name,@up,'Professional Services','PwC Organisation','Unrestricted',@street,@city,@cep,'Brazil',@cnpj,@ts)
+    ON CONFLICT(name) DO UPDATE SET party_type='PwC Organisation', independence='Unrestricted', ultimate_parent=excluded.ultimate_parent,
+      street=excluded.street, city_state=excluded.city_state, cep=excluded.cep, cnpj=excluded.cnpj`)
+    .run({ name, up: sigla === 'SP' ? 'PricewaterhouseCoopers Brasil' : ent.nome, street: p.endereco, city: `${p.cidade} - ${p.uf}`, cep: p.cep, cnpj: p.cnpj, ts: nowBR() });
+  return name;
+}
+// Contracting Legal Entity a partir da empresa + escritório (o prefixo do escritório prevalece, como na NFS-e).
+export function entidadeContratante(empresa, escritorio, manterEmpresa) {
+  const esc = parseEscritorio(escritorio);
+  const cod = String(empresa || '').match(/\d{4}/)?.[0];
+  const ent = (manterEmpresa && ENTIDADES.find(e => e.codigo === cod)) || (esc && ENTIDADES.find(e => e.prefixo === esc.prefixo)) || ENTIDADES.find(e => e.codigo === cod) || ENTIDADES.find(e => String(empresa || '').startsWith(e.nome)) || ENTIDADES[0];
+  return garantirContaFirma(ent, esc ? esc.sigla : 'SP');
+}
 export function sincronizarFirmasPwc() {
   const db = getDb();
-  const up = db.prepare(`INSERT INTO sf_accounts (name, ultimate_parent, sector, party_type, independence, street, city_state, cep, country, cnpj, criado_em)
-    VALUES (@name,'PricewaterhouseCoopers Brasil','Professional Services','PwC Organisation','Unrestricted',@street,@city,@cep,'Brazil',@cnpj,@ts)
-    ON CONFLICT(name) DO UPDATE SET party_type='PwC Organisation', independence='Unrestricted', ultimate_parent=excluded.ultimate_parent,
-      street=excluded.street, city_state=excluded.city_state, cep=excluded.cep, cnpj=excluded.cnpj`);
   db.transaction(() => {
-    ENTIDADES.forEach(e => {
-      const p = prestadorPara(e.codigo, e.prefixo + ' SP');
-      up.run({ name: e.nome, street: p.endereco, city: `${String(p.cidade).toUpperCase()} - ${p.uf}`, cep: p.cep, cnpj: p.cnpj, ts: nowBR() });
+    ENTIDADES.forEach(e => PRACAS.forEach(sg => garantirContaFirma(e, sg)));
+    db.prepare(`INSERT INTO sf_accounts (name, ultimate_parent, sector, party_type, independence, street, city_state, cep, country, cnpj, criado_em)
+      VALUES (?, 'PricewaterhouseCoopers Brasil', 'Professional Services', 'PwC Organisation', 'Unrestricted', ?, ?, ?, 'Brazil', ?, ?)
+      ON CONFLICT(name) DO UPDATE SET party_type='PwC Organisation', cnpj=excluded.cnpj, street=excluded.street, city_state=excluded.city_state, cep=excluded.cep`)
+      .run(FIRMA_0037.nome, FIRMA_0037.street, FIRMA_0037.city, FIRMA_0037.cep, FIRMA_0037.cnpj, nowBR());
+  })();
+  // Migração única: oportunidades antigas apontando para a matriz passam para a filial do PEP/Owner.
+  const flag = db.prepare("SELECT valor FROM config WHERE chave='sf_filiais_v1'").get();
+  if (flag) return;
+  const matrizes = new Map(ENTIDADES.map(e => [e.nome, e]));
+  db.transaction(() => {
+    db.prepare('SELECT id, opp_uid, owner, contracting_entity FROM sf_opportunities').all().forEach(o => {
+      if (!matrizes.has(o.contracting_entity)) return;
+      const pep = db.prepare("SELECT empresa, escritorio FROM projetos_peps WHERE opportunity_id=? ORDER BY (tipo='projeto') DESC LIMIT 1").get(o.opp_uid);
+      let nome;
+      if (pep && pep.escritorio) nome = entidadeContratante(pep.empresa, pep.escritorio);
+      else {
+        const ow = db.prepare('SELECT escritorio FROM colaboradores_lideranca WHERE nome=?').get(o.owner);
+        const esc = ow && parseEscritorio(ow.escritorio);
+        nome = esc ? garantirContaFirma(matrizes.get(o.contracting_entity), esc.sigla) : o.contracting_entity;
+      }
+      if (nome !== o.contracting_entity) db.prepare('UPDATE sf_opportunities SET contracting_entity=? WHERE id=?').run(nome, o.id);
     });
-    up.run({ name: FIRMA_0037.nome, street: FIRMA_0037.street, city: FIRMA_0037.city, cep: FIRMA_0037.cep, cnpj: FIRMA_0037.cnpj, ts: nowBR() });
+    db.prepare("INSERT INTO config (chave, valor) VALUES ('sf_filiais_v1', '1') ON CONFLICT(chave) DO UPDATE SET valor='1'").run();
   })();
 }
 
@@ -134,7 +171,6 @@ function seedOportunidades() {
   const db = getDb();
   const lid = db.prepare('SELECT * FROM colaboradores_lideranca').all();
   const pessoa = (n) => lid.find(x => x.nome === n);
-  const entNome = (cod) => (ENTIDADES.find(e => e.codigo === cod) || ENTIDADES[0]).nome;
   db.transaction(() => {
     // 1) Oportunidades GANHAS = projetos já abertos (mesmo Opportunity ID do PEP).
     db.prepare("SELECT * FROM projetos_peps WHERE tipo='projeto' AND opportunity_id IS NOT NULL").all().forEach(p => {
@@ -144,7 +180,7 @@ function seedOportunidades() {
       inserirOpp({ opp_uid: p.opportunity_id, name: p.nome_projeto || p.cliente, account_id: acc.id, lead: p.socio, owner: p.gerente, los, amount: p.valor_bruto,
         stage: 'Won', outcome_reason: OUTCOMES[hashStr(p.codigo + 'o') % 3], win_probability: 100, close_date: isoDe(p.vigencia_inicio),
         delivery_start: isoDe(p.vigencia_inicio), delivery_end: isoDe(p.vigencia_fim), acceptance_status: 'Approved', record_type: 'Closed Opportunity',
-        contracting_entity: entNome(p.empresa) },
+        contracting_entity: entidadeContratante(p.empresa, p.escritorio) },
       [{ name: pr[0], code: pr[1], amount: p.valor_bruto }], [{ member: p.gerente, role: 'Engagement Team Member' }, { member: p.socio, role: 'Opportunity Lead' }]);
     });
     // 2) Pipeline: clientes sem projeto, líderes da base oficial (par Sócio/Gerente por LoS).
@@ -162,23 +198,23 @@ function seedOportunidades() {
       inserirOpp({ opp_uid: oppIdDe(c.nome + '|sf'), name: `${c.nome.split(' ')[0]} - ${pr[0].split(' - ').slice(-1)[0]} 2027`, account_id: acc.id,
         lead: s.nome, owner: g.nome, los, amount, stage, win_probability: probDe(stage), close_date: new Date(2026, 11, 15 + i).toISOString().slice(0, 10),
         delivery_start: ini.toISOString().slice(0, 10), delivery_end: new Date(ini.getFullYear(), ini.getMonth() + 6, 0).toISOString().slice(0, 10),
-        acceptance_status: 'Pending', record_type: 'Open Opportunity', contracting_entity: entNome(({ Tax: '0008', Assurance: '0001', Advisory: '0005' })[los]) },
+        acceptance_status: 'Pending', record_type: 'Open Opportunity', contracting_entity: entidadeContratante(({ Tax: '0008', Assurance: '0001', Advisory: '0005' })[los], g.escritorio, true) },
       [{ name: pr[0], code: pr[1], amount }], [{ member: g.nome, role: 'Engagement Team Member' }]);
     });
     // 3) Exemplos de referência do ambiente Approvals.
     const ex = [
       { acc: ['Salesforce Tecnologia Ltda.', { sector: 'Technology', ultimate_parent: 'Salesforce, Inc.', street: 'Av. das Nações Unidas, 14171 - Vila Gertrudes', city_state: 'SÃO PAULO - SP', cep: '04794-000' }],
         uid: '006Vl00001Q0ZuMIAV', name: 'Salesforce - ERP Migration to Workday', g: 'Renata Oliveira', s: 'Ana Beatriz Moraes', los: 'Advisory', amount: 1250000, stage: 'Won', outcome: 'Competitive Bid',
-        ds: '2026-09-01', de: '2027-06-30', ent: entNome('0005'), prod: ['ADVISORY - CONSULTING - ERP TRANSFORMATION', 'C410'] },
+        ds: '2026-09-01', de: '2027-06-30', ent: () => entidadeContratante('0005', 'PWCAC Barueri'), prod: ['ADVISORY - CONSULTING - ERP TRANSFORMATION', 'C410'] },
       { acc: ['Inpasa Agroindustrial S.A.', { sector: 'Industrial Products', ultimate_parent: 'Inpasa', street: 'Rodovia BR-163, s/n - Distrito Industrial', city_state: 'SINOP - MT', cep: '78550-000' }],
         uid: '006Vl00001UtxAXIAZ', name: 'Inpasa - Análise TP Substância 2026', g: 'Matheus Pires', s: 'Ricardo Mendes', los: 'Tax', amount: 480000, stage: 'Won', outcome: 'Relationships',
-        ds: '2026-10-01', de: '2027-03-31', ent: entNome('0008'), prod: ['TAX - TP - VALUE CHAIN TRANSFORMATION - VCT', 'T629'] }
+        ds: '2026-10-01', de: '2027-03-31', ent: () => entidadeContratante('0008', 'PWCSC MG'), prod: ['TAX - TP - VALUE CHAIN TRANSFORMATION - VCT', 'T629'] }
     ];
     ex.forEach(e => {
       const acc = contaPorNome(e.acc[0], e.acc[1]);
       if (!pessoa(e.g) || !pessoa(e.s)) return;
       inserirOpp({ opp_uid: e.uid, name: e.name, account_id: acc.id, lead: e.s, owner: e.g, los: e.los, amount: e.amount, stage: e.stage, outcome_reason: e.outcome,
-        win_probability: 100, close_date: e.ds, delivery_start: e.ds, delivery_end: e.de, acceptance_status: 'Approved', record_type: 'Closed Opportunity', contracting_entity: e.ent, strategic: 'Yes' },
+        win_probability: 100, close_date: e.ds, delivery_start: e.ds, delivery_end: e.de, acceptance_status: 'Approved', record_type: 'Closed Opportunity', contracting_entity: e.ent(), strategic: 'Yes' },
       [{ name: e.prod[0], code: e.prod[1], amount: e.amount }], [{ member: e.g, role: 'Engagement Team Member' }, { member: e.s, role: 'Opportunity Lead' }]);
     });
   })();
@@ -192,7 +228,7 @@ export function registrarOppDaDemanda(ctx, servicoId) {
     const acc = contaPorNome(ctx.cliente, { sector: setorDe(ctx.industriaDesc), ultimate_parent: ctx.grupoEconomico, cnpj: ctx.cnpj, city_state: ctx.municipioPagador ? String(ctx.municipioPagador).toUpperCase() : null });
     const los = losSf(ctx.los);
     const stage = servicoId === 2 ? 'Won' : 'Propose';
-    const ent = (ENTIDADES.find(e => String(ctx.empresaContratada || '').startsWith(e.codigo)) || {}).nome || ctx.empresaContratada;
+    const ent = entidadeContratante(ctx.empresaContratada, ctx.escritorio);
     const p = ctx.pricing || {};
     inserirOpp({ opp_uid: ctx.opportunityId, name: ctx.oppName || ctx.nomeProjeto || ctx.cliente, account_id: acc.id, lead: ctx.socio, owner: ctx.gerente, los,
       amount: Number(ctx.valorProposta) || 0, stage, outcome_reason: stage === 'Won' ? 'Relationships' : null, win_probability: probDe(stage),
@@ -249,7 +285,7 @@ export function getConta(id) {
 }
 export function opcoes() {
   const lid = getDb().prepare('SELECT nome, cargo FROM colaboradores_lideranca ORDER BY nome').all();
-  return { stages: STAGES, los: LOS_SF, outcomes: OUTCOMES, sectors: SECTORS, entidades: ENTIDADES_SF,
+  return { stages: STAGES, los: LOS_SF, outcomes: OUTCOMES, sectors: SECTORS, entidades: getDb().prepare("SELECT name FROM sf_accounts WHERE party_type='PwC Organisation' ORDER BY name").all().map(r => r.name),
     socios: lid.filter(x => x.cargo === 'Sócio').map(x => x.nome), gerentes: lid.filter(x => x.cargo === 'Gerente').map(x => x.nome),
     contas: getDb().prepare("SELECT id, name FROM sf_accounts WHERE COALESCE(party_type,'')<>'PwC Organisation' ORDER BY name").all() };
 }

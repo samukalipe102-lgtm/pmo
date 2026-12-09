@@ -166,3 +166,7 @@
 #content .ep-tbl.ep-res th.ep-res-lb { background: #F7941D; color: #FFFFFF; text-align: left; font-weight: bold; border-bottom: 1px solid rgba(255,255,255,.4); width: 220px; }
 #content .ep-tbl.ep-res tbody tr:last-child th.ep-res-lb { background: #D04A02; }
 #content .ep-gov-alert { background: #FDECEA; border: 1.5px solid #E0301E; color: #9B1C10; padding: 8px 10px; margin: 4px 0 10px; border-radius: 4px !important; }
+#content .ep-root .ep-margens input.ep-meta-lock { background: #F3F4F6 !important; color: #4B4B4B; cursor: not-allowed; border: 1px solid #D1D5DB; text-align: right; width: 90px; }
+#content .ep-margens td[title] { cursor: not-allowed; white-space: nowrap; }
+#content .ep-lock { margin-right: 4px; }
+#content .ep-gov-alert.warn { background: #FFF5E5; border-color: #F7941D; color: #7A3300; }

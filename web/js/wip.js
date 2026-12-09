@@ -25,24 +25,25 @@
     wrap.appendChild(el('div', { class: 'wip-sub', text: 'Tela de consulta e governança: faturamento e Write-Off só são abertos a partir da solicitação formal do Sócio/Gerente.' }));
 
     // Consulta + governança: o PMO não abre chamado por conta própria — notifica o Gerente no Teams.
+    const BADGE = { faturar: 'ok', wo: 'bad', parcial: 'warn', nenhuma: 'none' };
+    const badge = (g) => el('span', { class: 'wip-badge ' + (BADGE[g.acao] || 'none'), title: g.motivo, text: g.rotulo });
     function notificar(r) {
-      const sug = r.agingDias > 90 ? 'wo' : 'faturar';
-      const m = UI.makeModal({ title: 'Notificar via Teams — ' + r.codigo, width: 560 });
-      const acao = el('select', { 'data-k': 'acao' }, [el('option', { value: 'faturar', text: 'Faturamento do residual (06)' }), el('option', { value: 'wo', text: 'Write-Off de WIP (08)' })]);
-      acao.value = sug;
-      const txt = el('textarea', { 'data-k': 'mensagem', style: 'width:100%; height:90px;' });
-      const montarTexto = () => { txt.value = `Olá ${String(r.gerente || '').split(' ')[0]}, o PEP ${r.codigo} (${r.cliente}) tem ${brl(r.saldoWip)} de WIP não faturado há ${r.agingDias} dias (${r.faixa}). Sugestão do PMO: ${acao.options[acao.selectedIndex].text}. Pode me enviar a solicitação formal por e-mail para eu abrir o chamado?`; };
-      acao.addEventListener('change', montarTexto); montarTexto();
-      m.body.appendChild(el('div', { html: '<b>Para:</b> ' + (r.gerente || r.socio) + ' (Gerente do PEP) • <b>Sócio:</b> ' + (r.socio || '—') }));
-      m.body.appendChild(el('div', { style: 'margin:8px 0 2px; font-weight:bold;', text: 'Ação sugerida:' })); m.body.appendChild(acao);
+      const g = r.diagnostico;
+      const m = UI.makeModal({ title: 'Notificar Sócio e Gerente via Teams — ' + r.codigo, width: 600 });
+      const txt = el('textarea', { 'data-k': 'mensagem', style: 'width:100%; height:110px;' });
+      m.body.appendChild(el('div', { html: '<b>Para:</b> ' + (r.gerente || r.socio) + ' (Gerente do PEP)' + (r.socio && r.socio !== r.gerente ? ' • <b>Sócio:</b> ' + r.socio : '') }));
+      m.body.appendChild(el('div', { style: 'margin:8px 0 2px; font-weight:bold;', text: 'Ação necessária (diagnóstico automático):' }));
+      m.body.appendChild(el('div', {}, [badge(g), el('span', { class: 'wip-motivo', text: ' ' + g.motivo })]));
       m.body.appendChild(el('div', { style: 'margin:8px 0 2px; font-weight:bold;', text: 'Mensagem no Teams:' })); m.body.appendChild(txt);
-      m.body.appendChild(el('div', { style: 'margin-top:6px; color:#555;', text: 'O Gerente responde no chat do Teams e envia a demanda formal por e-mail para a sua caixa; o chamado é aberto a partir desse e-mail.' }));
+      txt.value = 'Carregando...';
+      API.get('/api/governanca/wip/' + encodeURIComponent(r.codigo) + '/texto').then(t => { txt.value = t.texto; }).catch(() => { txt.value = ''; });
+      m.body.appendChild(el('div', { style: 'margin-top:6px; color:#555;', text: 'O Gerente responde no chat e envia a demanda formal (' + (g.servicos.map(x => x === 6 ? '06. Faturamento' : '08. Write-Off').join(' + ')) + ') por e-mail para a sua caixa; o chamado é aberto a partir desse e-mail.' }));
       m.foot.appendChild(el('div'));
       m.foot.appendChild(el('div', { class: 'btn-row' }, [
         el('button', { class: 'btn btn-classic', 'data-act': 'enviar-teams', html: UI.icoCheck() + 'Enviar no Teams', onclick: async () => {
           try {
-            const out = await API.post('/api/governanca/wip/' + encodeURIComponent(r.codigo) + '/notificar', { acao: acao.value, mensagem: txt.value });
-            m.close(); toast('Notificação enviada a ' + out.destinatario + ' no Teams.', 'ok');
+            const out = await API.post('/api/governanca/wip/' + encodeURIComponent(r.codigo) + '/notificar', { mensagem: txt.value });
+            m.close(); toast('Notificação enviada a ' + out.destinatario + (out.socio ? ' e ' + out.socio : '') + ' no Teams.', 'ok');
             setTimeout(recarregar, 300); setTimeout(recarregar, 6000);
           } catch (e) { toast('Erro: ' + e.message, 'err'); }
         } }),
@@ -62,16 +63,18 @@
         .sort((a, b) => b.agingDias - a.agingDias);
       area.innerHTML = '';
       const t = el('table', { class: 'grid wip-grid' });
-      t.appendChild(el('tr', {}, ['PEP', 'Cliente', 'Sócio / Gerente', 'Horas apontadas', 'Taxa média', 'Valor apontado', 'Faturado', 'WO WIP', 'Saldo WIP', 'Aging', 'Faixa', 'Notificação', 'Ações'].map(h => el('th', { text: h }))));
-      if (!f.length) t.appendChild(el('tr', {}, [el('td', { colspan: '13', text: 'Nenhum PEP para os filtros.' })]));
+      t.appendChild(el('tr', {}, ['Código PEP', 'Cliente', 'Sócio / Gerente', 'Valor Contrato', 'Já Faturado', 'Saldo a Faturar', 'Saldo WIP Acumulado', 'Aging (dias)', 'Ação Necessária', 'Notificação', 'Ações'].map(h => el('th', { text: h }))));
+      if (!f.length) t.appendChild(el('tr', {}, [el('td', { colspan: '11', text: 'Nenhum PEP para os filtros.' })]));
       f.forEach(r => t.appendChild(el('tr', { class: r.critico ? 'wip-crit' : '', 'data-pep': r.codigo }, [
         el('td', { text: r.codigo + (r.preProjeto ? ' (Pré-Projeto)' : '') }), el('td', { text: r.cliente }), el('td', { text: r.socio + ' / ' + r.gerente }),
-        el('td', { class: 'num', text: String(r.horasApontadas) + (r.fonteHoras === 'estimado' ? '*' : '') }), el('td', { class: 'num', text: brl(r.taxaMedia) }),
-        el('td', { class: 'num', text: brl(r.valorApontado) }), el('td', { class: 'num', text: brl(r.faturado) }), el('td', { class: 'num', text: brl(r.woWip) }),
-        el('td', { class: 'num b', text: brl(r.saldoWip) }), el('td', { class: 'num', text: r.saldoWip > 0 ? r.agingDias + ' d' : '—' }), el('td', { class: 'faixa', text: r.faixa }),
+        el('td', { class: 'num', text: brl(r.valorContrato) }), el('td', { class: 'num', text: brl(r.faturado) }),
+        el('td', { class: 'num' + (r.saldoFaturar <= 0 ? ' neg' : ''), text: brl(r.saldoFaturar) }),
+        el('td', { class: 'num b', title: r.horasApontadas + 'h apontadas' + (r.fonteHoras === 'estimado' ? ' (estimado)' : '') + ' × ' + brl(r.taxaMedia) + (r.woWip ? ' − WO ' + brl(r.woWip) : ''), text: brl(r.saldoWip) }),
+        el('td', { class: 'num faixa', title: r.faixa, text: r.saldoWip > 0 ? String(r.agingDias) : '—' }),
+        el('td', { class: 'acao', 'data-k': 'acao', 'data-acao': r.diagnostico.acao }, [badge(r.diagnostico), el('div', { class: 'wip-motivo', text: r.diagnostico.motivo })]),
         el('td', { class: 'notif', 'data-k': 'notif', text: statusNot(r.notificacao) }),
         el('td', {}, r.saldoWip > 0 ? [
-          el('button', { class: 'btn', 'data-act': 'notificar', text: '💬 Notificar via Teams', onclick: () => notificar(r) }),
+          el('button', { class: 'btn', 'data-act': 'notificar', text: '💬 Notificar Sócio e Gerente via Teams', onclick: () => notificar(r) }),
           r.notificacao ? el('button', { class: 'btn', 'data-act': 'ver-teams', text: 'Abrir chat', onclick: () => App.navigate('teams', { chatId: r.notificacao.chat_id }) }) : null
         ] : [])
       ])));

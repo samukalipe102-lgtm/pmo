@@ -1001,3 +1001,11 @@ html body #content .cd-content button.cd-enviar-pdf, html body #content .cd-cont
 #content table.wip-grid tr.wip-crit td { color: #C00000; }
 #content table.wip-grid tr.wip-crit td.faixa { font-weight: bold; background: #FDECEA; }
 #content table.wip-grid button { margin-right: 4px; }
+#content .wip-badge, .modal .wip-badge { display: inline-block; padding: 1px 8px; font-weight: bold; color: #FFF; white-space: nowrap; }
+#content .wip-badge.ok, .modal .wip-badge.ok { background: #1E7E34; }
+#content .wip-badge.bad, .modal .wip-badge.bad { background: #C4314B; }
+#content .wip-badge.warn, .modal .wip-badge.warn { background: #D98E04; }
+#content .wip-badge.none { background: #9AA0A6; }
+#content .wip-motivo, .modal .wip-motivo { color: #555; font-size: 10px !important; }
+#content table.wip-grid td.neg { color: #C00000; font-weight: bold; }
+#content table.wip-grid td.acao { white-space: normal; min-width: 190px; }
