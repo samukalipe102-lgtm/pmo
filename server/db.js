@@ -54,7 +54,7 @@ function migrate() {
     ['independence_status', 'TEXT'], ['exige_po', 'INTEGER'], ['numero_po_padrao', 'TEXT']
   ]);
   // projetos_peps: Pré-Projeto (código provisório) e Write-Off de WIP aprovado
-  addCols('projetos_peps', [['pre_projeto', 'INTEGER DEFAULT 0'], ['horas_limite', 'REAL'], ['wo_wip_acumulado', 'REAL'], ['ultimo_faturamento_em', 'TEXT']]);
+  addCols('projetos_peps', [['pre_projeto', 'INTEGER DEFAULT 0'], ['horas_limite', 'REAL'], ['wo_wip_acumulado', 'REAL'], ['ultimo_faturamento_em', 'TEXT'], ['aditivo_acumulado', 'REAL']]);
   // demandas_recebidas: guarda o OPP Line Item e o vínculo numérico ao Projeto/PEP real.
   addCols('demandas_recebidas', [['opp_line_item', 'TEXT'], ['projeto_pep_id', 'INTEGER']]);
   // chat_mensagens: flag de leitura (para badge de não lidas).

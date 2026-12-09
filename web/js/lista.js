@@ -383,6 +383,21 @@
           el('b', { text: (cmp.temRi ? '✔ ' : '') + 'E-mail de Aprovação de Risk & Independence (R&I) * ' }),
           el('span', { text: 'Cliente ' + cmp.cliente.independence + '. ' }), cmp.temRi ? null : fi]));
       }
+      if (cmp.exigeOverrun) {
+        const fo = el('input', { type: 'file', accept: '.pdf,.docx,.doc,.msg,.eml', multiple: 'multiple', 'data-act': 'overrun-file' });
+        fo.addEventListener('change', async () => {
+          for (const f of Array.from(fo.files || [])) {
+            try {
+              const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
+              await API.post('/api/chamados/' + protocolo + '/anexos', { nome: f.name, base64: b64, origem: 'overrun' });
+            } catch (e) { toast('Erro: ' + e.message, 'err'); }
+          }
+          toast('Comprovante de overrun anexado.', 'ok'); carregarCompliance();
+        });
+        govBox.appendChild(el('div', { class: 'cd-gov-err' + (cmp.temOverrun ? ' ok' : ''), 'data-k': 'overrunBox' }, [
+          el('b', { text: (cmp.temOverrun ? '✔ ' : '⛔ ') + 'Anexo Comprobatório de Overrun (' + cmp.overrunTipo + ') * ' }),
+          el('div', { text: 'Proposta aditiva assinada, SOW complementar ou e-mail de aceite formal do cliente (.pdf, .docx, .msg, .eml).' }), fo]));
+      }
       if (cmp.servicoId === 6 && cmp.exigePo) {
         const po = el('input', { type: 'text', 'data-k': 'numeroPO', value: cmp.po || cmp.poPadrao || '', style: 'width:220px;' });
         extra.numeroPO = po;

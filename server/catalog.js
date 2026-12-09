@@ -174,7 +174,14 @@ export const SERVICES = [
       { key: 'novoOrcamento', label: 'Novo Orçamento / Detalhe', type: 'text', group: 'Informações do Projeto', hidden: true },
       // Informações Complementares (o aviso do Fechamento Fiscal aparece em negrito logo abaixo)
       { key: 'observacoes', label: 'Observações', type: 'textarea', group: 'Informações Complementares' },
-      { key: 'subtipo', label: 'Subtipo da Alteração', type: 'select', required: true, options: ['Alteração Cadastral', 'Redistribuição de Horas'], help: 'Escolha "Redistribuição de Horas" para remanejamento de horas por categoria a pedido do cliente.', group: 'Informações Complementares' }
+      { key: 'subtipo', label: 'Subtipo da Alteração', type: 'select', required: true, options: ['Alteração Cadastral', 'Redistribuição de Horas', 'Aditivo Contratual / Overrun'], help: 'Escolha "Redistribuição de Horas" para remanejamento de horas por categoria a pedido do cliente, ou "Aditivo Contratual / Overrun" para aumento de escopo, reajuste de honorários ou estouro de horas.', group: 'Informações Complementares' },
+      // Aditivo Contratual / Overrun (preencher quando o subtipo for "Aditivo Contratual / Overrun")
+      { key: 'formalizacaoOverrun', label: 'Formalização do Overrun', type: 'select', options: ['Selecione uma Opção', 'Aditivo Contratual', 'Aceite Formal Cliente'], group: 'Aditivo Contratual / Overrun', help: 'Obrigatório anexar o comprovante (proposta aditiva assinada, SOW complementar ou e-mail de aceite formal do cliente) antes de concluir.' },
+      { key: 'valorAditivo', label: 'Valor Aditivado (Overrun / Escopo Adicional)', type: 'money', group: 'Aditivo Contratual / Overrun' },
+      { key: 'horasAdicionais', label: 'Horas Adicionais', type: 'text', group: 'Aditivo Contratual / Overrun' },
+      { key: 'parcelasAditivo', label: 'Quantidade de Parcelas do Aditivo', type: 'text', group: 'Aditivo Contratual / Overrun' },
+      { key: 'emissaoParcelaAditivo', label: 'Emissão da 1ª Parcela do Aditivo', type: 'date', group: 'Aditivo Contratual / Overrun' },
+      { key: 'justificativaAditivo', label: 'Justificativa do Aditivo', type: 'textarea', group: 'Aditivo Contratual / Overrun' }
     ],
     alerta: 'Atenção: mensalmente, durante o Fechamento Fiscal, o sistema permanece fechado para alterações. O sistema reabrirá por volta do 5º dia útil do mês sequente.'
   },
@@ -210,6 +217,7 @@ export const SERVICES = [
       { key: 'tipoCobranca', label: 'Tipo de Cobrança', type: 'select', options: ['Selecione uma Opção', 'Honorários', 'Reembolso', 'Misto'], group: 'Informações de Faturamento', w: '195px' },
       { key: 'tipoFatura', label: 'Tipo de Fatura', type: 'select', options: ['Selecione uma Opção', 'Nota de Honorários', 'Fatura Complementar'], group: 'Informações de Faturamento', w: '195px' },
       { key: 'cobrancaOverrun', label: 'Cobrança de Overrun', type: 'select', options: ['Selecione uma Opção', 'Sim', 'Não'], group: 'Informações de Faturamento', w: '195px' },
+      { key: 'formalizacaoOverrun', label: 'Formalização do Overrun', type: 'select', options: ['Selecione uma Opção', 'Aditivo Contratual', 'Aceite Formal Cliente'], group: 'Informações de Faturamento', w: '230px', help: 'Com cobrança de overrun, anexe o comprovante (aditivo assinado ou aceite formal do cliente) antes de concluir.' },
       { key: 'subtipoPep', label: 'Subtipo do Pep', type: 'lookup', lookupTipo: 'peps', group: 'Informações de Faturamento', w: '610px' },
       // Informações de Novo Faturamento ou Reemissão
       { key: 'reemissao', label: 'Essa emissão é um novo faturamento ou uma reemissão de NF cancelada ou a cancelar?', type: 'select', required: true, options: ['Selecione uma Opção', 'Novo faturamento', 'Reemissão de NF cancelada', 'Reemissão de NF a cancelar'], group: 'Informações de Novo Faturamento ou Reemissão', w: '440px' },

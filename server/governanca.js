@@ -75,6 +75,10 @@ export function validarPricing(d) {
     if (Array.isArray(d.parcelas) && d.parcelas.length) p.push('Pré-Projeto: faturamento bloqueado até a oportunidade ficar Won / Approved (remova as parcelas).');
   }
   const em = Number(d.margemEngajamentoPct);
+  if (/^(Aditivo Contratual|Aceite Formal Cliente)$/.test(d.overrun || '')) {
+    if (!(Array.isArray(d.overrunAnexos) && d.overrunAnexos.some(a => !a.gerado))) p.push(`Overrun por ${d.overrun}: anexe o comprovante assinado (proposta aditiva, SOW complementar ou e-mail de aceite formal do cliente) — o Termo gerado pelo sistema não substitui o comprovante.`);
+    if (!(num(d.overrunValorOriginal) > 0)) p.push('Overrun: informe o Valor original do contrato para gerar o Termo de Aditivo.');
+  }
   const semAnexo = !(Array.isArray(d.alcadaAnexos) && d.alcadaAnexos.length);
   if (isFinite(em) && d.margemEngajamentoPct != null && semAnexo) {
     const emTxt = em.toFixed(2).replace('.', ',');
@@ -105,7 +109,8 @@ export function carregarWip() {
   });
   return carregarPeps().filter(x => x.tipoPep !== 'Projeto' && x.situacaoPmo !== 'ENCERRADO' && raw[x.codigo] && raw[x.codigo].situacao === 'Ativo').map(x => {
     const r = raw[x.codigo];
-    const taxa = x.horasOrcadas > 0 ? x.orcamento / x.horasOrcadas : 0;
+    // Taxa média pelo contrato original: o aditivo amplia o teto (saldo a faturar), não reprecifica as horas já apontadas.
+    const taxa = x.horasOrcadas > 0 ? Math.max(0, x.orcamento - (Number(r.aditivo_acumulado) || 0)) / x.horasOrcadas : 0;
     const apontado = r2(x.horasRealiz * taxa);
     const wo = r2(r.wo_wip_acumulado || 0);
     const wip = r2(Math.max(0, apontado - x.faturado - wo));
@@ -114,7 +119,7 @@ export function carregarWip() {
     const saldoFaturar = r2(x.orcamento - x.faturado);
     const pr = r.pricing_tool_id ? db.prepare('SELECT data FROM pricing WHERE id=?').get(r.pricing_tool_id) : null;
     const dPr = pr ? safe(pr.data) : {};
-    const aceite = dPr.overrun === 'Aceite Formal Cliente' || dPr.overrun === 'Aditivo Contratual' && Array.isArray(dPr.overrunAnexos) && dPr.overrunAnexos.length > 0;
+    const aceite = (Number(r.aditivo_acumulado) || 0) > 0 || dPr.overrun === 'Aceite Formal Cliente' || dPr.overrun === 'Aditivo Contratual' && Array.isArray(dPr.overrunAnexos) && dPr.overrunAnexos.length > 0;
     const diag = diagnosticoWip({ wip, saldoFaturar, dias, aceite });
     return { valorContrato: x.orcamento, saldoFaturar, aceiteCobranca: aceite, diagnostico: diag, codigo: x.codigo, projetoPai: x.projetoPai, cliente: x.cliente, bp: x.bp, socio: x.socio, gerente: x.gerente, empresa: x.empresa, escritorio: x.escritorio,
       horasApontadas: x.horasRealiz, horasOrcadas: x.horasOrcadas, taxaMedia: r2(taxa), valorApontado: apontado, faturado: x.faturado, woWip: wo, saldoWip: wip,
@@ -208,8 +213,29 @@ export function complianceChamado(ch) {
     if (out.prazo.expirado) out.alertas.push(`Prazo fiscal de cancelamento expirado (emissão ${out.prazo.emissao}; limite ${out.prazo.limite}). O pedido será convertido para Substituição / Nota de Crédito com justificativa formal obrigatória.`);
   }
   if (ch.servico_id === 10) validarCce(f).forEach(e => out.bloqueios.push(e));
+  // Overrun / Aditivo Contratual: comprovante obrigatório (05 subtipo Aditivo; 06 com cobrança de overrun)
+  const ov = overrunDoChamado(ch, f, dPr);
+  if (ov.exige) {
+    out.exigeOverrun = true; out.temOverrun = ov.temAnexo; out.overrunTipo = ov.tipo;
+    if (!ov.temAnexo) out.bloqueios.push(`${ov.tipo}: anexe o comprovante (proposta aditiva assinada, SOW complementar ou e-mail de aceite formal do cliente) para concluir.`);
+    if (ch.servico_id === 5) {
+      if (!ov.formalizado) out.bloqueios.push('Selecione a Formalização do Overrun (Aditivo Contratual ou Aceite Formal Cliente).');
+      if (!(num(f.valorAditivo) > 0)) out.bloqueios.push('Informe o Valor Aditivado (Overrun / Escopo Adicional).');
+      if (!String(f.justificativaAditivo || '').trim()) out.bloqueios.push('Informe a Justificativa do Aditivo.');
+    }
+  }
   if (ch.servico_id === 11) pendenciasEncerramento(f.elementoCustoPep || f.codigoPep || f.numeroPep).forEach(e => out.bloqueios.push(e));
   return out;
+}
+
+const num = (v) => { if (typeof v === 'number') return v; const s = String(v == null ? '' : v).replace(/[^\d,.-]/g, ''); return parseFloat(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) || 0; };
+export const ehAditivo = (f) => /aditivo|overrun/i.test(String(f.subtipo || ''));
+export function overrunDoChamado(ch, f, dPr = {}) {
+  const formalizado = ['Aditivo Contratual', 'Aceite Formal Cliente'].includes(f.formalizacaoOverrun);
+  const exige = (ch.servico_id === 5 && ehAditivo(f)) || (ch.servico_id === 6 && (f.cobrancaOverrun === 'Sim' || formalizado));
+  const anexoChamado = !!getDb().prepare("SELECT 1 FROM anexos WHERE protocolo=? AND origem='overrun'").get(ch.protocolo);
+  // O comprovante precisa estar no próprio chamado (05 ou 06): anexos de outra Pricing/chamado do mesmo cliente não valem.
+  return { exige, formalizado, tipo: formalizado ? f.formalizacaoOverrun : 'Overrun / Aditivo Contratual', temAnexo: anexoChamado };
 }
 
 // ---------------- E-mail de retorno padronizado ----------------

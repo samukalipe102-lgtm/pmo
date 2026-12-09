@@ -724,7 +724,9 @@
           } })
         ]));
       }
-      reqs.push({ sec: 2, lb: 'Anexo Comprobatório de Overrun (Aditivo Contratual / Aceite Formal do Cliente)', ok: () => d.overrunAnexos.length > 0, w: box });
+      reqs.push({ sec: 2, lb: 'Anexo Comprobatório de Overrun (proposta aditiva assinada, SOW complementar ou e-mail de aceite formal do cliente)', ok: () => d.overrunAnexos.some(x => !x.gerado), w: box });
+      reqs.push({ sec: 2, lb: 'Overrun: Valor original do contrato (R$)', ok: () => num(d.overrunValorOriginal) > 0, w: null });
+      if (!d.overrunAnexos.some(x => !x.gerado)) box.insertBefore(el('div', { class: 'ep-gov-alert', 'data-k': 'overrunTrava', text: '⛔ Envio bloqueado: anexe o comprovante assinado (o Termo gerado pelo sistema não substitui o aceite do cliente).' }), box.children[1]);
       return box;
     }
 

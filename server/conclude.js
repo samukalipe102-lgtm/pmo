@@ -12,6 +12,8 @@ import { prestadorPara } from './empresas.js';
 import { parseEscritorio, entidadeDaEmpresa } from './escritorios-oficiais.js';
 import { completarComCliente, tomadorNfse } from './cliente-cadastro.js';
 import * as GOV from './governanca.js';
+import { partesDoTermo } from './termo-aditivo.js';
+import { gerarTermoAditivoPdf } from './pdf/termo-aditivo.js';
 import { planejarRedistribuicao, aplicarNoHorasJson, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME, CATEGORIAS_PRICING } from './redistribuicao.js';
 import { aplicarStatusCascata } from './sap.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
@@ -257,6 +259,12 @@ export async function concluirChamado(protocolo, opts = {}) {
     const pend = GOV.pendenciasEncerramento(f.elementoCustoPep || f.codigoPep || f.numeroPep);
     if (pend.length) throw bloqueio('Encerramento bloqueado — pendências do PEP: ' + pend.join(' | '));
   }
+  // Overrun / Aditivo Contratual: comprovante e dados obrigatórios (05 subtipo Aditivo; 06 com cobrança de overrun).
+  if (ch.servico_id === 5 || ch.servico_id === 6) {
+    const cmpOv = GOV.complianceChamado(ch);
+    const ovBloq = cmpOv.exigeOverrun ? cmpOv.bloqueios.filter(b => /Overrun|Aditivo|comprovante/i.test(b)) : [];
+    if (ovBloq.length) throw bloqueio(ovBloq.join(' '));
+  }
   let prazoNf = null;
   if (ch.servico_id === 9) {
     prazoNf = GOV.prazoCancelamento(f.dataEmissaoNf);
@@ -492,7 +500,11 @@ export async function concluirChamado(protocolo, opts = {}) {
   // ---- Alteração (05) — Redistribuição de Horas ----
   // Atualiza o horas_json da Pricing Tool do PEP, gera a planilha .xlsx de prova (3 abas)
   // e o PDF espelho da Pricing já atualizada. Ambos entram como anexos (auditoria).
-  if (ch.servico_id === 5 && ehRedistribuicao(f)) {
+  if (ch.servico_id === 5 && GOV.ehAditivo(f)) {
+    const ad = await aplicarAditivo(protocolo, f);
+    Object.assign(resultado, ad.resultado);
+    anexos.push(ad.anexo);
+  } else if (ch.servico_id === 5 && ehRedistribuicao(f)) {
     const evid = await processarRedistribuicao(protocolo, f, resultado);
     evid.anexos.forEach(a => anexos.push(a));
   }
@@ -517,6 +529,66 @@ export function initConclude(userDataPath) {
   dataDir = userDataPath || path.join(process.cwd(), 'data');
   fs.mkdirSync(path.join(dataDir, 'pdfs'), { recursive: true });
 }
+// ---- Aditivo Contratual / Overrun (05): novo teto do contrato, parcelas do aditivo e Termo em PDF ----
+const numBR = (v) => { if (typeof v === 'number') return v; const s = String(v == null ? '' : v).replace(/[^\d,.-]/g, ''); return parseFloat(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) || 0; };
+const r2c = (v) => Math.round((Number(v) || 0) * 100) / 100;
+const addDiasIso = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+async function aplicarAditivo(protocolo, f) {
+  const db = getDb();
+  const alvo = resolverPepAlvo(f.pep || f.codigoPep || f.numeroPep || f.numeroProjeto, 'Ativo');
+  if (!alvo) throw Object.assign(new Error('Aditivo: PEP ativo não encontrado para atualizar o teto do contrato.'), { status: 400 });
+  const base = String(alvo.codigo).split(/-[BI]\./)[0];
+  const valorAditivo = r2c(numBR(f.valorAditivo));
+  const valorOriginal = r2c(Number(alvo.valor_bruto) || 0);
+  const novoValor = r2c(valorOriginal + valorAditivo);
+  const horasAdic = numBR(f.horasAdicionais);
+  // Teto contratual: PEP e projeto raiz recebem o valor aditivado.
+  db.prepare('UPDATE projetos_peps SET valor_bruto=COALESCE(valor_bruto,0)+?, aditivo_acumulado=COALESCE(aditivo_acumulado,0)+? WHERE codigo IN (?, ?)').run(valorAditivo, valorAditivo, alvo.codigo, base);
+  // Cronograma: parcelas do aditivo na Pricing Tool do PEP.
+  const pr = alvo.pricing_tool_id ? db.prepare('SELECT * FROM pricing WHERE id=?').get(alvo.pricing_tool_id) : null;
+  const d = pr ? JSON.parse(pr.data || '{}') : {};
+  const parcelasAntes = Array.isArray(d.parcelas) ? d.parcelas : [];
+  const nParc = Math.max(1, Math.min(24, Math.floor(numBR(f.parcelasAditivo)) || 1));
+  const prazo = Math.max(0, Math.floor(numBR(d.prazoPagamentoDias)) || 30);
+  const ini = /^\d{4}-\d{2}-\d{2}/.test(String(f.emissaoParcelaAditivo || '')) ? String(f.emissaoParcelaAditivo).slice(0, 10)
+    : (/^(\d{2})\/(\d{2})\/(\d{4})/.test(String(f.emissaoParcelaAditivo || '')) ? String(f.emissaoParcelaAditivo).replace(/^(\d{2})\/(\d{2})\/(\d{4}).*/, '$3-$2-$1') : addDiasIso(new Date().toISOString().slice(0, 10), 30));
+  const ratio = numBR(d.honorarioBruto) > 0 && numBR(d.honorarioLiquido) > 0 ? numBR(d.honorarioLiquido) / numBR(d.honorarioBruto) : 1 - 0.1425;
+  const novas = [];
+  let acc = 0;
+  for (let i = 0; i < nParc; i++) {
+    const vb = i === nParc - 1 ? r2c(valorAditivo - acc) : r2c(valorAditivo / nParc); acc += vb;
+    const em = addDiasIso(ini, i * 30);
+    novas.push({ numero: parcelasAntes.length + i + 1, jaFaturada: false, emissao: em, vencimento: addDiasIso(em, prazo), liquido: r2c(vb * ratio), valorBruto: vb, aditivo: true, protocoloAditivo: protocolo });
+  }
+  const parcelas = parcelasAntes.concat(novas);
+  const comprovantes = db.prepare("SELECT nome, mime, caminho_rel, criado_em FROM anexos WHERE protocolo=? AND origem='overrun'").all(protocolo);
+  if (pr) {
+    d.parcelas = parcelas;
+    d.overrun = f.formalizacaoOverrun;
+    d.overrunValorOriginal = d.overrunValorOriginal || valorOriginal;
+    d.overrunAnexos = (Array.isArray(d.overrunAnexos) ? d.overrunAnexos : []).concat(comprovantes.map(a => ({ nome: a.nome, mime: a.mime, caminho_rel: a.caminho_rel, enviado_em: a.criado_em, protocolo })));
+    d.aditivos = (Array.isArray(d.aditivos) ? d.aditivos : []).concat([{ protocolo, data: nowBR(), tipo: f.formalizacaoOverrun, valorOriginal, valorAditivo, novoValor, horasAdicionais: horasAdic, justificativa: f.justificativaAditivo }]);
+    db.prepare('UPDATE pricing SET data=?, atualizado_em=? WHERE id=?').run(JSON.stringify(d), nowBR(), pr.id);
+  }
+  // Termo de Aditivo (PDF oficial)
+  const horasOrig = Array.isArray(d.horas_json) ? d.horas_json.reduce((a, h) => a + (Number(h.horas) || 0), 0) : numBR(d.totalHoras);
+  const partes = partesDoTermo({ cliente: alvo.cliente, bp: alvo.bp, empresa: alvo.empresa, escritorio: alvo.escritorio });
+  const numero = `ADT-${new Date().getFullYear()}-${protocolo}`;
+  const opp = alvo.opportunity_id ? db.prepare('SELECT acceptance_status, contracting_entity FROM sf_opportunities WHERE opp_uid=?').get(alvo.opportunity_id) : null;
+  const pdf = await gerarTermoAditivoPdf({
+    numero, tipo: f.formalizacaoOverrun, pep: alvo.codigo, protocolo, oppUid: alvo.opportunity_id || '', acceptance: opp ? opp.acceptance_status : '',
+    contratada: partes.prestador.nome, contractingEntity: (opp && opp.contracting_entity) || partes.contractingEntity, prestador: partes.prestador, cliente: partes.cliente,
+    socio: alvo.socio, gerente: alvo.gerente, valorOriginal, valorAditado: valorAditivo, novoValor,
+    horasOriginais: horasOrig, horasAdicionais: horasAdic, novoTotalHoras: horasOrig + horasAdic,
+    deliveryStart: alvo.vigencia_inicio, deliveryEnd: alvo.vigencia_fim, escopo: f.justificativaAditivo, parcelas
+  });
+  return {
+    anexo: { filename: `Termo_Aditivo_${numero}.pdf`, mime: 'application/pdf', content: pdf },
+    resultado: { codigoPep: alvo.codigo, numeroProjeto: base, aditivo: numero, formalizacao: f.formalizacaoOverrun, valorOriginalContrato: valorOriginal, valorAditivado: valorAditivo,
+      novoValorTotalContrato: novoValor, horasAdicionais: horasAdic, parcelasAditivo: novas.length, comprovantesOverrun: comprovantes.map(a => a.nome).join(', ') }
+  };
+}
+
 // Detecta se o chamado 05 é de Redistribuição de Horas (pelo subtipo ou por dados De/Para presentes).
 function ehRedistribuicao(f) {
   if (!f) return false;

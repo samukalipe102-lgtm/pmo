@@ -341,12 +341,12 @@ export async function startServer({ userDataPath } = {}) {
     if (!/\.(pdf|docx?|msg|eml)$/i.test(b.nome)) return res.status(400).json({ error: 'Formato não aceito. Use .pdf, .docx, .msg ou .eml.' });
     const buf = Buffer.from(String(b.base64), 'base64');
     if (!buf.length || buf.length > 20 * 1024 * 1024) return res.status(400).json({ error: 'Arquivo vazio ou acima de 20 MB.' });
-    const origem = b.origem === 'ri' ? 'ri' : 'upload';
+    const origem = ['ri', 'overrun'].includes(b.origem) ? b.origem : 'upload';
     const limpo = path.basename(String(b.nome)).replace(/[^\w.\- ()À-ú&]+/g, '_').slice(0, 120);
     const rel = ['pdfs', `${ch.protocolo}_${origem}_${Date.now()}_${limpo}`].join('/');
     fs.writeFileSync(path.join(userDataPath || path.join(process.cwd(), 'data'), rel), buf);
     db.prepare('INSERT INTO anexos (protocolo,nome,mime,origem,caminho_rel,criado_em) VALUES (?,?,?,?,?,?)').run(ch.protocolo, limpo, mimePorExtensao(limpo), origem, rel, nowBR());
-    db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(ch.protocolo, nowBR(), 'anexo', (origem === 'ri' ? 'Aprovação de Risk & Independence anexada: ' : 'Anexo incluído: ') + limpo);
+    db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(ch.protocolo, nowBR(), 'anexo', (origem === 'ri' ? 'Aprovação de Risk & Independence anexada: ' : origem === 'overrun' ? 'Comprovante de Overrun / Aditivo anexado: ' : 'Anexo incluído: ') + limpo);
     res.json({ ok: true, nome: limpo, caminho_rel: rel, origem });
   });
 
@@ -567,13 +567,26 @@ export async function startServer({ userDataPath } = {}) {
       });
       // resposta de aprovação na mesma thread
       const pdfApr = await gerarPricingPdf(data, { status: 'APROVADA', protocolo: r.protocolo, id: r.id, criadoEm: r.criado_em });
+      // Overrun aprovado: Termo de Aditivo Contratual gerado automaticamente (anexado à Pricing e ao e-mail).
+      const anexosApr = [];
+      if (/^(Aditivo Contratual|Aceite Formal Cliente)$/.test(data.overrun || '')) {
+        let termo = (data.overrunAnexos || []).find(a => a.gerado);
+        if (!termo) {
+          const pdfT = await gerarTermoAditivoPdf(termoDaPricing(data, { id: r.id, protocolo: r.protocolo }));
+          termo = { ...salvarAnexoPricing(`Termo_Aditivo_ADT-${new Date().getFullYear()}-${String(r.id).padStart(4, '0')}.pdf`, 'application/pdf', pdfT), gerado: true };
+          data.overrunAnexos = (data.overrunAnexos || []).concat([termo]);
+          db.prepare('UPDATE pricing SET data=? WHERE id=?').run(JSON.stringify(data), r.id);
+        }
+        const full = path.join(BASE_DADOS, termo.caminho_rel);
+        if (fs.existsSync(full)) anexosApr.push({ filename: termo.nome, content: fs.readFileSync(full), mime: 'application/pdf' });
+      }
       const sendApr = await sendEmail({
         to: getConfig().operador.email,
         threadId: sendRev.gmail_thread_id,
         inReplyTo: sendRev.gmail_message_id,
         subject: `Re: Pricing Tool para aprovação - Chamado ${r.protocolo || ''}`,
         bodyText: `De acordo, Pricing Tool aprovada para abertura do projeto/PEP.`,
-        attachments: [{ filename: `Pricing_Tool_Aprovada_${r.protocolo || r.id}.pdf`, content: pdfApr, mime: 'application/pdf' }]
+        attachments: [{ filename: `Pricing_Tool_Aprovada_${r.protocolo || r.id}.pdf`, content: pdfApr, mime: 'application/pdf' }].concat(anexosApr)
       });
       db.prepare('UPDATE pricing SET status=? WHERE id=?').run('Aprovada', r.id);
       Teams.publicarPricingAprovada({ ...r, status: 'Aprovada' });
