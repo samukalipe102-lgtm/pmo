@@ -38,6 +38,7 @@
     root.appendChild(w);
     if (S.tab === 'opps' && S.view === 'detail') opportunityDetail(main, S.id);
     else if (S.tab === 'accounts' && S.view === 'detail') accountDetail(main, S.id);
+    else if (S.view === 'user') userDetail(main, S.id);
     else if (S.tab === 'opps') opportunityList(main);
     else if (S.tab === 'accounts') accountList(main);
     else if (S.tab === 'search') searchView(main);
@@ -46,6 +47,7 @@
 
   const badgeAcc = (s) => el('span', { class: 'sf-badge ' + (s === 'Approved' ? 'ok' : 'pend'), text: s || 'Pending' });
   const linkOpp = (o) => el('a', { href: '#', class: 'sf-link', text: o.name, onclick: (e) => { e.preventDefault(); ir('opps', 'detail', o.id); } });
+  const linkUser = (nome) => nome ? el('a', { href: '#', class: 'sf-link', 'data-user': nome, text: nome, onclick: (e) => { e.preventDefault(); ir(S.tab === 'search' ? 'opps' : S.tab, 'user', nome); } }) : '';
   const linkAcc = (id, nome) => el('a', { href: '#', class: 'sf-link', text: nome, onclick: (e) => { e.preventDefault(); ir('accounts', 'detail', id); } });
   function copiar(txt) {
     const fallback = () => { const t = el('textarea', { style: 'position:fixed;left:-999px' }); t.value = txt; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (_) {} t.remove(); };
@@ -63,7 +65,7 @@
       el('td', {}, [linkOpp(o)]), el('td', {}, [linkAcc(o.account_id, o.account_name)]),
       el('td', { class: 'sf-mono' }, [document.createTextNode(o.opp_uid + ' '), btnCopiar(o.opp_uid)]),
       el('td', { class: 'num', text: brl(o.amount) }), el('td', { text: o.stage }), el('td', { text: dt(o.close_date) }),
-      el('td', {}, [badgeAcc(o.acceptance_status)]), el('td', { text: V(o.lead) })
+      el('td', {}, [badgeAcc(o.acceptance_status)]), el('td', {}, o.lead ? [linkUser(o.lead)] : [])
     ])));
     t.appendChild(tb);
     return el('div', { class: 'sf-tbl-wrap' }, [t]);
@@ -143,7 +145,7 @@
       el('div', { class: 'sf-subtabs' }, [el('span', { class: 'on', text: 'Details' }), el('span', { text: 'Related' })]),
       secao('Opportunity Information', [
         campo('Opportunity Name', o.name), campo('Account Name', linkAcc(o.account_id, o.account_name)),
-        campo('Opportunity Lead', o.lead), campo('Confidential', o.confidential),
+        campo('Opportunity Lead', o.lead ? linkUser(o.lead) : ''), campo('Confidential', o.confidential),
         campo('Strategic Opportunity', o.strategic), campo('Line of Service (Opportunity)', o.los),
         campo('Amount', brl(o.amount)), campo('Stage', o.stage),
         campo('Outcome Reason', o.outcome_reason), campo('Win Probability', o.win_probability != null ? o.win_probability + '%' : ''),
@@ -152,8 +154,8 @@
         campo('Opportunity Unique ID', el('span', { class: 'sf-mono', 'data-k': 'opp-uid', text: o.opp_uid }), [btnCopiar(o.opp_uid)])
       ]),
       secao('System Information', [
-        campo('Opportunity Owner', o.owner), campo('Opportunity Record Type', o.record_type),
-        campo('Original Account', o.original_account || o.account_name), campo('Contracting Legal Entity', o.contracting_entity),
+        campo('Opportunity Owner', o.owner ? linkUser(o.owner) : ''), campo('Opportunity Record Type', o.record_type),
+        campo('Original Account', o.original_account || o.account_name), campo('Contracting Legal Entity', o.contracting_account_id ? el('a', { href: '#', class: 'sf-link', 'data-act': 'contracting', text: o.contracting_entity, onclick: (e) => { e.preventDefault(); ir('accounts', 'detail', o.contracting_account_id); } }) : o.contracting_entity),
         campo('Created', o.criado_em), campo('Last Modified', o.atualizado_em)
       ])
     ]);
@@ -163,7 +165,7 @@
           el('div', { class: 'sf-rel-f', text: 'Product Code: ' + V(p.code) }), el('div', { class: 'sf-rel-f', text: 'Product Line Amount: ' + brl(p.amount) })]))
           : [el('div', { class: 'sf-vazio', text: 'No products.' })])),
       el('div', { class: 'sf-card' }, [el('div', { class: 'sf-card-h', text: '👥 Opportunity Team (' + o.team.length + ')' })].concat(
-        o.team.length ? o.team.map(t => el('div', { class: 'sf-rel' }, [el('div', { class: 'sf-link', text: t.member }), el('div', { class: 'sf-rel-f', text: 'Member Role: ' + V(t.role) })]))
+        o.team.length ? o.team.map(t => el('div', { class: 'sf-rel' }, [el('div', {}, [linkUser(t.member)]), el('div', { class: 'sf-rel-f', text: 'Member Role: ' + V(t.role) })]))
           : [el('div', { class: 'sf-vazio', text: 'No team members.' })]))
     ]);
     main.appendChild(el('div', { class: 'sf-body' }, [left, right]));
@@ -273,6 +275,7 @@
   async function accountDetail(main, id) {
     let a;
     try { a = await API.get('/api/sf/accounts/' + id); } catch (e) { main.appendChild(el('div', { class: 'sf-vazio', text: 'Account not found.' })); return; }
+    if (a.party_type === 'PwC Organisation') return firmaDetail(main, a);
     const hl = (k, v) => el('div', { class: 'sf-hl-f' }, [el('div', { class: 'sf-hl-k', text: k }), el('div', { class: 'sf-hl-v', text: V(v) })]);
     main.appendChild(el('div', { class: 'sf-highlight' }, [
       el('div', { class: 'sf-hl-top' }, [el('div', { class: 'sf-obj-ico acc', text: '🏢' }), el('div', {}, [el('div', { class: 'sf-objlabel', text: 'Account' }), el('div', { class: 'sf-hl-title', text: a.name })])]),
@@ -290,6 +293,60 @@
         ])])
       ]),
       el('div', { class: 'sf-side sf-side-wide' }, [el('div', { class: 'sf-card' }, [el('div', { class: 'sf-card-h', text: '👑 Opportunities (' + a.opportunities.length + ')' }), tabelaOpps(a.opportunities)])])
+    ]));
+  }
+
+  // Ficha da firma PwC (Contracting Legal Entity): painel lateral escuro + endereço + R&I.
+  function firmaDetail(main, a) {
+    const campo = (k, v) => el('div', { class: 'sf-field' }, [el('div', { class: 'sf-f-k', text: k }), el('div', { class: 'sf-f-v', text: V(v) })]);
+    const endereco = [a.street, a.city_state, a.cep, a.country].filter(Boolean).join(', ');
+    const dark = (k, v) => el('div', { class: 'sf-dark-f' }, [el('div', { class: 'sf-dark-k', text: k }), el('div', { class: 'sf-dark-v', text: V(v) })]);
+    main.appendChild(el('div', { class: 'sf-body sf-firma' }, [
+      el('div', { class: 'sf-dark', 'data-k': 'firma-panel' }, [
+        el('div', { class: 'sf-dark-top' }, [el('div', { class: 'sf-obj-ico acc', text: '🏛' }), el('div', {}, [el('div', { class: 'sf-dark-k', text: 'Account' }), el('div', { class: 'sf-dark-title', text: a.name })])]),
+        dark('Account Name', a.name), dark('Ultimate Parent', a.ultimate_parent), dark('Party Type', a.party_type), dark('Independence Restriction Status', a.independence)
+      ]),
+      el('div', {}, [
+        el('div', { class: 'sf-card sf-detail' }, [
+          el('div', { class: 'sf-section' }, [el('div', { class: 'sf-sec-h', text: '⌄ Account Information' }), el('div', { class: 'sf-grid2' }, [
+            campo('Account Name', a.name), campo('CNPJ', a.cnpj), campo('Party Type', a.party_type), campo('Sector', a.sector), campo('Ultimate Parent', a.ultimate_parent), campo('Territory', a.country)
+          ])]),
+          el('div', { class: 'sf-section' }, [el('div', { class: 'sf-sec-h', text: '⌄ Address Information' }), el('div', { class: 'sf-grid2' }, [
+            campo('Operating Address', endereco), campo('Billing Address', endereco)
+          ])]),
+          el('div', { class: 'sf-section' }, [el('div', { class: 'sf-sec-h', text: '⌄ Risk and Independence Information' }), el('div', { class: 'sf-grid2' }, [
+            campo('Independence Restriction Status', a.independence), campo('Restriction Reason', 'Not applicable — PwC member firm'),
+            campo('Entity Type', 'PwC Organisation (Contracting Legal Entity)'), campo('Last Review', a.criado_em)
+          ])])
+        ]),
+        el('div', { class: 'sf-card' }, [el('div', { class: 'sf-card-h', text: '👑 Opportunities contracted by this entity (' + a.opportunities.length + ')' }), tabelaOpps(a.opportunities)])
+      ])
+    ]));
+  }
+
+  // Perfil do usuário (membro do Opportunity Team / Lead / Owner).
+  async function userDetail(main, nome) {
+    let u;
+    try { u = await API.get('/api/sf/users/' + encodeURIComponent(nome)); } catch (e) { main.appendChild(el('div', { class: 'sf-vazio', text: 'User not found.' })); return; }
+    const hl = (k, v) => el('div', { class: 'sf-hl-f' }, [el('div', { class: 'sf-hl-k', text: k }), el('div', { class: 'sf-hl-v', text: V(v) })]);
+    const ini = u.nome.split(' ').map(p => p[0]).slice(0, 2).join('');
+    main.appendChild(el('div', { class: 'sf-highlight', 'data-k': 'user' }, [
+      el('div', { class: 'sf-hl-top' }, [el('div', { class: 'sf-user-av', text: ini }), el('div', {}, [el('div', { class: 'sf-objlabel', text: 'User' }), el('div', { class: 'sf-hl-title', text: u.nome })])]),
+      el('div', { class: 'sf-hl-fields' }, [hl('Title', u.title), hl('Member Role', u.member_role), hl('Line of Service', u.los), hl('Territory', u.territorio), hl('Email', u.email)])
+    ]));
+    const campo = (k, v) => el('div', { class: 'sf-field' }, [el('div', { class: 'sf-f-k', text: k }), el('div', { class: 'sf-f-v', text: V(v) })]);
+    const t = el('table', { class: 'sf-tbl' });
+    t.appendChild(el('thead', {}, [el('tr', {}, ['Opportunity Name', 'Account Name', 'Stage', 'Amount', 'Member Role'].map(h => el('th', { text: h })))]));
+    t.appendChild(el('tbody', {}, u.opportunities.length ? u.opportunities.map(o => el('tr', {}, [
+      el('td', {}, [linkOpp(o)]), el('td', { text: o.account_name }), el('td', { text: o.stage }), el('td', { class: 'num', text: brl(o.amount) }), el('td', { text: o.member_role })
+    ])) : [el('tr', {}, [el('td', { colspan: '5', class: 'sf-vazio', text: 'No opportunities.' })])]));
+    main.appendChild(el('div', { class: 'sf-body' }, [
+      el('div', { class: 'sf-card sf-detail' }, [el('div', { class: 'sf-section' }, [el('div', { class: 'sf-sec-h', text: '⌄ User Detail' }), el('div', { class: 'sf-grid2' }, [
+        campo('Full Name', u.nome), campo('Title', u.title), campo('Member Role', u.member_role), campo('Line of Service', u.los),
+        campo('Sub-LoS', u.subLos), campo('Office', u.escritorio), campo('Territory', u.territorio), campo('Email (PwC)', u.email),
+        campo('Cost Center', u.centroCusto), campo('Employee Code', u.codigo)
+      ])])]),
+      el('div', { class: 'sf-card' }, [el('div', { class: 'sf-card-h', text: '👑 Related Opportunities (' + u.opportunities.length + ')' }), el('div', { class: 'sf-tbl-wrap' }, [t])])
     ]));
   }
 

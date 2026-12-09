@@ -388,17 +388,19 @@
     ]);
   }
 
-  const EVENTO_LB = { criado: 'Chamado aberto', tramitado: 'Novo trâmite', concluido: 'Chamado concluído', vinculado: 'Chamado vinculado', aprovada: 'Pricing aprovada' };
+  const EVENTO_LB = { criado: 'Chamado aberto', tramitado: 'Novo trâmite', concluido: 'Chamado concluído', vinculado: 'Chamado vinculado', aprovada: 'Pricing aprovada', alerta: 'Alerta de WIP' };
   function cardAdaptativo(c) {
     const card = el('div', { class: 'tm-card', 'data-card': c.protocolo || c.id });
     card.appendChild(el('div', { class: 'tm-card-top' }, [
       el('span', { class: 'tm-card-app', text: 'Central de Solicitações 0800 – PMO' }),
       el('span', { class: 'tm-card-ev ev-' + (c.evento || ''), text: EVENTO_LB[c.evento] || c.evento || '' })
     ]));
-    const linhas = c.tipo === 'pricing'
+    const linhas = c.tipo === 'wip'
+      ? [['PEP', c.pep], ['Cliente', c.cliente], ['Saldo WIP', c.saldoFmt], ['Aging', c.aging + ' dias (' + c.faixa + ')'], ['Horas apontadas', String(c.horas)], ['Faturado', fmtBRL(c.faturado)], ['Ação sugerida', c.acao]]
+      : c.tipo === 'pricing'
       ? [['Pricing Tool', '#' + (c.idExibicao || c.id)], ['Cliente', c.cliente], ['Projeto', c.projeto], ['Valor da proposta', fmtBRL(c.valor)], ['Sócio', c.socio], ['Gerente', c.gerente], ['Chamado', c.protocolo ? '#' + c.protocolo : ''], ['Status', c.status]]
       : [['Número do Chamado', '#' + c.protocolo], ['Título', c.titulo], ['PEP', c.pep], ['Solicitante', c.solicitante], ['Status', c.statusAtual || c.status]];
-    card.appendChild(el('div', { class: 'tm-card-title', text: c.tipo === 'pricing' ? 'Pricing Tool aprovada' : (c.servico || c.titulo || '') }));
+    card.appendChild(el('div', { class: 'tm-card-title', text: c.tipo === 'wip' ? 'Controle de WIP & Aging — saldo não faturado' : c.tipo === 'pricing' ? 'Pricing Tool aprovada' : (c.servico || c.titulo || '') }));
     const tb = el('div', { class: 'tm-card-facts' });
     linhas.forEach(([k, v]) => { tb.appendChild(el('div', { class: 'tm-fk', text: k })); tb.appendChild(el('div', { class: 'tm-fv' + (k === 'Status' ? ' st' : ''), text: v || '—' })); });
     card.appendChild(tb);
@@ -406,6 +408,7 @@
     if (c.anexos && c.anexos.length) card.appendChild(el('div', { class: 'tm-anexos' }, c.anexos.map(chipArquivo)));
     const acts = el('div', { class: 'tm-card-acts' });
     if (c.protocolo) acts.appendChild(el('button', { class: 'tm-btn-pri', 'data-act': 'abrir-chamado', text: 'Abrir Chamado na Central', onclick: () => abrirChamadoCentral(c.protocolo) }));
+    if (c.tipo === 'wip') acts.appendChild(el('button', { class: 'tm-btn-sec', text: 'Abrir Controle de WIP', onclick: () => App.navigate('wip') }));
     if (c.tipo === 'pricing') acts.appendChild(el('button', { class: 'tm-btn-sec', text: 'Abrir Pricing Tool', onclick: async () => {
       try { const full = await API.getPricing(c.id); App.navigate('pricing', { loaded: full, protocolo: full.protocolo || undefined }); } catch (e) { toast('Pricing não encontrada: ' + e.message, 'err'); }
     } }));

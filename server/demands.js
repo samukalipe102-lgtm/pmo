@@ -200,7 +200,7 @@ function codigoServicoDaLos(los, subLos) {
   return '17.01 - Assessoria ou consultoria de qualquer natureza';
 }
 
-export async function gerarDemanda(servicoId) {
+export async function gerarDemanda(servicoId, opts = {}) {
   const servico = getService(servicoId);
   if (!servico) throw new Error('Serviço inválido');
   const a = randomActors();
@@ -209,7 +209,12 @@ export async function gerarDemanda(servicoId) {
   // Encerramento (11) consome PEP Ativo; Reabertura (12) consome PEP Encerrado; demais, Ativo.
   const situacaoExigida = servicoId === 12 ? 'Encerrado' : 'Ativo';
   let fonte = null; // { pep: row, cliente: row }
-  if (SERVICOS_SOBRE_EXISTENTE.has(servicoId)) fonte = pickProjetoCompleto(situacaoExigida);
+  if (opts.pepCodigo) {
+    // Demanda sobre um PEP ESPECÍFICO (ex.: resposta do gerente a uma notificação de WIP no Teams).
+    const row = getDb().prepare('SELECT * FROM projetos_peps WHERE codigo=?').get(opts.pepCodigo);
+    if (!row) throw new Error('PEP não encontrado: ' + opts.pepCodigo);
+    fonte = { pep: row, cliente: row.cliente ? getDb().prepare('SELECT * FROM clientes WHERE nome=?').get(row.cliente) : null };
+  } else if (SERVICOS_SOBRE_EXISTENTE.has(servicoId)) fonte = pickProjetoCompleto(situacaoExigida);
 
   // ABERTURAS (01/02): sempre CLIENTE NOVO único; nunca herda projeto/PEP antigo.
   const ehAbertura = servicoId === 1 || servicoId === 2;
@@ -427,6 +432,22 @@ export async function gerarDemanda(servicoId) {
     garantirCliente({ nome: cli.nome, cnpj: cli.cnpj, grupo: cli.grupo, socio, gerente, los: ctx.los, escritorio: filial, bp: bpCliente, clienteNetwork: ctx.clienteNetwork });
   }
 
+  // ---- Demanda originada de notificação de WIP (Teams): valor = saldo de WIP do PEP ----
+  if (opts.wip) {
+    const w = opts.wip;
+    const v = Math.round((Number(w.saldoWip) || 0) * 100) / 100;
+    const vf = 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+    ctx.wip = w;
+    ctx.valorBrutoNf = v;
+    if (servicoId === 6) {
+      ctx.historicoNF = `Honorários referentes ao WIP acumulado do PEP ${ctx.pep} (horas apontadas e não faturadas).`;
+      ctx.aberturaCustom = `Obrigado pelo aviso no Teams sobre o WIP do PEP ${ctx.pep} (${vf}, ${w.agingDias} dias em aberto). De acordo: pode emitir a Nota de Honorários do residual conforme a programação abaixo.`;
+    } else {
+      ctx.tipoBaixaWo = 'WIP não faturável';
+      ctx.aberturaCustom = `Obrigado pelo aviso no Teams sobre o WIP do PEP ${ctx.pep} (${vf}, ${w.agingDias} dias em aberto). Essas horas não serão cobradas do cliente: peço a baixa via Write Off (WIP não faturável). Segue a aprovação.`;
+    }
+  }
+
   // ---- Serviço 05 — subtipo Redistribuição de Horas ----
   // A demanda sintética do 05 é sempre de Redistribuição de Horas (fluxo pedido pelo cliente):
   // monta o plano De/Para determinístico, as horas atuais do Pricing do PEP e os e-mails dos responsáveis.
@@ -463,6 +484,15 @@ export async function gerarDemanda(servicoId) {
 
 // Dados COMPLETOS e coerentes de Write Off (08), determinísticos pelo PEP (iguais no e-mail e no PDF).
 function dadosWriteOffCtx(ctx) {
+  if (ctx.wip) {
+    const v = Math.round((Number(ctx.wip.saldoWip) || 0) * 100) / 100;
+    const hoje = new Date();
+    const periodo = `${new Date(hoje.getFullYear(), hoje.getMonth(), 1).toLocaleDateString('pt-BR')} a ${new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).toLocaleDateString('pt-BR')}`;
+    return { tipoBaixa: 'WIP não faturável', periodoRef: periodo, horasWo: `${ctx.wip.horasApontadas} horas apontadas — saldo não faturado`, valorWo: v,
+      centroCusto: ctx.centroCusto || 'CC2357',
+      justificativaWo: `Write-Off do WIP não faturável do PEP ${ctx.pep} (aging de ${ctx.wip.agingDias} dias), autorizado pelo Sócio após alerta do PMO no Teams.`,
+      lancamentosWo: [['WIP não faturado', periodo, `${ctx.wip.horasApontadas}h`, 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2 })]] };
+  }
   const seedStr = String(ctx.pep || ctx.cliente || 'wo');
   let h = 0; for (let i = 0; i < seedStr.length; i++) { h = (h << 5) - h + seedStr.charCodeAt(i); h |= 0; }
   h = Math.abs(h);

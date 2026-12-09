@@ -17,6 +17,7 @@ import { seedBase, normalizarClientes, garantirContatosReais, seedGovernanca } f
 import { initBrasoes } from './brasoes.js';
 import * as SF from './salesforce.js';
 import * as GOV from './governanca.js';
+import * as WipN from './wip-notificacao.js';
 import { gerarTermoAditivoPdf } from './pdf/termo-aditivo.js';
 import { termoDaPricing } from './termo-aditivo.js';
 import { prestadorPara, resolveEscritorio } from './empresas.js';
@@ -737,44 +738,52 @@ export async function startServer({ userDataPath } = {}) {
   }
 
   // ---------- Receber Demanda no Gmail ----------
+  // Gera a demanda (e-mail do Gerente/Sócio) e a entrega na caixa do analista (Gmail ou .eml),
+  // registrando em emails + demandas_recebidas. Usado por "Receber Demanda" e pela resposta ao alerta de WIP.
+  async function receberDemanda(servicoId, opts = {}) {
+    const demanda = await gerarDemanda(servicoId, opts);
+    const sent = await sendEmail({
+      to: getConfig().operador.email,
+      subject: demanda.subject,
+      bodyText: demanda.body,
+      bodyHtml: demanda.bodyHtml,     // visual corporativo HTML (fallback text/plain automático)
+      attachments: demanda.attachments
+    });
+    // Remetente = responsável REAL da demanda (gerente/sócio da própria demanda), nunca um nome aleatório.
+    const remetenteDemanda = (demanda.ctx && (demanda.ctx.gerente || demanda.ctx.socio)) || demanda.actors.gerente;
+    db.prepare('INSERT INTO emails (direcao,de,para,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run('recebido', remetenteDemanda, getConfig().operador.email, demanda.subject, demanda.body,
+        sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(demanda.attachments.map(a => a.filename)), nowBR());
+
+    // PERSISTE a demanda completa (fonte da verdade por sócio/gerente) para consultas internas.
+    const c = demanda.ctx || {};
+    const emailDe = (nome) => emailLideranca(nome);   // e-mail EXATO da base única de liderança
+    // Vínculo numérico ao Projeto/PEP real (quando a demanda é de um serviço pós-abertura).
+    let projetoPepId = null;
+    if (c.pep) {
+      const row = db.prepare('SELECT id FROM projetos_peps WHERE codigo=?').get(c.pep);
+      projetoPepId = row ? row.id : null;
+    }
+    db.prepare(`INSERT INTO demandas_recebidas
+      (servico_id,titulo,cliente_nome,cliente_bp,cliente_cnpj,contato_nome,contato_email,contato_telefone,financeiro_email,
+       socio_nome,socio_email,gerente_nome,gerente_email,empresa,escritorio,los,sub_los,projeto_numero,pep_codigo,valor_bruto,opportunity_id,opp_line_item,projeto_pep_id,gmail_thread_id,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      servicoId, demanda.subject, c.cliente || null, c.bpCliente || null, c.cnpj || null,
+      c.contatoNome || null, c.contatoEmail || null, c.contatoTelefoneNF || c.apTelefone || null, c.apEmail || null,
+      c.socio || null, emailDe(c.socio), c.gerente || null, emailDe(c.gerente),
+      c.empresaEmissora || null, c.escritorio || null, c.los || null, c.subLos || null,
+      c.projeto || null, c.pep || null, Number(c.wip ? c.valorBrutoNf : (c.valorProposta || c.valorBrutoNf)) || null, c.opportunityId || null,
+      c.oppLineItem || null, projetoPepId, sent.gmail_thread_id || null, nowBR());
+
+    return { demanda, sent };
+  }
+  WipN.initWipNotificacao(async (servicoId, opts) => { const r = await receberDemanda(servicoId, opts); return { subject: r.demanda.subject, mode: r.sent.mode }; });
+
   app.post('/api/demanda', async (req, res) => {
     try {
       let servicoId = Number((req.body || {}).servicoId);
       if (!servicoId || servicoId === 0) servicoId = sortearServico();  // 60% abertura/criação, 40% ciclo
-      const demanda = await gerarDemanda(servicoId);
-      const sent = await sendEmail({
-        to: getConfig().operador.email,
-        subject: demanda.subject,
-        bodyText: demanda.body,
-        bodyHtml: demanda.bodyHtml,     // visual corporativo HTML (fallback text/plain automático)
-        attachments: demanda.attachments
-      });
-      // Remetente = responsável REAL da demanda (gerente/sócio da própria demanda), nunca um nome aleatório.
-      const remetenteDemanda = (demanda.ctx && (demanda.ctx.gerente || demanda.ctx.socio)) || demanda.actors.gerente;
-      db.prepare('INSERT INTO emails (direcao,de,para,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?)')
-        .run('recebido', remetenteDemanda, getConfig().operador.email, demanda.subject, demanda.body,
-          sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(demanda.attachments.map(a => a.filename)), nowBR());
-
-      // PERSISTE a demanda completa (fonte da verdade por sócio/gerente) para consultas internas.
-      const c = demanda.ctx || {};
-      const emailDe = (nome) => emailLideranca(nome);   // e-mail EXATO da base única de liderança
-      // Vínculo numérico ao Projeto/PEP real (quando a demanda é de um serviço pós-abertura).
-      let projetoPepId = null;
-      if (c.pep) {
-        const row = db.prepare('SELECT id FROM projetos_peps WHERE codigo=?').get(c.pep);
-        projetoPepId = row ? row.id : null;
-      }
-      db.prepare(`INSERT INTO demandas_recebidas
-        (servico_id,titulo,cliente_nome,cliente_bp,cliente_cnpj,contato_nome,contato_email,contato_telefone,financeiro_email,
-         socio_nome,socio_email,gerente_nome,gerente_email,empresa,escritorio,los,sub_los,projeto_numero,pep_codigo,valor_bruto,opportunity_id,opp_line_item,projeto_pep_id,gmail_thread_id,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-        servicoId, demanda.subject, c.cliente || null, c.bpCliente || null, c.cnpj || null,
-        c.contatoNome || null, c.contatoEmail || null, c.contatoTelefoneNF || c.apTelefone || null, c.apEmail || null,
-        c.socio || null, emailDe(c.socio), c.gerente || null, emailDe(c.gerente),
-        c.empresaEmissora || null, c.escritorio || null, c.los || null, c.subLos || null,
-        c.projeto || null, c.pep || null, Number(c.valorProposta || c.valorBrutoNf) || null, c.opportunityId || null,
-        c.oppLineItem || null, projetoPepId, sent.gmail_thread_id || null, nowBR());
-
+      const { demanda, sent } = await receberDemanda(servicoId);
       res.json({ mode: sent.mode, subject: demanda.subject, anexos: demanda.attachments.map(a => a.filename), servico: demanda.servico.nome, threadId: sent.gmail_thread_id, file: sent.file });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -870,7 +879,9 @@ export async function startServer({ userDataPath } = {}) {
   app.post('/api/sf/opportunities', sfw((req) => SF.salvarOpp(req.body || {})));
   app.get('/api/sf/opp-status', sfw((req) => GOV.oppStatus(req.query.uid)));
   // Governança: WIP & Aging + cadastro de independência/PO do cliente
-  app.get('/api/governanca/wip', sfw(() => GOV.carregarWip()));
+  app.get('/api/governanca/wip', sfw(() => { const n = WipN.ultimasNotificacoes(); return GOV.carregarWip().map(w => ({ ...w, notificacao: n[w.codigo] || null })); }));
+  app.post('/api/governanca/wip/:codigo/notificar', sfw((req) => WipN.notificar(String(req.params.codigo), req.body || {})));
+  app.get('/api/sf/users/:nome', sfw((req) => SF.getUsuario(String(req.params.nome))));
   app.post('/api/clientes/:id/governanca', sfw((req) => GOV.salvarGovernanca(Number(req.params.id), req.body || {})));
   app.get('/api/sf/accounts', sfw((req) => SF.listarContas(req.query.q)));
   app.get('/api/sf/accounts/:id', sfw((req) => SF.getConta(Number(req.params.id))));

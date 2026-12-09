@@ -176,6 +176,7 @@ function dadosCompletos(servico, ctx) {
 
 // Frase de abertura por serviço.
 function aberturaServico(id, ctx) {
+  if (ctx.aberturaCustom) return ctx.aberturaCustom;
   const c = ctx.cliente;
   const m = {
     1: `Fechamos uma oportunidade com a ${c} e preciso da sua ajuda para elaborar a Pricing Tool e montar a proposta comercial.`,
@@ -448,7 +449,7 @@ function emailHtmlPerfilB(servico, ctx, actors, anexos) {
     '5': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Tipo de Alteração': 'Cadastral (conforme aprovação)', 'Centro de Custo': ctx.centroCusto, 'Justificativa': 'Conforme alinhamento entre as áreas.' },
     '6': { 'Cliente': bp, 'Projeto / PEP': projPep, 'CNPJ do Tomador': ctx.cnpj, 'Empresa/Filial Emissora': [ctx.empresaEmissora, ctx.escritorioEmissor].filter(Boolean).join(' - '), 'Código de Serviço (LC 116)': ctx.codigoServico, 'Valor Bruto da NF': brl(ctx.valorBrutoNf), 'Data de Vencimento': ctx.dataVencimentoNF },
     '7': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Período das Despesas': `${ctx.dataInicio || '-'} a ${ctx.dataFim || '-'}`, 'Valor Total do Reembolso': brl(ctx.valorBrutoNf), 'Histórico': 'Reembolso de despesas conforme relatório anexo.' },
-    '8': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Tipo de Baixa': 'Horas não faturáveis', 'Valor do Write Off': brl(ctx.valorBrutoNf), 'Centro de Custo': ctx.centroCusto, 'Justificativa': 'Absorção autorizada pelo Sócio antes do encerramento.' },
+    '8': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Tipo de Baixa': ctx.tipoBaixaWo || 'Horas não faturáveis', 'Valor do Write Off': brl(ctx.valorBrutoNf), 'Centro de Custo': ctx.centroCusto, 'Justificativa': ctx.wip ? 'Baixa do WIP não faturável após alerta do PMO, autorizada pelo Sócio.' : 'Absorção autorizada pelo Sócio antes do encerramento.' },
     '9': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Número da NF-e': ctx.numeroNf, 'Valor da Nota': brl(ctx.valorBrutoNf), 'Motivo do Cancelamento': 'Erro nos dados do tomador', 'Haverá refaturamento?': 'Sim' },
     '10': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Número da NF-e': ctx.numeroNf, 'Campo a Corrigir': 'Histórico / Centro de Custo', 'De → Para': 'Ajuste de texto descritivo (sem alterar valor/CNPJ/imposto)' },
     '11': { 'Cliente': bp, 'Projeto / PEP': projPep, 'Saldo WIP': 'R$ 0,00 (zerado)', 'Data de Conclusão Técnica': ctx.dataFim || ctx.dataHora, 'Motivo do Encerramento': 'Trabalho concluído e entregue ao cliente.' },

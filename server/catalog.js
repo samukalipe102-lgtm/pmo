@@ -283,7 +283,7 @@ export const SERVICES = [
       { key: 'socio', label: 'Sócio', type: 'lookup', required: true },
       { key: 'valorBaixar', label: 'Valor Exato da Despesa a Baixar', type: 'money', required: true },
       { key: 'naturezaDespesa', label: 'Natureza da Despesa', type: 'select', required: true, options: ['Táxi', 'Almoço com cliente', 'Estacionamento', 'Outros'] },
-      { key: 'motivoBaixa', label: 'Motivo da Baixa', type: 'select', required: true, options: ['Despesa incluída no projeto', 'Cobrança tardia', 'Ausência de comprovantes', 'Outro'] },
+      { key: 'motivoBaixa', label: 'Motivo da Baixa', type: 'select', required: true, options: ['Despesa incluída no projeto', 'Cobrança tardia', 'Ausência de comprovantes', 'WIP não faturável', 'Outro'] },
       { key: 'justificativa', label: 'Justificativa Detalhada', type: 'textarea', required: true }
     ]
   },

@@ -85,3 +85,11 @@
 .modal.sf-modal .m-body .sf-prow { display: flex; gap: 6px; margin-bottom: 4px; }
 .modal.sf-modal .m-body .sf-pn { flex: 1; } .modal.sf-modal .m-body .sf-pc { width: 90px; } .modal.sf-modal .m-body .sf-pa { width: 130px; }
 .modal.sf-modal .m-body .sf-err { color: #BA0517; font-weight: bold; margin-top: 6px; }
+#content .sf-firma { grid-template-columns: 300px 1fr; }
+#content .sf-dark { background: #032D60; color: #FFFFFF; border-radius: 4px !important; padding: 14px; align-self: start; }
+#content .sf-dark-top { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+#content .sf-dark-title { font-size: 16px !important; font-weight: bold; }
+#content .sf-dark-f { border-top: 1px solid rgba(255,255,255,.2); padding: 8px 0; }
+#content .sf-dark-k { font-size: 12px !important; color: #C9D7EA; }
+#content .sf-dark-v { font-weight: bold; }
+#content .sf-user-av { width: 40px; height: 40px; border-radius: 50% !important; background: #0176D3; color: #FFF; display: flex; align-items: center; justify-content: center; font-weight: bold; }

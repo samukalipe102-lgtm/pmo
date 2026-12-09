@@ -1,8 +1,7 @@
 // Novo Microsoft Teams integrado à Central de Solicitações.
 // Persistência 100% local (SQLite): teams_channels, teams_chats, teams_messages.
-// Nada é simulado: não há respostas automáticas de contatos nem chamadas fictícias.
-// As únicas mensagens que o app gera sozinho são os Cards de Notificação da Central,
-// montados a partir dos dados reais do chamado (tabela chamados).
+// Mensagens geradas pelo app: Cards de Notificação da Central (dados reais do chamado) e a resposta
+// automática do Gerente/Sócio a uma notificação de WIP do PMO (fluxo WIP -> Teams -> e-mail).
 import path from 'node:path';
 import fs from 'node:fs';
 import { getDb } from './db.js';
@@ -125,6 +124,7 @@ function previa(m) {
     const c = safeJson(m.card_json, {});
     if (c.tipo === 'chamado') return `📋 Chamado #${c.protocolo} — ${c.statusAtual || c.status || ''}`;
     if (c.tipo === 'pricing') return `💲 Pricing Tool #${c.idExibicao || c.id} — ${c.status || ''}`;
+    if (c.tipo === 'wip') return `⏳ WIP ${c.pep} — ${c.saldoFmt}`;
   }
   const anx = safeJson(m.anexos_json, []);
   const t = String(m.texto || '').replace(/\*\*|\*/g, '').trim();
@@ -220,6 +220,17 @@ function inserirMensagem(chatId, m) {
 }
 
 const PRIORIDADES = ['Padrão', 'Importante', 'Urgente'];
+
+// Mensagem do OPERADOR com card livre (ex.: notificação de WIP).
+export function enviarCard(chatId, { texto, card, prioridade }) {
+  const op = getConfig().operador;
+  return inserirMensagem(chatId, { origem: 'operador', autor_nome: op.nome, autor_email: op.email, texto: texto || '', prioridade: PRIORIDADES.includes(prioridade) ? prioridade : 'Padrão', card });
+}
+// Mensagem de um CONTATO da base oficial (resposta do Gerente/Sócio).
+export function mensagemDoContato(chatId, nome, texto) {
+  const c = getDb().prepare('SELECT email FROM colaboradores_lideranca WHERE nome=?').get(nome);
+  return inserirMensagem(chatId, { origem: 'contato', autor_nome: nome, autor_email: c && c.email, texto });
+}
 
 export function enviarMensagem(chatId, b) {
   const db = getDb();

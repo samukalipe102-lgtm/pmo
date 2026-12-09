@@ -4,6 +4,7 @@
 import { getDb } from './db.js';
 import { ENTIDADES } from './escritorios-oficiais.js';
 import { hashStr, oppIdDe } from './derivados.js';
+import { prestadorPara } from './empresas.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
 export const STAGES = ['Identify', 'Assess', 'Propose', 'Interact', 'Won'];
@@ -49,6 +50,7 @@ export function initSalesforce() {
     CREATE TABLE IF NOT EXISTS sf_team (id INTEGER PRIMARY KEY AUTOINCREMENT, opp_id INTEGER NOT NULL, member TEXT, role TEXT);
   `);
   sincronizarContas();
+  sincronizarFirmasPwc();
   if (db.prepare('SELECT COUNT(*) n FROM sf_opportunities').get().n === 0) seedOportunidades();
 }
 
@@ -68,6 +70,40 @@ export function sincronizarContas() {
       cnpj: c.cnpj || null, cid: c.id, ind: c.independence_status || 'Unrestricted', ts: nowBR()
     }));
   })();
+}
+
+// Firmas PwC (Contracting Legal Entity) como Accounts "PwC Organisation", com CNPJ e endereço da matriz
+// (mesma fonte do Prestador da NFS-e: server/empresas.js).
+const FIRMA_0037 = { nome: 'PwC Strategy& do Brasil', cnpj: '19.633.903/0001-75', street: 'Av. Brigadeiro Faria Lima, 3732', city: 'SÃO PAULO - SP', cep: '04538-132' };
+export function sincronizarFirmasPwc() {
+  const db = getDb();
+  const up = db.prepare(`INSERT INTO sf_accounts (name, ultimate_parent, sector, party_type, independence, street, city_state, cep, country, cnpj, criado_em)
+    VALUES (@name,'PricewaterhouseCoopers Brasil','Professional Services','PwC Organisation','Unrestricted',@street,@city,@cep,'Brazil',@cnpj,@ts)
+    ON CONFLICT(name) DO UPDATE SET party_type='PwC Organisation', independence='Unrestricted', ultimate_parent=excluded.ultimate_parent,
+      street=excluded.street, city_state=excluded.city_state, cep=excluded.cep, cnpj=excluded.cnpj`);
+  db.transaction(() => {
+    ENTIDADES.forEach(e => {
+      const p = prestadorPara(e.codigo, e.prefixo + ' SP');
+      up.run({ name: e.nome, street: p.endereco, city: `${String(p.cidade).toUpperCase()} - ${p.uf}`, cep: p.cep, cnpj: p.cnpj, ts: nowBR() });
+    });
+    up.run({ name: FIRMA_0037.nome, street: FIRMA_0037.street, city: FIRMA_0037.city, cep: FIRMA_0037.cep, cnpj: FIRMA_0037.cnpj, ts: nowBR() });
+  })();
+}
+
+// Perfil de usuário (Opportunity Team / Lead / Owner) a partir da base oficial de 37 contatos.
+export function getUsuario(nome) {
+  const db = getDb();
+  const u = db.prepare('SELECT * FROM colaboradores_lideranca WHERE nome=?').get(nome);
+  if (!u) return null;
+  const opps = db.prepare(`SELECT DISTINCT o.* FROM sf_opportunities o LEFT JOIN sf_team t ON t.opp_id=o.id
+    WHERE o.lead=@n OR o.owner=@n OR t.member=@n ORDER BY o.id DESC`).all({ n: nome }).map(o => {
+    const t = db.prepare('SELECT role FROM sf_team WHERE opp_id=? AND member=?').get(o.id, nome);
+    const role = t ? t.role : (o.lead === nome ? 'Opportunity Lead' : 'Opportunity Owner');
+    return { ...oppOut(o), member_role: role };
+  });
+  return { nome: u.nome, codigo: u.codigo, title: u.cargo, cargo: u.cargo, los: losSf(u.los), losBase: u.los, subLos: u.sub_los, escritorio: u.escritorio,
+    territorio: 'Brazil', email: u.email, centroCusto: u.centro_custo,
+    member_role: opps.some(o => o.member_role === 'Opportunity Lead') ? 'Opportunity Lead' : 'Engagement Team Member', opportunities: opps };
 }
 
 function contaPorNome(nome, extra = {}) {
@@ -175,7 +211,8 @@ function oppOut(o) {
   const db = getDb();
   const acc = db.prepare('SELECT * FROM sf_accounts WHERE id=?').get(o.account_id) || {};
   const completos = CAMPOS_COMPLETUDE.filter(k => o[k] != null && String(o[k]).trim() !== '').length;
-  return { ...o, account_name: acc.name || '', completeness: completos, completeness_total: CAMPOS_COMPLETUDE.length };
+  const ent = o.contracting_entity ? db.prepare("SELECT id FROM sf_accounts WHERE name=? AND party_type='PwC Organisation'").get(o.contracting_entity) : null;
+  return { ...o, account_name: acc.name || '', contracting_account_id: ent ? ent.id : null, completeness: completos, completeness_total: CAMPOS_COMPLETUDE.length };
 }
 export function listarOpps(q) {
   const s = String(q || '').trim().toLowerCase();
@@ -198,21 +235,23 @@ export function listarContas(q) {
   sincronizarContas();
   const db = getDb();
   const s = String(q || '').trim().toLowerCase();
-  const rows = db.prepare(`SELECT a.*, (SELECT COUNT(*) FROM sf_opportunities o WHERE o.account_id=a.id) n_opps FROM sf_accounts a ORDER BY a.name`).all();
+  const rows = db.prepare(`SELECT a.*, (SELECT COUNT(*) FROM sf_opportunities o WHERE o.account_id=a.id OR (a.party_type='PwC Organisation' AND o.contracting_entity=a.name)) n_opps FROM sf_accounts a ORDER BY a.name`).all();
   return s ? rows.filter(a => [a.name, a.ultimate_parent, a.sector, a.cnpj].some(v => String(v || '').toLowerCase().includes(s))) : rows;
 }
 export function getConta(id) {
   const db = getDb();
   const a = db.prepare('SELECT * FROM sf_accounts WHERE id=?').get(id);
   if (!a) return null;
-  a.opportunities = db.prepare('SELECT * FROM sf_opportunities WHERE account_id=? ORDER BY id DESC').all(id).map(oppOut);
+  a.opportunities = (a.party_type === 'PwC Organisation'
+    ? db.prepare('SELECT * FROM sf_opportunities WHERE contracting_entity=? ORDER BY id DESC').all(a.name)
+    : db.prepare('SELECT * FROM sf_opportunities WHERE account_id=? ORDER BY id DESC').all(id)).map(oppOut);
   return a;
 }
 export function opcoes() {
   const lid = getDb().prepare('SELECT nome, cargo FROM colaboradores_lideranca ORDER BY nome').all();
   return { stages: STAGES, los: LOS_SF, outcomes: OUTCOMES, sectors: SECTORS, entidades: ENTIDADES_SF,
     socios: lid.filter(x => x.cargo === 'Sócio').map(x => x.nome), gerentes: lid.filter(x => x.cargo === 'Gerente').map(x => x.nome),
-    contas: getDb().prepare('SELECT id, name FROM sf_accounts ORDER BY name').all() };
+    contas: getDb().prepare("SELECT id, name FROM sf_accounts WHERE COALESCE(party_type,'')<>'PwC Organisation' ORDER BY name").all() };
 }
 
 // ---------------- escrita (modal Edit / New Opportunity) ----------------

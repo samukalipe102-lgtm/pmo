@@ -478,7 +478,7 @@ export async function concluirChamado(protocolo, opts = {}) {
   }
 
   // ---- Write-Off de WIP (08 com tipoBaixa = WIP): abate o saldo de WIP do PEP ----
-  if (ch.servico_id === 8 && f.tipoBaixa === 'WIP') {
+  if (ch.servico_id === 8 && (f.tipoBaixa === 'WIP' || f.motivoBaixa === 'WIP não faturável')) {
     const cod = f.codigoPep || f.numeroPep;
     const v = Number(f.valorBaixar) || 0;
     const row = cod ? db.prepare('SELECT id, wo_wip_acumulado FROM projetos_peps WHERE codigo=?').get(cod) : null;
