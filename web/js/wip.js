@@ -25,7 +25,7 @@
     wrap.appendChild(el('div', { class: 'wip-sub', text: 'Tela de consulta e governança: faturamento e Write-Off só são abertos a partir da solicitação formal do Sócio/Gerente.' }));
 
     // Consulta + governança: o PMO não abre chamado por conta própria — notifica o Gerente no Teams.
-    const BADGE = { faturar: 'ok', wo: 'bad', parcial: 'warn', nenhuma: 'none' };
+    const BADGE = { faturar: 'ok', wo: 'bad', parcial: 'warn', liquidado: 'liq' };
     const badge = (g) => el('span', { class: 'wip-badge ' + (BADGE[g.acao] || 'none'), title: g.motivo, text: g.rotulo });
     function notificar(r) {
       const g = r.diagnostico;
@@ -54,8 +54,14 @@
       if (!document.body.contains(wrap)) return;
       try { rows = await API.get('/api/governanca/wip'); pintar(); } catch (_) {}
     }
-    const statusNot = (n) => !n ? '—' : n.status === 'Demanda recebida' ? '✉ Demanda recebida por e-mail (' + (n.respondido_em || '') + ')' : n.status === 'Erro' ? '⚠ Erro: ' + (n.erro || '') : '💬 Notificado no Teams (' + n.notificado_em + ') — aguardando resposta';
-
+    const statusNot = (n) => !n ? '' : n.status === 'Demanda recebida' ? '✉ Demanda recebida por e-mail (' + (n.respondido_em || '') + ')' : n.status === 'Erro' ? '⚠ Erro: ' + (n.erro || '') : '💬 Notificado no Teams (' + n.notificado_em + ') — aguardando resposta';
+    // Histórico real (NFS-e / Write-Off concluídos) + status da notificação no Teams.
+    function celNotif(r) {
+      const hs = (r.historico || []).slice(-3).reverse().map(h => el('div', { class: 'wip-hist', text: '✔ ' + h.texto + (h.data ? ' em ' + String(h.data).slice(0, 10) : '') }));
+      const st = r.saldoWip > 0 || !hs.length ? statusNot(r.notificacao) : '';
+      const out = [].concat(st ? [el('div', { text: st })] : [], hs);
+      return out.length ? out : [document.createTextNode('—')];
+    }
     function pintar() {
       kpis.querySelectorAll('.wip-kpi').forEach(k => k.classList.toggle('on', k.dataset.faixa === S.faixa));
       const q = S.q.trim().toLowerCase();
@@ -65,18 +71,22 @@
       const t = el('table', { class: 'grid wip-grid' });
       t.appendChild(el('tr', {}, ['Código PEP', 'Cliente', 'Sócio / Gerente', 'Valor Contrato', 'Já Faturado', 'Saldo a Faturar', 'Saldo WIP Acumulado', 'Aging (dias)', 'Ação Necessária', 'Notificação', 'Ações'].map(h => el('th', { text: h }))));
       if (!f.length) t.appendChild(el('tr', {}, [el('td', { colspan: '11', text: 'Nenhum PEP para os filtros.' })]));
-      f.forEach(r => t.appendChild(el('tr', { class: r.critico ? 'wip-crit' : '', 'data-pep': r.codigo }, [
+      f.forEach(r => t.appendChild(el('tr', { class: r.critico ? 'wip-crit' : (r.saldoWip > 0 ? '' : 'wip-liq'), 'data-pep': r.codigo }, [
         el('td', { text: r.codigo + (r.preProjeto ? ' (Pré-Projeto)' : '') }), el('td', { text: r.cliente }), el('td', { text: r.socio + ' / ' + r.gerente }),
         el('td', { class: 'num', text: brl(r.valorContrato) }), el('td', { class: 'num', text: brl(r.faturado) }),
         el('td', { class: 'num' + (r.saldoFaturar <= 0 ? ' neg' : ''), text: brl(r.saldoFaturar) }),
         el('td', { class: 'num b', title: r.horasApontadas + 'h apontadas' + (r.fonteHoras === 'estimado' ? ' (estimado)' : '') + ' × ' + brl(r.taxaMedia) + (r.woWip ? ' − WO ' + brl(r.woWip) : ''), text: brl(r.saldoWip) }),
         el('td', { class: 'num faixa', title: r.faixa, text: r.saldoWip > 0 ? String(r.agingDias) : '—' }),
         el('td', { class: 'acao', 'data-k': 'acao', 'data-acao': r.diagnostico.acao }, [badge(r.diagnostico), el('div', { class: 'wip-motivo', text: r.diagnostico.motivo })]),
-        el('td', { class: 'notif', 'data-k': 'notif', text: statusNot(r.notificacao) }),
-        el('td', {}, r.saldoWip > 0 ? [
-          el('button', { class: 'btn', 'data-act': 'notificar', text: '💬 Notificar Sócio e Gerente via Teams', onclick: () => notificar(r) }),
+        el('td', { class: 'notif', 'data-k': 'notif' }, celNotif(r)),
+        el('td', {}, [
+          (function () {
+            const b = el('button', { class: 'btn', 'data-act': 'notificar', text: '💬 Notificar Sócio e Gerente via Teams', title: r.saldoWip > 0 ? '' : 'Saldo de WIP já faturado / baixado — nada a notificar.', onclick: () => { if (r.saldoWip > 0) notificar(r); } });
+            if (!(r.saldoWip > 0)) b.disabled = true;
+            return b;
+          })(),
           r.notificacao ? el('button', { class: 'btn', 'data-act': 'ver-teams', text: 'Abrir chat', onclick: () => App.navigate('teams', { chatId: r.notificacao.chat_id }) }) : null
-        ] : [])
+        ])
       ])));
       area.appendChild(t);
       area.appendChild(el('div', { class: 'wip-sub', text: f.length + ' PEP(s). * horas estimadas (sem apontamento real no Workforce).' }));

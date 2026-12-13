@@ -5,6 +5,7 @@ import ExcelJS from 'exceljs';
 import { getDb } from './db.js';
 import { parseEscritorio } from './escritorios-oficiais.js';
 import { horasPorCategoria, XLSX_MIME } from './redistribuicao.js';
+import { sincronizarLancamentos, lancamentosPorPep, textoHistorico } from './lancamentos.js';
 
 export { XLSX_MIME };
 
@@ -137,47 +138,53 @@ export function carregarPeps() {
       alerta,
       nomeProjeto: pep.nome_projeto || '',
       opportunityId: pep.opportunity_id || '',
+      // Pricing: "Despesas incluídas?" (Sim = All-in, sem reembolso; Não = despesas reembolsáveis pelo cliente).
+      despesasIncluidas: ((Array.isArray(pr.peps) && pr.peps.find(p => p && p.codPepFyAtual === pep.codigo)) || {}).despesasIncluidas || pr.despesasIncluidas || '',
       vigencia: [pep.vigencia_inicio, pep.vigencia_fim].filter(Boolean).join(' a ')
     };
   });
 }
 
-// Consulta "Despesas a Faturar (SDC-BSFFT007_SAP)": agrega por PEP os valores derivados dos
-// chamados concluídos de ND (07), Write Off (08) e dos faturamentos (06), + aging determinístico.
-// Como não há tabela de despesas no banco, deriva dos chamados + do faturado_acumulado do PEP.
+// Consulta "Despesas a Faturar (SDC-BSFFT007_SAP)": por PEP, despesas lançadas x ND (07) / Write-Off (08)
+// já concluídos (razão de lançamentos) + aging, com o diagnóstico da ação necessária.
+// Despesas lançadas e transferências são determinísticas por PEP (não há extrato de despesas no banco).
+export const AGING_LIMITE_DESPESAS = 120;
+export function diagnosticoDespesa({ totalAFaturar, agingDias, despesasIncluidas }) {
+  if (!(totalAFaturar > 0)) return { acao: 'concluido', rotulo: 'Concluído / Sem Saldo', motivo: 'Sem saldo de despesas a faturar (ND, Write-Off ou transferência já concluídos).', servicos: [] };
+  if (despesasIncluidas === 'Sim') return { acao: 'wo', rotulo: 'Solicitar Write-Off (WO)', motivo: 'Contrato All-in (despesas incluídas nos honorários): sem reembolso pelo cliente.', servicos: [8] };
+  if (agingDias > AGING_LIMITE_DESPESAS) return { acao: 'wo', rotulo: 'Solicitar Write-Off (WO)', motivo: `Aging de ${agingDias} dias (> ${AGING_LIMITE_DESPESAS}): acima do prazo aceito pelo cliente para reembolso.`, servicos: [8] };
+  return { acao: 'nd', rotulo: 'Emitir Faturamento / ND', servicos: [7],
+    motivo: despesasIncluidas === 'Não' ? `Contrato prevê reembolso de despesas; aging de ${agingDias} dias (≤ ${AGING_LIMITE_DESPESAS}).`
+      : `Aging de ${agingDias} dias (≤ ${AGING_LIMITE_DESPESAS}). Pricing sem "Despesas incluídas?" preenchido: confirme o reembolso com o Gerente.` };
+}
 export function carregarDespesasFaturar() {
-  const db = getDb();
+  sincronizarLancamentos();
   const peps = carregarPeps().filter(x => x.situacaoPmo !== 'ENCERRADO');
-  // Soma por PEP os valores dos chamados concluídos (form_data/conclusao em JSON).
-  const chamados = db.prepare("SELECT servico_id, form_data, conclusao, status FROM chamados WHERE servico_id IN (6,7,8) AND status IN ('Concluído','Cancelado')").all();
-  const porPep = {};
-  for (const c of chamados) {
-    let f = {}; try { f = JSON.parse(c.form_data || '{}'); } catch {}
-    const pep = f.numeroPep || f.codigoPep || f.numeroProjeto; if (!pep) continue;
-    if (c.servico_id === 8 && (f.tipoBaixa === 'WIP' || f.motivoBaixa === 'WIP não faturável')) continue;   // WO de WIP não abate despesas
-    const base = baseDoCodigo(pep);
-    porPep[base] = porPep[base] || { nd: 0, wo: 0 };
-    const v = Number(f.valorDespesa || f.valorBaixar || f.valorBruto || 0) || 0;
-    if (c.servico_id === 7) porPep[base].nd += v;     // Nota de Débito
-    if (c.servico_id === 8) porPep[base].wo += v;     // Write Off (baixa)
-  }
+  // Cada ND/WO abate a linha do código informado no chamado (PEP ou Projeto raiz); código desconhecido cai no Projeto raiz.
+  const codigos = new Set(peps.map(x => x.codigo));
+  const porLinha = {};
+  Object.values(lancamentosPorPep('despesas')).flat().forEach(l => {
+    const alvo = codigos.has(l.pep_informado) ? l.pep_informado : (codigos.has(baseDoCodigo(l.pep_informado || l.pep)) ? baseDoCodigo(l.pep_informado || l.pep) : l.pep);
+    (porLinha[alvo] = porLinha[alvo] || []).push(l);
+  });
   return peps.map(x => {
-    const base = baseDoCodigo(x.codigo);
-    const agg = porPep[base] || { nd: 0, wo: 0 };
+    const ls = porLinha[x.codigo] || [];
+    const nd = r2(ls.filter(l => l.tipo === 'nd').reduce((a, l) => a + l.valor, 0));
+    const wo = r2(ls.filter(l => l.tipo === 'wo').reduce((a, l) => a + l.valor, 0));
     const seed = hash(x.codigo);
-    // Total de despesas lançadas no PEP (determinístico quando não há chamado real de ND/despesa).
-    const totalDespesas = r2(agg.nd + agg.wo + (x.orcamento ? x.orcamento * (0.04 + (seed % 8) / 100) : 1000 + (seed % 9000)));
-    const totalBaixadoWo = r2(agg.wo);
-    const totalNd = r2(agg.nd);
-    const totalTransferido = r2(((seed >> 3) % 3 === 0) ? totalDespesas * 0.1 : 0);
-    const totalAFaturar = r2(Math.max(0, totalDespesas - totalBaixadoWo - totalNd - totalTransferido));
+    const lancadas = r2(x.orcamento ? x.orcamento * (0.04 + (seed % 8) / 100) : 1000 + (seed % 9000));
+    const totalTransferido = r2(((seed >> 3) % 3 === 0) ? lancadas * 0.1 : 0);
+    const totalDespesas = r2(Math.max(lancadas, nd + wo + totalTransferido));
+    const totalAFaturar = r2(Math.max(0, totalDespesas - wo - nd - totalTransferido));
     const agingDias = 30 + (seed % 220);
+    const diagnostico = diagnosticoDespesa({ totalAFaturar, agingDias, despesasIncluidas: x.despesasIncluidas });
     return {
       codigo: x.codigo, projetoPai: x.projetoPai, cliente: x.cliente, bp: x.bp,
       empresa: x.empresa, escritorio: x.escritorio, prefixo: x.prefixo,
-      socio: x.socio, gerente: x.gerente,
-      totalDespesas, totalNd, totalBaixadoWo, totalTransferido, totalAFaturar,
-      agingDias, aging180: agingDias > 180
+      socio: x.socio, gerente: x.gerente, despesasIncluidas: x.despesasIncluidas,
+      totalDespesas, totalNd: nd, totalBaixadoWo: wo, totalTransferido, totalAFaturar,
+      agingDias, aging180: agingDias > 180, agingAlerta: agingDias > AGING_LIMITE_DESPESAS, diagnostico,
+      historico: ls.map(l => ({ protocolo: l.protocolo, tipo: l.tipo, valor: l.valor, data: l.data, texto: textoHistorico(l) }))
     };
   });
 }

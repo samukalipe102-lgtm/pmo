@@ -623,7 +623,7 @@ export async function startServer({ userDataPath } = {}) {
   });
   // Despesas a Faturar (SDC-BSFFT007_SAP): agrega despesas/ND/WO/transferido/a faturar + aging por PEP.
   app.get('/api/sap/despesas-faturar', (req, res) => {
-    try { const linhas = carregarDespesasFaturar(); res.json({ linhas, kpis: kpisDespesas(linhas) }); }
+    try { const n = WipN.ultimasNotificacoes('despesas'); const linhas = carregarDespesasFaturar().map(x => ({ ...x, notificacao: n[x.codigo] || null })); res.json({ linhas, kpis: kpisDespesas(linhas) }); }
     catch (e) { res.status(500).json({ error: e.message }); }
   });
   // Exporta a planilha executiva de 3 abas (Dashboard, Consulta 20 colunas, Matriz Governança).
@@ -886,14 +886,23 @@ export async function startServer({ userDataPath } = {}) {
 
   // ---------- Salesforce (Approvals) — ambiente de CONSULTA independente da Pricing Tool ----------
   const sfw = (fn) => (req, res) => { try { const r = fn(req); if (r == null) return res.status(404).json({ error: 'not found' }); res.json(r); } catch (e) { res.status(e.status || 500).json({ error: e.message }); } };
-  app.get('/api/sf/opcoes', sfw(() => SF.opcoes()));
+  app.get('/api/sf/opcoes', sfw(() => ({ ...SF.opcoes(), operador: { nome: getConfig().operador.nome, email: getConfig().operador.email } })));
   app.get('/api/sf/opportunities', sfw((req) => SF.listarOpps(req.query.q)));
   app.get('/api/sf/opportunities/:id', sfw((req) => SF.getOpp(Number(req.params.id))));
   app.post('/api/sf/opportunities', sfw((req) => SF.salvarOpp(req.body || {})));
+  app.post('/api/sf/opportunities/:id/owner', sfw((req) => SF.mudarOwner(Number(req.params.id), String((req.body || {}).owner || ''))));
+  app.post('/api/sf/opportunities/:id/approve', sfw((req) => SF.aprovarAcceptance(Number(req.params.id))));
+  app.get('/api/sf/search', sfw((req) => SF.buscaGlobal(req.query.q, Number(req.query.limit) || 6)));
+  app.get('/api/sf/prefs', sfw(() => SF.listarPrefs()));
+  app.post('/api/sf/prefs', sfw((req) => SF.salvarPref(req.body || {})));
+  app.get('/api/sf/tasks', sfw(() => SF.minhasTarefas()));
+  app.get('/api/sf/key-accounts', sfw(() => SF.contasChave()));
   app.get('/api/sf/opp-status', sfw((req) => GOV.oppStatus(req.query.uid)));
   // Governança: WIP & Aging + cadastro de independência/PO do cliente
   app.get('/api/governanca/wip', sfw(() => { const n = WipN.ultimasNotificacoes(); return GOV.carregarWip().map(w => ({ ...w, notificacao: n[w.codigo] || null })); }));
   app.get('/api/governanca/wip/:codigo/texto', sfw((req) => { const w = GOV.carregarWip().find(x => x.codigo === String(req.params.codigo)); if (!w) return null; const pri = String(w.gerente || '').split(' ')[0]; const sec = w.socio && w.socio !== w.gerente ? ' e ' + String(w.socio).split(' ')[0] : ''; const t = WipN.textoDiagnostico(w); return { texto: `Olá ${pri}${sec}, ${t.charAt(0).toLowerCase() + t.slice(1)} Podem me enviar a solicitação formal por e-mail para eu abrir o chamado?` }; }));
+  app.get('/api/sap/despesas-faturar/:codigo/texto', sfw((req) => { const x = carregarDespesasFaturar().find(d => d.codigo === String(req.params.codigo)); return x ? { texto: WipN.textoPedidoDespesa(x) } : null; }));
+  app.post('/api/sap/despesas-faturar/:codigo/notificar', sfw((req) => WipN.notificarDespesa(String(req.params.codigo), req.body || {})));
   app.post('/api/governanca/wip/:codigo/notificar', sfw((req) => WipN.notificar(String(req.params.codigo), req.body || {})));
   app.get('/api/sf/users/:nome', sfw((req) => SF.getUsuario(String(req.params.nome))));
   app.post('/api/clientes/:id/governanca', sfw((req) => GOV.salvarGovernanca(Number(req.params.id), req.body || {})));

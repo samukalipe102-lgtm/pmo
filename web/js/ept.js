@@ -844,9 +844,9 @@
       // Metas corporativas fixas (não editáveis): sempre os valores oficiais.
       ks.forEach(k => { d[k] = METAS[k]; });
       const LOCK = 'Parâmetro corporativo fixado pela Linha de Serviço — não editável';
-      const inps = ks.map(k => { const x = el('input', { type: 'text', class: 'ep-meta-lock', value: n2(METAS[k]) + '%', readonly: 'readonly', disabled: 'disabled', title: LOCK, 'data-meta': k }); return el('td', { title: LOCK }, [el('span', { class: 'ep-lock', text: '🔒' }), x]); });
-      const sit = ks.map(k => el('td', { 'data-calc': 'sit_' + k, class: c.emPct >= num(d[k]) ? 'ok' : 'bad', text: c.emPct >= num(d[k]) ? '✓ Atingida' : '✗ Abaixo' }));
-      mt.appendChild(el('tbody', {}, [el('tr', {}, [el('td', { text: 'Meta (%)' })].concat(inps)), el('tr', {}, [el('td', { text: 'Situação (EM ' + n2(c.emPct) + '%)' })].concat(sit))]));
+      const inps = ks.map(k => { const x = el('input', { type: 'text', class: 'ep-meta-lock', value: n2(METAS[k]) + '%', readonly: 'readonly', disabled: 'disabled', title: LOCK, 'data-meta': k }); return el('td', { title: LOCK }, [x]); });
+      const sit = ks.map(k => el('td', { 'data-calc': 'sit_' + k, class: 'ep-sit ' + (c.emPct >= num(d[k]) ? 'ok' : 'bad'), text: c.emPct >= num(d[k]) ? 'Atingida' : 'Abaixo' }));
+      mt.appendChild(el('tbody', {}, [el('tr', {}, [el('td', { text: 'Meta (%)' })].concat(inps)), el('tr', {}, [el('td', { 'data-calc': 'sitLabel', text: 'Situação (EM ' + n2(c.emPct) + '%)' })].concat(sit))]));
       b.appendChild(el('div', { class: 'ep-tbl-wrap' }, [mt]));
     });
 
@@ -1012,7 +1012,8 @@
       set('impostoInfo', textoImposto(cc));
       set('ovrAditado', num(d.overrunValorOriginal) ? brl(num(d.valorProposta) - num(d.overrunValorOriginal)) : '—');
       set('rbT', brl(cc.bruto)); set('riT', brl(cc.imposto)); set('rlT', brl(cc.liquido)); set('rcT', brl(cc.totCusto)); set('despT', brl(cc.desp)); set('reT', brl(cc.em));
-      ['margemAmbition', 'margemAceitavel', 'margemBreakeven'].forEach(k => main.querySelectorAll('[data-calc="sit_' + k + '"]').forEach(x => { const ok = cc.emPct >= num(d[k]); x.textContent = ok ? '✓ Atingida' : '✗ Abaixo'; x.className = ok ? 'ok' : 'bad'; }));
+      ['margemAmbition', 'margemAceitavel', 'margemBreakeven'].forEach(k => main.querySelectorAll('[data-calc="sit_' + k + '"]').forEach(x => { const ok = cc.emPct >= num(d[k]); x.textContent = ok ? 'Atingida' : 'Abaixo'; x.className = 'ep-sit ' + (ok ? 'ok' : 'bad'); }));
+      main.querySelectorAll('[data-calc="sitLabel"]').forEach(x => { x.textContent = 'Situação (EM ' + n2(cc.emPct) + '%)'; });
       marcar();
     }
     marcar();

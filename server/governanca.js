@@ -7,6 +7,7 @@ import { getDb } from './db.js';
 import { carregarPeps, carregarDespesasFaturar } from './sap.js';
 import { getOppPorUid } from './salesforce.js';
 import { prestadorPara } from './empresas.js';
+import { sincronizarLancamentos, lancamentosPorPep, textoHistorico } from './lancamentos.js';
 
 export const STATUS_INDEPENDENCIA = ['Unrestricted', 'Restricted - Audit Client', 'SEC Restricted'];
 export const TETO_PRE_PROJETO_HORAS = 40;
@@ -101,6 +102,8 @@ export const faixaAging = (dias) => dias == null ? '—' : dias <= 30 ? '0-30 di
 
 export function carregarWip() {
   const db = getDb();
+  sincronizarLancamentos();   // 06/08 já concluídos no SQLite entram no razão antes do cálculo
+  const hist = lancamentosPorPep('wip');
   const raw = Object.fromEntries(db.prepare('SELECT * FROM projetos_peps').all().map(r => [r.codigo, r]));
   const ultimaNf = {};
   db.prepare("SELECT form_data, concluido_em FROM chamados WHERE servico_id=6 AND status LIKE 'Conclu%'").all().forEach(c => {
@@ -120,16 +123,21 @@ export function carregarWip() {
     const pr = r.pricing_tool_id ? db.prepare('SELECT data FROM pricing WHERE id=?').get(r.pricing_tool_id) : null;
     const dPr = pr ? safe(pr.data) : {};
     const aceite = (Number(r.aditivo_acumulado) || 0) > 0 || dPr.overrun === 'Aceite Formal Cliente' || dPr.overrun === 'Aditivo Contratual' && Array.isArray(dPr.overrunAnexos) && dPr.overrunAnexos.length > 0;
-    const diag = diagnosticoWip({ wip, saldoFaturar, dias, aceite });
+    const historico = (hist[x.codigo] || []).map(l => ({ protocolo: l.protocolo, servico: l.servico_id, tipo: l.tipo, valor: l.valor, data: l.data, texto: textoHistorico(l) }));
+    const diag = diagnosticoWip({ wip, saldoFaturar, dias, aceite, historico });
     return { valorContrato: x.orcamento, saldoFaturar, aceiteCobranca: aceite, diagnostico: diag, codigo: x.codigo, projetoPai: x.projetoPai, cliente: x.cliente, bp: x.bp, socio: x.socio, gerente: x.gerente, empresa: x.empresa, escritorio: x.escritorio,
       horasApontadas: x.horasRealiz, horasOrcadas: x.horasOrcadas, taxaMedia: r2(taxa), valorApontado: apontado, faturado: x.faturado, woWip: wo, saldoWip: wip,
-      agingDias: dias, faixa: wip > 0 ? faixaAging(dias) : 'Sem WIP', critico: wip > 0 && dias > 90, preProjeto: !!r.pre_projeto, fonteHoras: x.fonteBurn };
+      historico, agingDias: dias, faixa: wip > 0 ? faixaAging(dias) : 'Sem WIP', critico: wip > 0 && dias > 90, preProjeto: !!r.pre_projeto, fonteHoras: x.fonteBurn };
   });
 }
 
 // Diagnóstico da ação financeira do WIP (Faturamento x Write-Off x Parcial).
-export function diagnosticoWip({ wip, saldoFaturar, dias, aceite }) {
-  if (!(wip > 0)) return { acao: 'nenhuma', rotulo: 'Sem ação', motivo: 'Sem saldo de WIP acumulado.', valorFaturar: 0, valorWo: 0, servicos: [] };
+export function diagnosticoWip({ wip, saldoFaturar, dias, aceite, historico = [] }) {
+  if (!(wip > 0)) {
+    const fat = r2(historico.filter(h => h.tipo === 'fat').reduce((a, h) => a + h.valor, 0)), wo = r2(historico.filter(h => h.tipo === 'wo').reduce((a, h) => a + h.valor, 0));
+    const partes = [fat > 0 ? `faturado ${brl(fat)}` : '', wo > 0 ? `Write-Off ${brl(wo)}` : ''].filter(Boolean);
+    return { acao: 'liquidado', rotulo: 'Concluído / Liquidado', motivo: partes.length ? `WIP liquidado: ${partes.join(' + ')}.` : 'Sem saldo de WIP pendente.', valorFaturar: 0, valorWo: 0, servicos: [] };
+  }
   if (saldoFaturar <= 0) return { acao: 'wo', rotulo: 'Solicitar Write-Off (WO)', motivo: 'Teto contratual 100% faturado — excedente não cobrável sem aditivo.', valorFaturar: 0, valorWo: wip, servicos: [8] };
   if (dias > 90 && !aceite) return { acao: 'wo', rotulo: 'Solicitar Write-Off (WO)', motivo: `Aging de ${dias} dias (> 90) sem aceite de cobrança do cliente.`, valorFaturar: 0, valorWo: wip, servicos: [8] };
   if (wip <= saldoFaturar) return { acao: 'faturar', rotulo: 'Emitir Faturamento', motivo: `Saldo contratual disponível: ${brl(saldoFaturar)}.`, valorFaturar: wip, valorWo: 0, servicos: [6] };

@@ -29,6 +29,19 @@ function setorDe(ind) {
   if (/consum|varejo|retail/.test(s)) return 'Consumer';
   return 'Industrial Products';
 }
+// Nome limpo de cliente/conta: remove o BP colado ao nome ("(75287, Solaris S.A.)", "75287, Solaris S.A.", "75287 - Solaris").
+export function nomeLimpo(v) {
+  let x = String(v == null ? '' : v).trim();
+  const par = x.match(/^\(\s*\d{3,10}\s*,\s*(.+?)\s*\)$/); if (par) x = par[1];
+  return x.replace(/^\d{3,10}\s*[,;–-]\s*/, '').trim();
+}
+// Nome da oportunidade sem o BP sobrando: "75287, - CYBERSECURITY 2027" -> "<Conta> - CYBERSECURITY 2027".
+export function nomeOppLimpo(nome, conta) {
+  const n = String(nome || '').trim();
+  const m = n.match(/^\(?\s*\d{3,10}\s*\)?\s*[,;]?\s*[–-]\s*(.+)$/);
+  if (m) return `${nomeLimpo(conta)} - ${m[1].trim()}`;
+  return nomeLimpo(n);
+}
 const isoDe = (v) => { const s = String(v || ''); if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10); const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
 
 export function initSalesforce() {
@@ -49,9 +62,34 @@ export function initSalesforce() {
     CREATE TABLE IF NOT EXISTS sf_products (id INTEGER PRIMARY KEY AUTOINCREMENT, opp_id INTEGER NOT NULL, name TEXT, code TEXT, amount REAL);
     CREATE TABLE IF NOT EXISTS sf_team (id INTEGER PRIMARY KEY AUTOINCREMENT, opp_id INTEGER NOT NULL, member TEXT, role TEXT);
   `);
+  db.exec(`CREATE TABLE IF NOT EXISTS sf_prefs (tipo TEXT NOT NULL, chave TEXT NOT NULL, valor TEXT, ts TEXT, PRIMARY KEY (tipo, chave))`);
+  limparNomesSujos();
   sincronizarContas();
   sincronizarFirmasPwc();
   if (db.prepare('SELECT COUNT(*) n FROM sf_opportunities').get().n === 0) seedOportunidades();
+  limparNomesSujos();
+}
+
+// Correção de nomes com o BP sobrando ("75287, - ..."): contas duplicadas pelo nome sujo são unificadas
+// na conta de nome limpo (as oportunidades passam para ela) e as oportunidades recebem o nome completo do cliente.
+export function limparNomesSujos() {
+  const db = getDb();
+  db.transaction(() => {
+    db.prepare('SELECT id, name FROM sf_accounts').all().forEach(a => {
+      const limpo = nomeLimpo(a.name);
+      if (!limpo || limpo === a.name) return;
+      const alvo = db.prepare('SELECT id FROM sf_accounts WHERE name=?').get(limpo);
+      if (alvo) { db.prepare('UPDATE sf_opportunities SET account_id=? WHERE account_id=?').run(alvo.id, a.id); db.prepare('DELETE FROM sf_accounts WHERE id=?').run(a.id); }
+      else db.prepare('UPDATE sf_accounts SET name=?, ultimate_parent=COALESCE(NULLIF(?, \'\'), ultimate_parent) WHERE id=?').run(limpo, nomeLimpo(a.ultimate_parent || ''), a.id);
+    });
+    db.prepare('SELECT o.id, o.name, o.origem, a.name conta FROM sf_opportunities o LEFT JOIN sf_accounts a ON a.id=o.account_id').all().forEach(o => {
+      let novo = nomeOppLimpo(o.name, o.conta || '');
+      // Pipeline semeado antigo usava só a 1ª palavra do cliente ("Banco - ERP ..."): passa ao nome completo.
+      const m = novo.match(/^(\S+) - (.+ \d{4})$/);
+      if (o.origem === 'seed' && m && o.conta && o.conta.split(' ')[0] === m[1] && o.conta !== m[1]) novo = `${o.conta} - ${m[2]}`;
+      if (novo && novo !== o.name) db.prepare('UPDATE sf_opportunities SET name=? WHERE id=?').run(novo, o.id);
+    });
+  })();
 }
 
 // Toda conta do cadastro de clientes vira (ou atualiza) uma Account no Salesforce.
@@ -65,7 +103,7 @@ export function sincronizarContas() {
       ultimate_parent=COALESCE(sf_accounts.ultimate_parent, excluded.ultimate_parent)`);
   db.transaction(() => {
     db.prepare('SELECT * FROM clientes').all().forEach(c => ins.run({
-      name: c.nome, up: c.grupo_economico || c.nome, sector: setorDe(c.industria_desc || c.industria_cod),
+      name: nomeLimpo(c.nome), up: nomeLimpo(c.grupo_economico || c.nome), sector: setorDe(c.industria_desc || c.industria_cod),
       street: c.endereco || null, city: c.municipio_pagador ? String(c.municipio_pagador).toUpperCase() : null, cep: c.cep || null,
       cnpj: c.cnpj || null, cid: c.id, ind: c.independence_status || 'Unrestricted', ts: nowBR()
     }));
@@ -145,6 +183,7 @@ export function getUsuario(nome) {
 
 function contaPorNome(nome, extra = {}) {
   const db = getDb();
+  nome = nomeLimpo(nome);
   let a = db.prepare('SELECT * FROM sf_accounts WHERE name=?').get(nome);
   if (!a) {
     const info = db.prepare(`INSERT INTO sf_accounts (name, ultimate_parent, sector, party_type, independence, street, city_state, cep, country, cnpj, criado_em)
@@ -195,7 +234,7 @@ function seedOportunidades() {
       const amount = (24 + (hashStr(c.nome + 'v') % 90)) * 5000;
       const ini = new Date(2027, (i % 6), 1);
       const acc = contaPorNome(c.nome);
-      inserirOpp({ opp_uid: oppIdDe(c.nome + '|sf'), name: `${c.nome.split(' ')[0]} - ${pr[0].split(' - ').slice(-1)[0]} 2027`, account_id: acc.id,
+      inserirOpp({ opp_uid: oppIdDe(c.nome + '|sf'), name: `${nomeLimpo(c.nome)} - ${pr[0].split(' - ').slice(-1)[0]} 2027`, account_id: acc.id,
         lead: s.nome, owner: g.nome, los, amount, stage, win_probability: probDe(stage), close_date: new Date(2026, 11, 15 + i).toISOString().slice(0, 10),
         delivery_start: ini.toISOString().slice(0, 10), delivery_end: new Date(ini.getFullYear(), ini.getMonth() + 6, 0).toISOString().slice(0, 10),
         acceptance_status: 'Pending', record_type: 'Open Opportunity', contracting_entity: entidadeContratante(({ Tax: '0008', Assurance: '0001', Advisory: '0005' })[los], g.escritorio, true) },
@@ -230,7 +269,7 @@ export function registrarOppDaDemanda(ctx, servicoId) {
     const stage = servicoId === 2 ? 'Won' : 'Propose';
     const ent = entidadeContratante(ctx.empresaContratada, ctx.escritorio);
     const p = ctx.pricing || {};
-    inserirOpp({ opp_uid: ctx.opportunityId, name: ctx.oppName || ctx.nomeProjeto || ctx.cliente, account_id: acc.id, lead: ctx.socio, owner: ctx.gerente, los,
+    inserirOpp({ opp_uid: ctx.opportunityId, name: nomeOppLimpo(ctx.oppName || ctx.nomeProjeto || ctx.cliente, ctx.cliente), account_id: acc.id, lead: ctx.socio, owner: ctx.gerente, los,
       amount: Number(ctx.valorProposta) || 0, stage, outcome_reason: stage === 'Won' ? 'Relationships' : null, win_probability: probDe(stage),
       close_date: isoDe(ctx.dataInicio), delivery_start: isoDe(ctx.dataInicio), delivery_end: isoDe(ctx.dataFim),
       acceptance_status: servicoId === 2 ? 'Approved' : 'Pending', record_type: stage === 'Won' ? 'Closed Opportunity' : 'Open Opportunity',
@@ -341,4 +380,93 @@ export function salvarOpp(b) {
     return id;
   });
   return getOpp(tx());
+}
+
+// ---------------- Lightning Console: busca global, preferências, ações de registro ----------------
+const norm = (v) => String(v == null ? '' : v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// Busca global categorizada (Opportunities / Accounts / People): cliente, projeto, ID 18, BP, sócio/gerente, filial.
+export function buscaGlobal(q, limite = 6) {
+  const s = norm(q).trim();
+  if (s.length < 2) return { opportunities: [], accounts: [], people: [] };
+  const db = getDb();
+  const bpPorConta = {};
+  db.prepare('SELECT nome, bp FROM clientes').all().forEach(c => { bpPorConta[nomeLimpo(c.nome)] = String(c.bp || ''); });
+  const opps = listarOpps().filter(o => [o.name, o.account_name, o.opp_uid, o.lead, o.owner, o.contracting_entity, bpPorConta[o.account_name]].some(v => norm(v).includes(s)));
+  const accs = db.prepare('SELECT * FROM sf_accounts ORDER BY name').all()
+    .filter(a => [a.name, a.ultimate_parent, a.cnpj, a.city_state, bpPorConta[a.name]].some(v => norm(v).includes(s)))
+    .map(a => ({ id: a.id, name: a.name, party_type: a.party_type, city_state: a.city_state, bp: bpPorConta[a.name] || '' }));
+  const people = db.prepare('SELECT nome, cargo, los, escritorio, email FROM colaboradores_lideranca ORDER BY nome').all()
+    .filter(p => [p.nome, p.email, p.escritorio].some(v => norm(v).includes(s)));
+  return { opportunities: opps.slice(0, limite).map(o => ({ id: o.id, name: o.name, account_name: o.account_name, opp_uid: o.opp_uid, stage: o.stage })),
+    accounts: accs.slice(0, limite), people: people.slice(0, limite), total: { opportunities: opps.length, accounts: accs.length, people: people.length } };
+}
+
+// Preferências do usuário do console (Follow, Favoritos, Itens vistos, tarefas concluídas) — persistidas no SQLite.
+const TIPOS_PREF = ['follow', 'fav', 'recent', 'done'];
+export function listarPrefs() {
+  const out = { follow: [], fav: [], recent: [], done: [] };
+  getDb().prepare('SELECT * FROM sf_prefs ORDER BY ts DESC').all().forEach(r => { if (out[r.tipo]) out[r.tipo].push({ chave: r.chave, valor: r.valor ? JSON.parse(r.valor) : null, ts: r.ts }); });
+  return out;
+}
+export function salvarPref({ tipo, chave, on = true, valor = null }) {
+  if (!TIPOS_PREF.includes(tipo) || !/^[^\x00-\x1f]{1,160}$/.test(String(chave || ''))) throw erro('Preferência inválida.');
+  const db = getDb();
+  if (on) db.prepare('INSERT INTO sf_prefs (tipo, chave, valor, ts) VALUES (?,?,?,?) ON CONFLICT(tipo, chave) DO UPDATE SET valor=excluded.valor, ts=excluded.ts')
+    .run(tipo, chave, valor == null ? null : JSON.stringify(valor), new Date().toISOString());
+  else db.prepare('DELETE FROM sf_prefs WHERE tipo=? AND chave=?').run(tipo, chave);
+  if (tipo === 'recent') db.prepare("DELETE FROM sf_prefs WHERE tipo='recent' AND chave NOT IN (SELECT chave FROM sf_prefs WHERE tipo='recent' ORDER BY ts DESC LIMIT 20)").run();
+  return listarPrefs();
+}
+
+// Change Owner (Opportunity Owner) — só Sócio/Gerente da base oficial.
+export function mudarOwner(id, owner) {
+  const db = getDb();
+  if (!db.prepare('SELECT 1 FROM colaboradores_lideranca WHERE nome=?').get(owner)) throw erro('O novo Owner deve ser um Sócio/Gerente da base oficial.');
+  const info = db.prepare('UPDATE sf_opportunities SET owner=?, atualizado_em=? WHERE id=?').run(owner, nowBR(), id);
+  if (!info.changes) throw erro('Oportunidade não encontrada.', 404);
+  return getOpp(id);
+}
+
+// Aprovação do Acceptance Summary (fila "My Approvals").
+export function aprovarAcceptance(id) {
+  const db = getDb();
+  const o = db.prepare('SELECT * FROM sf_opportunities WHERE id=?').get(id);
+  if (!o) throw erro('Oportunidade não encontrada.', 404);
+  db.prepare("UPDATE sf_opportunities SET acceptance_status='Approved', atualizado_em=? WHERE id=?").run(nowBR(), id);
+  if (o.stage === 'Won') db.prepare("UPDATE projetos_peps SET pre_projeto=0, status_sap='LIB' WHERE opportunity_id=? AND pre_projeto=1").run(o.opp_uid);
+  return getOpp(id);
+}
+
+// Fila "My Approvals & Today's Tasks": Acceptance Summary pendente e Risk & Independence Review das oportunidades abertas.
+export function minhasTarefas() {
+  const db = getDb();
+  const done = new Set(db.prepare("SELECT chave FROM sf_prefs WHERE tipo='done'").all().map(r => r.chave));
+  const indep = {};
+  db.prepare('SELECT nome, independence_status FROM clientes').all().forEach(c => { indep[nomeLimpo(c.nome)] = c.independence_status || 'Unrestricted'; });
+  const hoje = new Date().toISOString().slice(0, 10);
+  const menos = (iso, d) => { if (!iso) return ''; const x = new Date(iso + 'T12:00:00'); x.setDate(x.getDate() - d); return x.toISOString().slice(0, 10); };
+  const out = [];
+  listarOpps().forEach(o => {
+    if (o.acceptance_status !== 'Approved') out.push({ chave: 'acc:' + o.id, tipo: 'Acceptance Summary', titulo: 'Approve Acceptance Summary', opp_id: o.id, opp: o.name, conta: o.account_name, account_id: o.account_id, prazo: o.close_date || '', status: o.acceptance_status || 'Pending' });
+    if (o.stage !== 'Won') out.push({ chave: 'ri:' + o.id, tipo: 'Risk & Independence Review', titulo: 'Risk & Independence Review', opp_id: o.id, opp: o.name, conta: o.account_name, account_id: o.account_id, prazo: menos(o.close_date, 7), status: indep[o.account_name] || 'Unrestricted' });
+  });
+  return out.map(t => ({ ...t, concluida: done.has(t.chave), atrasada: !!t.prazo && t.prazo < hoje, hoje: t.prazo === hoje }))
+    .sort((a, b) => (a.concluida - b.concluida) || String(a.prazo || '9').localeCompare(String(b.prazo || '9')));
+}
+
+// Card "Key Accounts & PwC Contracting Entities".
+export const REGIOES_PWC = ['SP', 'Barueri', 'RJ', 'MG', 'PR', 'RS', 'DF', 'PE'];
+export function contasChave() {
+  const db = getDb();
+  const clientes = db.prepare(`SELECT a.id, a.name, a.sector, a.city_state, COUNT(o.id) n_opps, COALESCE(SUM(o.amount),0) total
+    FROM sf_accounts a JOIN sf_opportunities o ON o.account_id=a.id WHERE COALESCE(a.party_type,'')<>'PwC Organisation'
+    GROUP BY a.id ORDER BY total DESC LIMIT 8`).all();
+  const firmas = db.prepare("SELECT id, name, city_state, cnpj FROM sf_accounts WHERE party_type='PwC Organisation' ORDER BY name").all();
+  const regioes = REGIOES_PWC.map(sg => {
+    const f = FILIAIS_OFICIAIS.find(x => x.sigla === sg);
+    const lista = firmas.filter(a => sg === 'SP' ? !/ - Filial /.test(a.name) : a.name.endsWith(' - Filial ' + (f ? f.cidade : sg)));
+    return { sigla: sg, cidade: f ? f.cidade : sg, uf: f ? f.uf : '', entidades: lista.map(a => ({ id: a.id, name: a.name, cnpj: a.cnpj, n_opps: db.prepare('SELECT COUNT(*) n FROM sf_opportunities WHERE contracting_entity=?').get(a.name).n })) };
+  });
+  return { clientes, regioes };
 }

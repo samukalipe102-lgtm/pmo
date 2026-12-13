@@ -454,6 +454,23 @@ export async function gerarDemanda(servicoId, opts = {}) {
     }
   }
 
+  // ---- Demanda originada de notificação de Despesas a Faturar (Teams): ND (07) ou Write-Off (08) ----
+  if (opts.despesa) {
+    const x = opts.despesa;
+    const v = Math.round((Number(x.valor != null ? x.valor : x.totalAFaturar) || 0) * 100) / 100;
+    const vf = 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+    ctx.despesa = x;
+    ctx.valorBrutoNf = v;
+    if (x.codigo) ctx.pep = x.codigo;   // mesmo código da linha de Despesas a Faturar (PEP ou Projeto raiz)
+    if (servicoId === 7) {
+      ctx.historicoNF = `Reembolso de despesas do projeto (PEP ${ctx.pep}) — saldo de despesas a faturar.`;
+      ctx.aberturaCustom = `Obrigado pelo aviso no Teams sobre as despesas do PEP ${ctx.pep} (${vf} a faturar, ${x.agingDias} dias em aberto). O contrato prevê reembolso: pode emitir a Nota de Débito de ${vf} conforme o relatório anexo.`;
+    } else {
+      ctx.tipoBaixaWo = 'Despesas não reembolsáveis';
+      ctx.aberturaCustom = `Obrigado pelo aviso no Teams sobre as despesas do PEP ${ctx.pep} (${vf} a faturar, ${x.agingDias} dias em aberto). ${x.motivo || ''} Peço a baixa via Write Off (despesas não reembolsáveis). Segue a aprovação.`;
+    }
+  }
+
   // ---- Serviço 05 — subtipo Redistribuição de Horas ----
   // A demanda sintética do 05 é sempre de Redistribuição de Horas (fluxo pedido pelo cliente):
   // monta o plano De/Para determinístico, as horas atuais do Pricing do PEP e os e-mails dos responsáveis.
@@ -490,6 +507,14 @@ export async function gerarDemanda(servicoId, opts = {}) {
 
 // Dados COMPLETOS e coerentes de Write Off (08), determinísticos pelo PEP (iguais no e-mail e no PDF).
 function dadosWriteOffCtx(ctx) {
+  if (ctx.despesa) {
+    const v = Math.round((Number(ctx.valorBrutoNf) || 0) * 100) / 100;
+    const hoje = new Date();
+    const periodo = `${new Date(hoje.getFullYear(), hoje.getMonth(), 1).toLocaleDateString('pt-BR')} a ${new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).toLocaleDateString('pt-BR')}`;
+    return { tipoBaixa: 'Despesas não reembolsáveis', periodoRef: periodo, horasWo: '—', valorWo: v, centroCusto: ctx.centroCusto || 'CC2357',
+      justificativaWo: `Write-Off das despesas a faturar do PEP ${ctx.pep} (aging de ${ctx.despesa.agingDias} dias). ${ctx.despesa.motivo || ''} Autorizado pelo Sócio após alerta do PMO no Teams.`.trim(),
+      lancamentosWo: [['Despesas a faturar', periodo, '—', 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2 })]] };
+  }
   if (ctx.wip) {
     const v = Math.round((Number(ctx.wip.saldoWip) || 0) * 100) / 100;
     const hoje = new Date();

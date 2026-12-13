@@ -17,6 +17,7 @@ import { gerarTermoAditivoPdf } from './pdf/termo-aditivo.js';
 import { planejarRedistribuicao, aplicarNoHorasJson, horasAtuaisDoPricing, gerarXlsxRedistribuicao, XLSX_MIME, CATEGORIAS_PRICING } from './redistribuicao.js';
 import { aplicarStatusCascata } from './sap.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
+import { registrarLancamento } from './lancamentos.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
 
@@ -446,19 +447,8 @@ export async function concluirChamado(protocolo, opts = {}) {
       const pr = db.prepare('SELECT p.id, p.data FROM pricing p JOIN projetos_peps x ON x.pricing_tool_id=p.id WHERE x.codigo=? OR x.codigo LIKE ? LIMIT 1').get(codPep, String(codPep).split(/-[BI]\./)[0] + '-%');
       if (pr) { const d = JSON.parse(pr.data || '{}'); const px = (d.parcelas || []).find(p => !p.jaFaturada); if (px) { px.jaFaturada = true; px.nfse = num; db.prepare('UPDATE pricing SET data=? WHERE id=?').run(JSON.stringify(d), pr.id); resultado.parcelaFaturada = px.numero; } }
     }
-    // VÍNCULO REAL (Consulta SAP): o faturamento (06) soma no faturado_acumulado do PEP,
-    // abatendo automaticamente do Saldo a Faturar. (07 = Nota de Débito/reembolso não soma honorário.)
-    if (ch.servico_id === 6 && valor > 0 && codPep) {
-      const pepRow = db.prepare("SELECT id, codigo, valor_bruto, faturado_acumulado FROM projetos_peps WHERE codigo=? OR codigo LIKE ? ORDER BY (codigo=?) DESC LIMIT 1")
-        .get(codPep, String(codPep).split(/-[BI]\./)[0] + '-%', codPep);
-      if (pepRow) {
-        const acum = Math.round(((Number(pepRow.faturado_acumulado) || 0) + valor) * 100) / 100;
-        db.prepare('UPDATE projetos_peps SET faturado_acumulado=?, ultimo_faturamento_em=? WHERE id=?').run(acum, new Date().toISOString().slice(0, 10), pepRow.id);
-        resultado.faturadoAcumulado = acum;
-        resultado.saldoAFaturar = Math.round((((Number(pepRow.valor_bruto) || 0)) - acum) * 100) / 100;
-        resultado.pepFaturado = pepRow.codigo;
-      }
-    }
+    // VÍNCULO REAL (Consulta SAP / WIP): o faturamento (06) entra no razão de lançamentos na gravação
+    // da conclusão (abaixo) e soma no faturado_acumulado do PEP do WIP.
   }
 
   // ---- Cancelamento de NF (09): carimba a NFS-e (mesma empresa/filial de origem) ----
@@ -485,18 +475,6 @@ export async function concluirChamado(protocolo, opts = {}) {
     anexos.push({ filename: `NFSe_Cancelada_Carimbada.pdf`, mime: 'application/pdf', content: pdf });
   }
 
-  // ---- Write-Off de WIP (08 com tipoBaixa = WIP): abate o saldo de WIP do PEP ----
-  if (ch.servico_id === 8 && (f.tipoBaixa === 'WIP' || f.motivoBaixa === 'WIP não faturável')) {
-    const cod = f.codigoPep || f.numeroPep;
-    const v = Number(f.valorBaixar) || 0;
-    const row = cod ? db.prepare('SELECT id, wo_wip_acumulado FROM projetos_peps WHERE codigo=?').get(cod) : null;
-    if (row && v > 0) {
-      const acum = Math.round(((Number(row.wo_wip_acumulado) || 0) + v) * 100) / 100;
-      db.prepare('UPDATE projetos_peps SET wo_wip_acumulado=? WHERE id=?').run(acum, row.id);
-      resultado.writeOffWip = v; resultado.woWipAcumulado = acum; resultado.codigoPep = cod;
-    }
-  }
-
   // ---- Alteração (05) — Redistribuição de Horas ----
   // Atualiza o horas_json da Pricing Tool do PEP, gera a planilha .xlsx de prova (3 abas)
   // e o PDF espelho da Pricing já atualizada. Ambos entram como anexos (auditoria).
@@ -507,6 +485,17 @@ export async function concluirChamado(protocolo, opts = {}) {
   } else if (ch.servico_id === 5 && ehRedistribuicao(f)) {
     const evid = await processarRedistribuicao(protocolo, f, resultado);
     evid.anexos.forEach(a => anexos.push(a));
+  }
+
+  // Razão de lançamentos (06/07/08): abate WIP / despesas do PEP uma única vez por protocolo.
+  if ([6, 7, 8].includes(ch.servico_id)) {
+    const lc = registrarLancamento({ ...ch, concluido_em: nowBR() }, f, resultado);
+    if (lc && lc.destino === 'wip') {
+      const row = db.prepare('SELECT codigo, valor_bruto, faturado_acumulado, wo_wip_acumulado FROM projetos_peps WHERE codigo=?').get(lc.pep);
+      if (row && lc.tipo === 'fat') { resultado.faturadoAcumulado = r2c(row.faturado_acumulado); resultado.saldoAFaturar = r2c((Number(row.valor_bruto) || 0) - (Number(row.faturado_acumulado) || 0)); resultado.pepFaturado = row.codigo; }
+      if (row && lc.tipo === 'wo') { resultado.writeOffWip = lc.valor; resultado.woWipAcumulado = r2c(row.wo_wip_acumulado); resultado.codigoPep = row.codigo; }
+    }
+    if (lc) resultado.lancamento = { destino: lc.destino, tipo: lc.tipo, valor: lc.valor, pep: lc.pep };
   }
 
   // Atualiza o chamado
