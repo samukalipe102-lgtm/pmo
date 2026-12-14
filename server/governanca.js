@@ -7,7 +7,9 @@ import { getDb } from './db.js';
 import { carregarPeps, carregarDespesasFaturar } from './sap.js';
 import { getOppPorUid } from './salesforce.js';
 import { prestadorPara } from './empresas.js';
-import { sincronizarLancamentos, lancamentosPorPep, textoHistorico } from './lancamentos.js';
+import { sincronizarLancamentos, lancamentosPorPep, textoHistorico, resolverPepWip } from './lancamentos.js';
+import { completarComCliente, tomadorNfse } from './cliente-cadastro.js';
+import { RETENCOES } from './pdf/nfse.js';
 
 export const STATUS_INDEPENDENCIA = ['Unrestricted', 'Restricted - Audit Client', 'SEC Restricted'];
 export const TETO_PRE_PROJETO_HORAS = 40;
@@ -191,48 +193,122 @@ export function validarCce(f) {
   return erros;
 }
 
-// ---------------- Painel de compliance do chamado (modal de conclusão) ----------------
+// ---------------- Checklist de Validação & Compliance do chamado (trava do "Concluir") ----------------
+// Cada item obrigatório não atendido vira um bloqueio da conclusão (mesma regra na tela e no servidor).
+export const ORIGENS_ANEXO = { ri: 'Aprovação de Risk & Independence', overrun: 'Comprovante de Overrun / Aditivo', proposta: 'Pricing Tool / Proposta comercial aprovada', aprovacao: 'Aprovação formal do Sócio/Gerente' };
+const temAnexo = (protocolo, origem) => !!getDb().prepare('SELECT 1 FROM anexos WHERE protocolo=? AND origem=?').get(String(protocolo), origem);
+const brl2 = (v) => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export function complianceChamado(ch) {
-  const f = safe(ch.form_data);
-  const out = { servicoId: ch.servico_id, alertas: [], bloqueios: [] };
+  const db = getDb();
+  const f = completarComCliente({ ...safe(ch.form_data) });
+  const out = { servicoId: ch.servico_id, alertas: [], bloqueios: [], checklist: [] };
+  const item = (id, texto, ok, detalhe, extra = {}) => out.checklist.push({ id, texto, ok: !!ok, detalhe: detalhe || '', obrigatorio: true, ...extra });
   const cli = govCliente(f.cliente);
   out.cliente = cli;
   const pr = pricingDoChamado(ch, f);
   const dPr = pr ? safe(pr.data) : {};
+  const anexosAbertura = db.prepare("SELECT nome FROM anexos WHERE protocolo=? AND origem NOT IN ('gerado')").all(String(ch.protocolo)).map(a => a.nome);
+
+  // 02 — Abertura de Projeto Cobrável (Criação de Projeto / PEP)
   if (ch.servico_id === 2) {
-    const temRi = !!getDb().prepare("SELECT 1 FROM anexos WHERE protocolo=? AND origem='ri'").get(ch.protocolo) || (Array.isArray(dPr.riAnexos) && dPr.riAnexos.length > 0);
-    out.exigeRi = cli.restrito; out.temRi = temRi;
-    if (cli.restrito && !temRi) out.bloqueios.push(`Cliente ${cli.independence}: anexe o e-mail de aprovação de Risk & Independence (R&I) para criar o PEP.`);
-    const op = oppStatus(f.opportunityId || dPr.opportunityId);
+    const uid = String(f.opportunityId || dPr.opportunityId || '').trim();
+    const op = oppStatus(uid);
     out.opp = op;
     out.preProjeto = (f.aberturaPreProjeto || dPr.aberturaPreProjeto) === 'Sim';
-    if (!op.won) (out.preProjeto ? out.alertas : out.bloqueios).push(!op.found
-      ? 'Oportunidade não localizada no Salesforce: ' + (out.preProjeto ? 'será aberto apenas Pré-Projeto (código provisório, teto 40h, faturamento bloqueado).' : 'PEP Cobrável definitivo bloqueado — abra como Pré-Projeto na Pricing Tool.')
-      : `Oportunidade em ${op.stage} / Acceptance ${op.acceptance}: ` + (out.preProjeto ? 'será aberto apenas Pré-Projeto (teto 40h, faturamento bloqueado).' : 'PEP Cobrável definitivo bloqueado — abra como Pré-Projeto na Pricing Tool.'));
+    const uidOk = /^[A-Za-z0-9]{18}$/.test(uid);
+    const det = !uid ? 'Opportunity Unique ID não informado (Pricing Tool / chamado).'
+      : !uidOk ? `"${uid}" não tem 18 caracteres alfanuméricos.`
+      : !op.found ? `${uid} não localizado no Salesforce.`
+      : `${uid} • Stage ${op.stage} • Acceptance Summary ${op.acceptance}`;
+    if (op.won && uidOk) item('opp', 'Opportunity Unique ID válido no Salesforce (Won + Acceptance Summary Approved)', true, det);
+    else if (out.preProjeto) {
+      item('opp', 'Opportunity Unique ID válido no Salesforce (Won + Acceptance Summary Approved)', true, det + ' — exceção: Pré-Projeto (código provisório, teto 40h, faturamento bloqueado).', { excecao: true });
+      out.alertas.push('Oportunidade ainda não Won / Approved: será aberto apenas Pré-Projeto (teto 40h, faturamento bloqueado).');
+    } else item('opp', 'Opportunity Unique ID válido no Salesforce (Won + Acceptance Summary Approved)', false, det + ' — PEP Cobrável definitivo bloqueado (ou marque Pré-Projeto na Pricing Tool).');
+    const prAprovada = pr && pr.status === 'Aprovada';
+    const anexoProp = temAnexo(ch.protocolo, 'proposta') || anexosAbertura.some(n => /pricing|proposta|contrato|sow/i.test(n));
+    item('pricing', 'Engagement Pricing Tool aprovada ou proposta comercial aprovada anexada', prAprovada || anexoProp,
+      prAprovada ? `Pricing Tool #${pr.id} aprovada (${dPr.clientePwcBrasil || f.cliente || ''})` : anexoProp ? 'Proposta / Pricing anexada ao chamado.' : 'Anexe a Pricing Tool aprovada ou a proposta comercial assinada.', { upload: 'proposta' });
+    const temRi = temAnexo(ch.protocolo, 'ri') || (Array.isArray(dPr.riAnexos) && dPr.riAnexos.length > 0);
+    out.exigeRi = cli.restrito; out.temRi = temRi;
+    if (cli.restrito) item('ri', `E-mail de aprovação de Risk & Independence (cliente ${cli.independence})`, temRi, temRi ? 'Aprovação R&I anexada.' : 'Anexe o e-mail de aprovação de R&I.', { upload: 'ri' });
   }
-  if (ch.servico_id === 6) {
+
+  // 05 (subtipo Aditivo / Overrun) e 06 com cobrança de overrun
+  const ov = overrunDoChamado(ch, f, dPr);
+  if (ov.exige) {
+    out.exigeOverrun = true; out.temOverrun = ov.temAnexo; out.overrunTipo = ov.tipo;
+    item('comprovanteAditivo', 'Anexo comprobatório: Termo de Aditivo Contratual assinado ou Aceite Formal do Cliente', ov.temAnexo,
+      ov.temAnexo ? 'Comprovante anexado ao chamado.' : 'Proposta aditiva assinada, SOW complementar ou e-mail de aceite formal (.pdf, .docx, .msg, .eml).', { upload: 'overrun' });
+    if (ch.servico_id === 5) {
+      item('formalizacao', 'Formalização do Overrun selecionada', ov.formalizado, ov.formalizado ? f.formalizacaoOverrun : 'Selecione Aditivo Contratual ou Aceite Formal Cliente no formulário.');
+      item('justificativaAditivo', 'Justificativa do aditivo preenchida', String(f.justificativaAditivo || '').trim().length > 0, String(f.justificativaAditivo || '').trim().slice(0, 140) || 'Preencha a Justificativa do Aditivo.');
+      const v = num(f.valorAditivo), h = num(f.horasAdicionais);
+      item('valorAditivo', 'Valor / horas do aditivo preenchidos', v > 0, v > 0 ? `Valor aditivado ${brl2(v)}${h ? ' • ' + h + 'h adicionais' : ''}` : 'Informe o Valor Aditivado (e as horas adicionais, quando houver).');
+    }
+  }
+
+  // 06 — Faturamento (NFS-e) e 07 — Nota de Débito
+  if (ch.servico_id === 6 || ch.servico_id === 7) {
     const cod = f.numeroPep || f.codigoPep || f.numeroProjeto;
-    const pep = cod ? getDb().prepare('SELECT pre_projeto FROM projetos_peps WHERE codigo=? OR codigo LIKE ? LIMIT 1').get(cod, baseDe(cod) + '-%') : null;
-    if (pep && pep.pre_projeto) out.bloqueios.push('PEP em Pré-Projeto: faturamento bloqueado até a oportunidade ficar Won / Approved no Salesforce.');
-    out.exigePo = cli.exigePo; out.poPadrao = cli.poPadrao; out.po = f.numeroPO || '';
+    const alvo = resolverPepWip(cod);
+    const row = alvo ? db.prepare('SELECT * FROM projetos_peps WHERE codigo=?').get(alvo) : null;
+    if (row && row.pre_projeto && ch.servico_id === 6) out.bloqueios.push('PEP em Pré-Projeto: faturamento bloqueado até a oportunidade ficar Won / Approved no Salesforce.');
+    if (ch.servico_id === 6) {
+      const x = alvo ? carregarPeps().find(p => p.codigo === alvo) : null;
+      const valor = num(f.valorBruto);
+      const saldo = x ? r2(x.orcamento - x.faturado) : 0;
+      const cobreAditivo = ov.exige && ov.formalizado && ov.temAnexo;
+      item('saldo', 'PEP com Saldo a Faturar suficiente para o valor solicitado', !!x && valor > 0 && (valor <= saldo + 0.005 || cobreAditivo),
+        !x ? `PEP ${cod || '(não informado)'} não localizado no SAP.` : !(valor > 0) ? 'Informe o Valor BRUTO da nota.'
+          : `Valor solicitado ${brl2(valor)} • Saldo a Faturar ${brl2(saldo)} (PEP ${x.codigo}, contrato ${brl2(x.orcamento)})` + (valor > saldo + 0.005 ? (cobreAditivo ? ' — excedente coberto pelo aditivo/aceite anexado.' : ' — excede o teto do contrato: formalize um Aditivo (05) ou o Aceite de Overrun.') : ''));
+      const prox = (Array.isArray(dPr.parcelas) ? dPr.parcelas : []).find(p => !p.jaFaturada);
+      out.parcelaSugerida = prox ? `Parcela ${prox.numero} — emissão ${String(prox.emissao || '').split('-').reverse().join('/')} — ${brl2(prox.valorBruto)}` : `Evento de faturamento — ${brl2(valor)}`;
+      item('parcela', 'Parcela / evento de faturamento confirmado', !!String(f.confirmacaoParcela || '').trim(),
+        f.confirmacaoParcela ? 'Confirmado: ' + f.confirmacaoParcela : (prox ? 'Confirme a ' + out.parcelaSugerida + ' do cronograma da Pricing Tool.' : 'Sem cronograma na Pricing Tool: confirme o evento/marco que está sendo faturado.'), { confirmar: 'confirmacaoParcela' });
+      const prest = prestadorPara((row && row.empresa) || f.empresaEmissora || '0008', (row && row.escritorio) || f.escritorioGerente || 'PWCSC SP');
+      item('municipioPrestador', 'Município do Prestador (firma/filial emissora)', !!prest.municipio, prest.municipio ? `${prest.razaoSocial || prest.nome} — ${prest.municipio}` : 'Empresa/filial emissora sem município.');
+      const tom = tomadorNfse(f);
+      item('municipioTomador', 'Município do Tomador (cadastro do cliente)', !!tom.municipio, tom.municipio ? `${tom.nome} — ${tom.municipio}` : 'Cliente sem Município Pagador no cadastro: atualize o cadastro (serviço 13).');
+      item('codigoServico', 'Código de Serviço (LC 116/2003)', !!String(f.codigoServicos || '').trim(), String(f.codigoServicos || '').trim() || 'Informe o Código de Serviços no formulário.');
+      const t = Object.entries(RETENCOES).filter(([, a]) => a > 0).map(([k, a]) => `${k.toUpperCase()} ${(a * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% = ${brl2(valor * a)}`);
+      item('retencoes', 'Retenções na fonte calculadas', valor > 0, valor > 0 ? t.join(' • ') + ` • Líquido ${brl2(valor * (1 - Object.values(RETENCOES).reduce((a, b) => a + b, 0)))}` : 'Sem valor bruto para calcular as retenções.');
+      out.exigePo = cli.exigePo; out.poPadrao = cli.poPadrao; out.po = f.numeroPO || '';
+    } else {
+      const valor = num(f.valorDespesa);
+      const linha = carregarDespesasFaturar().find(d => d.codigo === cod) || carregarDespesasFaturar().find(d => d.codigo === alvo);
+      item('saldoDespesas', 'Despesas a Faturar suficientes para o valor da ND', !!linha && valor > 0 && valor <= linha.totalAFaturar + 0.005,
+        !linha ? `PEP ${cod || '(não informado)'} sem despesas a faturar.` : `Valor da ND ${brl2(valor)} • Total a Faturar ${brl2(linha.totalAFaturar)} (${linha.codigo})`);
+      const tom = tomadorNfse(f);
+      item('municipioTomador', 'Município do Tomador (cadastro do cliente)', !!tom.municipio, tom.municipio ? `${tom.nome} — ${tom.municipio}` : 'Cliente sem Município Pagador no cadastro: atualize o cadastro (serviço 13).');
+    }
   }
+
+  // 08 — Baixa de Despesas / Horas (Write-Off)
+  if (ch.servico_id === 8) {
+    const cod = f.codigoPep || f.numeroPep || f.numeroProjeto;
+    const alvo = resolverPepWip(cod);
+    const n = db.prepare("SELECT * FROM wip_notificacoes WHERE pep IN (?, ?) AND status='Demanda recebida' AND COALESCE(valor_wo,0)>0 ORDER BY id DESC LIMIT 1").get(String(cod || ''), String(alvo || ''));
+    const dem = db.prepare('SELECT titulo, created_at FROM demandas_recebidas WHERE servico_id=8 AND pep_codigo IN (?, ?) ORDER BY id DESC LIMIT 1').get(String(cod || ''), String(alvo || ''));
+    const anexo = temAnexo(ch.protocolo, 'aprovacao');
+    const fonte = anexo ? 'Aprovação formal anexada ao chamado.'
+      : n ? `Vinculada ao Teams: ${n.destinatario}${n.socio && n.socio !== n.destinatario ? ' / ' + n.socio : ''} autorizou em ${n.respondido_em} (e-mail "${n.demanda_assunto}").`
+      : dem ? `Vinculada ao e-mail recebido no Gmail: "${dem.titulo}" (${dem.created_at}).`
+      : ch.gmail_thread_id ? 'Vinculada à thread do Gmail que originou o chamado.' : 'Anexe a aprovação do Sócio/Gerente (.pdf, .msg, .eml) ou abra o chamado a partir da solicitação recebida.';
+    item('aprovacaoWo', 'Aprovação formal do Sócio/Gerente (anexada ou vinculada à solicitação Teams/Gmail)', anexo || !!n || !!dem || !!ch.gmail_thread_id, fonte, { upload: 'aprovacao' });
+    const j = String(f.justificativa || '').trim();
+    item('justificativaWo', 'Justificativa do Write-Off preenchida', j.length >= 10, j ? j.slice(0, 160) : 'Preencha a Justificativa Detalhada no formulário.');
+  }
+
   if (ch.servico_id === 9) {
     out.prazo = prazoCancelamento(f.dataEmissaoNf);
     if (out.prazo.expirado) out.alertas.push(`Prazo fiscal de cancelamento expirado (emissão ${out.prazo.emissao}; limite ${out.prazo.limite}). O pedido será convertido para Substituição / Nota de Crédito com justificativa formal obrigatória.`);
   }
   if (ch.servico_id === 10) validarCce(f).forEach(e => out.bloqueios.push(e));
-  // Overrun / Aditivo Contratual: comprovante obrigatório (05 subtipo Aditivo; 06 com cobrança de overrun)
-  const ov = overrunDoChamado(ch, f, dPr);
-  if (ov.exige) {
-    out.exigeOverrun = true; out.temOverrun = ov.temAnexo; out.overrunTipo = ov.tipo;
-    if (!ov.temAnexo) out.bloqueios.push(`${ov.tipo}: anexe o comprovante (proposta aditiva assinada, SOW complementar ou e-mail de aceite formal do cliente) para concluir.`);
-    if (ch.servico_id === 5) {
-      if (!ov.formalizado) out.bloqueios.push('Selecione a Formalização do Overrun (Aditivo Contratual ou Aceite Formal Cliente).');
-      if (!(num(f.valorAditivo) > 0)) out.bloqueios.push('Informe o Valor Aditivado (Overrun / Escopo Adicional).');
-      if (!String(f.justificativaAditivo || '').trim()) out.bloqueios.push('Informe a Justificativa do Aditivo.');
-    }
-  }
   if (ch.servico_id === 11) pendenciasEncerramento(f.elementoCustoPep || f.codigoPep || f.numeroPep).forEach(e => out.bloqueios.push(e));
+  out.checklist.filter(i => i.obrigatorio && !i.ok).forEach(i => out.bloqueios.push(`${i.texto}: ${i.detalhe}`));
+  out.checklistOk = out.checklist.every(i => !i.obrigatorio || i.ok);
   return out;
 }
 

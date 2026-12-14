@@ -260,12 +260,6 @@ export async function concluirChamado(protocolo, opts = {}) {
     const pend = GOV.pendenciasEncerramento(f.elementoCustoPep || f.codigoPep || f.numeroPep);
     if (pend.length) throw bloqueio('Encerramento bloqueado — pendências do PEP: ' + pend.join(' | '));
   }
-  // Overrun / Aditivo Contratual: comprovante e dados obrigatórios (05 subtipo Aditivo; 06 com cobrança de overrun).
-  if (ch.servico_id === 5 || ch.servico_id === 6) {
-    const cmpOv = GOV.complianceChamado(ch);
-    const ovBloq = cmpOv.exigeOverrun ? cmpOv.bloqueios.filter(b => /Overrun|Aditivo|comprovante/i.test(b)) : [];
-    if (ovBloq.length) throw bloqueio(ovBloq.join(' '));
-  }
   let prazoNf = null;
   if (ch.servico_id === 9) {
     prazoNf = GOV.prazoCancelamento(f.dataEmissaoNf);
@@ -280,6 +274,11 @@ export async function concluirChamado(protocolo, opts = {}) {
   // de TODOS os anexos gerados nesta conclusão.
   completarComCliente(f);
   salvarCliente(f);
+  // Checklist de Validação & Compliance (02 valida dentro do próprio bloco, após completar os dados da abertura).
+  if (ch.servico_id !== 2) {
+    const cmp = GOV.complianceChamado({ ...ch, form_data: JSON.stringify(f) });
+    if (cmp.bloqueios.length) throw bloqueio('Checklist de compliance pendente — ' + cmp.bloqueios.join(' | '));
+  }
 
   // ---- Abertura de Projeto Cobrável (02) ----
   if (ch.servico_id === 2) {
@@ -473,6 +472,23 @@ export async function concluirChamado(protocolo, opts = {}) {
     });
     resultado.canceladaNf = f.numeroNf;
     anexos.push({ filename: `NFSe_Cancelada_Carimbada.pdf`, mime: 'application/pdf', content: pdf });
+  }
+
+  // ---- Baixa de Despesas / Horas (08): Comprovante oficial do Write-Off ----
+  if (ch.servico_id === 8) {
+    const cod = f.codigoPep || f.numeroPep || f.numeroProjeto || '-';
+    const v = r2c(Number(f.valorBaixar) || 0);
+    resultado.valorBaixado = v;
+    resultado.codigoPep = resultado.codigoPep || cod;
+    resultado.tipoBaixa = f.motivoBaixa === 'WIP não faturável' || f.tipoBaixa === 'WIP' ? 'WIP não faturável (horas)' : 'Despesas';
+    anexos.push({ filename: `Comprovante_Baixa_WriteOff_${protocolo}.pdf`, mime: 'application/pdf',
+      content: await docs.docGenerico({ ...f, protocolo }, { titulo: 'Comprovante de Baixa — Write-Off (WO)', subtitulo: f.cliente || '', linhas: [
+        ['Chamado BS Finanças', '#' + protocolo], ['Número do Projeto', f.numeroProjeto || String(cod).split(/-[BI]\./)[0]], ['Código do PEP', cod],
+        ['Cliente', f.cliente || '-'], ['Sócio', f.socio || '-'], ['Gerente', f.gerente || '-'],
+        ['Tipo de baixa', resultado.tipoBaixa], ['Natureza', f.naturezaDespesa || '-'], ['Motivo', f.motivoBaixa || '-'],
+        ['Valor baixado', 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2 })], ['Justificativa', f.justificativa || '-'],
+        ['Baixado em', nowBR()], ['Status', 'WRITE-OFF CONCLUÍDO']
+      ] }) });
   }
 
   // ---- Alteração (05) — Redistribuição de Horas ----

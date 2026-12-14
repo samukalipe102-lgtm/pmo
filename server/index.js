@@ -17,6 +17,7 @@ import { seedBase, normalizarClientes, garantirContatosReais, seedGovernanca } f
 import { initBrasoes } from './brasoes.js';
 import * as SF from './salesforce.js';
 import * as GOV from './governanca.js';
+import { enviarEmailAbertura, enviarEmailConclusao, resumoChamado, normalizarChamados } from './chamado-emails.js';
 import * as WipN from './wip-notificacao.js';
 import { gerarTermoAditivoPdf } from './pdf/termo-aditivo.js';
 import { termoDaPricing } from './termo-aditivo.js';
@@ -38,6 +39,7 @@ export async function startServer({ userDataPath } = {}) {
   seedKb();
   seedBase();
   try { normalizarClientes(); } catch (e) { console.error('[seed] normalizarClientes', e.message); }
+  try { normalizarChamados(); } catch (e) { console.error('[seed] normalizarChamados', e.message); }
   try { garantirContatosReais(); seedGovernanca(); } catch (e) { console.error('[seed] contatos/governanca', e.message); }
   initBrasoes(userDataPath);
   Teams.initTeams(userDataPath);
@@ -260,7 +262,7 @@ export async function startServer({ userDataPath } = {}) {
   // ---------- Chamados ----------
   app.get('/api/next-protocolo', (req, res) => res.json({ protocolo: novoProtocolo() }));
 
-  app.post('/api/chamados', (req, res) => {
+  app.post('/api/chamados', async (req, res) => {
     const b = req.body || {};
     const servico = getService(b.servicoId);
     if (!servico) return res.status(400).json({ error: 'Serviço inválido' });
@@ -286,8 +288,17 @@ export async function startServer({ userDataPath } = {}) {
         if (a && a.nome) insA.run(protocolo, a.nome, a.mime || 'application/octet-stream', a.origem || 'upload', null, nowBR());
       });
     }
+    // Solicitante = Gerente (ou Sócio) do formulário na base oficial, quando a abertura não informou.
+    if (!b.solicitanteNome) {
+      const fd = b.formData || {};
+      const l = [fd.gerente, fd.gerenteResponsavel, fd.socio].filter(Boolean).map(n => db.prepare('SELECT nome, email FROM colaboradores_lideranca WHERE nome=?').get(n)).find(Boolean);
+      if (l) db.prepare('UPDATE chamados SET solicitante_nome=?, solicitante_email=COALESCE(NULLIF(solicitante_email, \'\'), ?) WHERE protocolo=?').run(l.nome, l.email, protocolo);
+    }
     Teams.publicarChamado(protocolo, 'criado');
-    res.json({ protocolo, vencimento_em: venc.toISOString() });
+    // E-mail 1 — confirmação de abertura (Gmail; sem conexão vira .eml). Falha no envio não impede a abertura.
+    let email = null;
+    try { email = await enviarEmailAbertura(protocolo); } catch (e) { email = { erro: e.message }; console.error('[email abertura]', e.message); }
+    res.json({ protocolo, vencimento_em: venc.toISOString(), email });
   });
 
   app.get('/api/chamados', (req, res) => {
@@ -300,7 +311,8 @@ export async function startServer({ userDataPath } = {}) {
     const timeline = db.prepare('SELECT * FROM timeline WHERE protocolo=? ORDER BY id').all(r.protocolo);
     const anexos = db.prepare('SELECT * FROM anexos WHERE protocolo=? ORDER BY id').all(r.protocolo);
     const emails = db.prepare('SELECT * FROM emails WHERE protocolo=? ORDER BY id').all(r.protocolo);
-    res.json({ ...r, form_data: safeJson(r.form_data), conclusao: safeJson(r.conclusao), timeline, anexos, emails });
+    let resumo = null; try { resumo = resumoChamado(r); } catch (e) { console.error('[resumo]', e.message); }
+    res.json({ ...r, form_data: safeJson(r.form_data), conclusao: safeJson(r.conclusao), timeline, anexos, emails, resumo });
   });
 
   // Validação do protocolo (Pricing Tool)
@@ -315,8 +327,12 @@ export async function startServer({ userDataPath } = {}) {
   // ---------- Conclusão ----------
   app.post('/api/chamados/:protocolo/concluir', async (req, res) => {
     try {
-      const out = await concluirChamado(req.params.protocolo, req.body || {});
+      const b = req.body || {};
+      const out = await concluirChamado(req.params.protocolo, b);
       Teams.publicarChamado(req.params.protocolo, 'concluido');
+      // E-mail 2 — conclusão com o PDF oficial do serviço anexado.
+      try { out.email = await enviarEmailConclusao(req.params.protocolo, { para: b.emailPara, cc: b.emailCc, parecer: b.parecer, dataDir: userDataPath || path.join(process.cwd(), 'data') }); }
+      catch (e) { out.email = { erro: e.message }; console.error('[email conclusão]', e.message); }
       res.json(out);
     } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   });
@@ -332,6 +348,20 @@ export async function startServer({ userDataPath } = {}) {
       res.json(out);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
+  // Confirmações do checklist (ex.: Parcela / Evento de faturamento) gravadas no formulário do chamado.
+  app.post('/api/chamados/:protocolo/checklist', (req, res) => {
+    const b = req.body || {};
+    const ch = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
+    if (!ch) return res.status(404).json({ error: 'Chamado não encontrado' });
+    if (!['confirmacaoParcela'].includes(b.campo)) return res.status(400).json({ error: 'Campo do checklist inválido.' });
+    if (ch.status !== 'Aberto') return res.status(400).json({ error: 'Chamado já concluído.' });
+    const f = safeJson(ch.form_data);
+    const v = String(b.valor || '').trim().slice(0, 300);
+    if (v) f[b.campo] = v; else delete f[b.campo];
+    db.prepare('UPDATE chamados SET form_data=? WHERE protocolo=?').run(JSON.stringify(f), ch.protocolo);
+    db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(ch.protocolo, nowBR(), 'checklist', v ? 'Checklist: parcela/evento confirmado — ' + v : 'Checklist: confirmação de parcela removida');
+    res.json(GOV.complianceChamado(db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(ch.protocolo)));
+  });
   // Anexo do chamado enviado pelo analista (ex.: e-mail de aprovação de Risk & Independence).
   app.post('/api/chamados/:protocolo/anexos', (req, res) => {
     const b = req.body || {};
@@ -341,12 +371,12 @@ export async function startServer({ userDataPath } = {}) {
     if (!/\.(pdf|docx?|msg|eml)$/i.test(b.nome)) return res.status(400).json({ error: 'Formato não aceito. Use .pdf, .docx, .msg ou .eml.' });
     const buf = Buffer.from(String(b.base64), 'base64');
     if (!buf.length || buf.length > 20 * 1024 * 1024) return res.status(400).json({ error: 'Arquivo vazio ou acima de 20 MB.' });
-    const origem = ['ri', 'overrun'].includes(b.origem) ? b.origem : 'upload';
+    const origem = ['ri', 'overrun', 'proposta', 'aprovacao'].includes(b.origem) ? b.origem : 'upload';
     const limpo = path.basename(String(b.nome)).replace(/[^\w.\- ()À-ú&]+/g, '_').slice(0, 120);
     const rel = ['pdfs', `${ch.protocolo}_${origem}_${Date.now()}_${limpo}`].join('/');
     fs.writeFileSync(path.join(userDataPath || path.join(process.cwd(), 'data'), rel), buf);
     db.prepare('INSERT INTO anexos (protocolo,nome,mime,origem,caminho_rel,criado_em) VALUES (?,?,?,?,?,?)').run(ch.protocolo, limpo, mimePorExtensao(limpo), origem, rel, nowBR());
-    db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(ch.protocolo, nowBR(), 'anexo', (origem === 'ri' ? 'Aprovação de Risk & Independence anexada: ' : origem === 'overrun' ? 'Comprovante de Overrun / Aditivo anexado: ' : 'Anexo incluído: ') + limpo);
+    db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(ch.protocolo, nowBR(), 'anexo', (GOV.ORIGENS_ANEXO[origem] ? GOV.ORIGENS_ANEXO[origem] + ' anexado(a): ' : 'Anexo incluído: ') + limpo);
     res.json({ ok: true, nome: limpo, caminho_rel: rel, origem });
   });
 

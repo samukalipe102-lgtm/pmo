@@ -238,12 +238,13 @@
     const concluir = () => openConcluirModal(ch, root, protocolo);
     const novoTramite = () => openTramiteModal(ch, root, protocolo);
     const abrirFormulario = () => { if (window.Modals && Modals.openService) Modals.openService(ch.servico_id, { protocolo, readonly: true, prefill: ch.form_data || {} }); };
-    const itemConcluir = aberto ? [{ html: '✔️ Concluir Chamado', onclick: concluir }] : [];
+    const itemConcluir = aberto ? [{ html: '✔️ Concluir / Encerrar Chamado', onclick: () => { if (!btnTopo || !btnTopo.classList.contains('cd-travado')) concluir(); } }] : [];
+    let btnTopo = null;
 
     main.appendChild(el('div', { class: 'cd-toprow' }, [
       el('div', { class: 'cd-breadcrumb', html: 'Lista de Chamados ▶ ' + esc(ch.protocolo) }),
       el('div', { class: 'cd-topmenus' }, [
-        aberto ? el('span', { class: 'cd-menu cd-menu-ok', html: '✔️ Concluir Chamado', onclick: concluir }) : null,
+        aberto ? el('span', { class: 'cd-menu cd-menu-ok', 'data-act': 'concluir-chamado', html: '✔️ Concluir / Encerrar Chamado', onclick: () => { if (!btnTopo || !btnTopo.classList.contains('cd-travado')) concluir(); else toast('Conclua o Checklist de Validação & Compliance antes de encerrar o chamado.', 'err'); } }) : null,
         el('span', { class: 'cd-menu', html: '📝 Registrar novo Trâmite', onclick: novoTramite }),
         dd('📋 Chamado ▾', ['Detalhes', 'Visualizar Chamado', 'Iniciar Chat', 'Copiar solicitação', 'Equipamentos', 'Traduzir texto', 'Log de chamados', { html: 'Formulários', onclick: abrirFormulario }]),
         dd('💬 Trâmites ▾', [{ html: 'Registrar novo Trâmite', onclick: novoTramite }, 'Exibir Trâmites', 'Trâmites não lidos']),
@@ -272,15 +273,45 @@
       el('div', { class: 'cd-info-col' }, [par('Natureza', ch.natureza || ''), par('Prioridade', ch.severidade || 'Média')])
     ]));
 
+    btnTopo = main.querySelector('[data-act=concluir-chamado]');
+    // ===== Checklist de Validação & Compliance (trava o Concluir / Encerrar) =====
+    if (aberto) {
+      const ckBox = el('div', { class: 'cd-checklist', 'data-k': 'checklist' }, [el('div', { class: 'cd-ck-h', text: 'Checklist de Validação & Compliance — carregando...' })]);
+      main.appendChild(ckBox);
+      const atualizar = (cmp) => {
+        pintarChecklist(ckBox, cmp, protocolo, () => API.get('/api/chamados/' + protocolo + '/compliance').then(atualizar));
+        const travado = cmp.bloqueios.length > 0;
+        if (btnTopo) { btnTopo.classList.toggle('cd-travado', travado); btnTopo.title = travado ? 'Bloqueado: ' + cmp.bloqueios.length + ' pendência(s) no checklist' : 'Concluir / Encerrar Chamado'; }
+      };
+      API.get('/api/chamados/' + protocolo + '/compliance').then(atualizar).catch(() => { ckBox.innerHTML = ''; });
+    }
+
     // ===== Trâmites: 1 = abertura (descrição + anexos); demais = timeline; último = conclusão oficial =====
     const linkAnexo = (a) => '<a class="cd-anexo-link" target="_blank" href="' + (a.caminho_rel ? '/api/pdf/' + esc(a.caminho_rel) : '#') + '">' + esc(a.nome) + '</a>';
     const anexosAbertura = (ch.anexos || []).filter(a => a.origem !== 'gerado');
     const anexosGerados = (ch.anexos || []).filter(a => a.origem === 'gerado');
     const tramites = [];
+    // Trâmite 1: blocos estruturados (Cliente, PEP/Oportunidade, Solicitante, Valores, Anexos) + TODOS os
+    // campos preenchidos no formulário (renderização universal: nunca abre em branco).
+    const rs = ch.resumo || {};
+    const linhaKv = (k, v) => '<tr><th>' + esc(k) + '</th><td>' + esc(v == null || v === '' ? 'Não informado' : v).replace(/\n/g, '<br>') + '</td></tr>';
+    const bloco = (t, linhas) => '<div class="cd-bloco"><div class="cd-bloco-h">' + esc(t) + '</div><table class="cd-kv">' + linhas.join('') + '</table></div>';
+    const blocos = [];
+    blocos.push(bloco('Cliente', [linhaKv('Cliente (BP - Razão Social)', rs.cliente && rs.cliente.rotulo), linhaKv('CNPJ', rs.cliente && rs.cliente.cnpj)]));
+    blocos.push(bloco('PEP / Oportunidade', [linhaKv('Número do Projeto', rs.projeto), linhaKv('Código PEP', rs.pep || (ch.servico_id === 2 ? 'Gerado na conclusão' : '')), linhaKv('Opportunity Unique ID', rs.oportunidade)]));
+    blocos.push(bloco('Solicitante', [linhaKv('Solicitante', [rs.solicitante && rs.solicitante.nome, rs.solicitante && rs.solicitante.email].filter(Boolean).join(' — ')), linhaKv('Gerente', rs.gerente), linhaKv('Sócio', rs.socio)]));
+    blocos.push(bloco('Valores', (rs.valores && rs.valores.length ? rs.valores.map(v => linhaKv(v.rotulo, v.valor)) : [linhaKv('Valor', 'Não se aplica')]).concat(rs.parcela ? [linhaKv('Parcela / Evento', rs.parcela)] : [])));
+    const grupos = {};
+    (rs.campos || []).forEach(c => { (grupos[c.grupo] = grupos[c.grupo] || []).push(linhaKv(c.rotulo, c.valor)); });
+    const htmlCampos = Object.keys(grupos).length ? Object.entries(grupos).map(([g, ls]) => bloco(g, ls)).join('')
+      : '<div class="cd-bloco"><div class="cd-bloco-h">Formulário</div><p class="cd-vazio">Nenhum campo do formulário foi registrado neste chamado. Os dados acima vêm do PEP/Cliente vinculado.</p></div>';
     tramites.push({
       data: fmtDateTimeSeg(ch.criado_em), gerador: operador,
-      html: (ch.descricao || esc(ch.titulo || ch.servico_nome || '')) +
-        (anexosAbertura.length ? '<p class="cd-anexos-p">Anexos: ' + anexosAbertura.map(linkAnexo).join(' &nbsp; ') + '</p>' : '')
+      html: '<div class="cd-resumo">' +
+        (ch.descricao ? '<div class="cd-desc">' + ch.descricao + '</div>' : '<p><b>' + esc(ch.titulo || ch.servico_nome || '') + '</b></p>') +
+        '<div class="cd-blocos">' + blocos.join('') + '</div>' +
+        '<div class="cd-sec-t">Dados preenchidos no formulário — ' + esc(ch.servico_nome || '') + '</div><div class="cd-blocos">' + htmlCampos + '</div>' +
+        '<p class="cd-anexos-p">Anexos: ' + (anexosAbertura.length ? anexosAbertura.map(linkAnexo).join(' &nbsp; ') : 'nenhum anexo na abertura') + '</p></div>'
     });
     (ch.timeline || []).filter(t => t.tipo !== 'criacao').forEach(t => {
       tramites.push({ data: t.ts || '', gerador: operador, html: '<p><b>' + esc(t.tipo) + ':</b> ' + esc(t.descricao) + '</p>' });
@@ -335,6 +366,49 @@
     main.appendChild(log);
   }
 
+  // Checklist de Validação & Compliance: itens ✔/⛔ com ações (anexar comprovante / confirmar parcela).
+  const lerArquivo = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
+  function pintarChecklist(box, cmp, protocolo, recarregar) {
+    box.innerHTML = '';
+    const itens = cmp.checklist || [];
+    const pend = cmp.bloqueios.length;
+    box.classList.toggle('ok', !pend);
+    box.appendChild(el('div', { class: 'cd-ck-h' }, [
+      el('span', { text: 'Checklist de Validação & Compliance' }),
+      el('span', { class: 'cd-ck-st ' + (pend ? 'bad' : 'ok'), 'data-k': 'ck-status', text: pend ? '⛔ ' + pend + ' pendência(s) — Concluir / Encerrar bloqueado' : '✔ Todos os requisitos atendidos — chamado liberado para conclusão' })
+    ]));
+    if (!itens.length && !pend) box.appendChild(el('div', { class: 'cd-ck-vazio', text: 'Este serviço não tem requisitos de compliance adicionais além dos campos obrigatórios do formulário.' }));
+    const ul = el('ul', { class: 'cd-ck-list' });
+    itens.forEach(i => {
+      const acoes = [];
+      if (!i.ok && i.upload) {
+        const fi = el('input', { type: 'file', accept: '.pdf,.docx,.doc,.msg,.eml', multiple: 'multiple', 'data-act': 'ck-upload', 'data-origem': i.upload });
+        fi.addEventListener('change', async () => {
+          for (const f of Array.from(fi.files || [])) {
+            try { await API.post('/api/chamados/' + protocolo + '/anexos', { nome: f.name, base64: await lerArquivo(f), origem: i.upload }); } catch (e) { toast('Erro: ' + e.message, 'err'); return; }
+          }
+          toast('Comprovante anexado.', 'ok'); recarregar();
+        });
+        acoes.push(el('label', { class: 'cd-ck-up' }, [document.createTextNode('📎 Anexar '), fi]));
+      }
+      if (i.confirmar) {
+        const inp = el('input', { type: 'text', class: 'cd-ck-inp', 'data-k': 'ck-' + i.confirmar, value: i.ok ? String(i.detalhe || '').replace(/^Confirmado: /, '') : (cmp.parcelaSugerida || '') });
+        const b = el('button', { type: 'button', class: 'btn btn-classic', 'data-act': 'ck-confirmar', text: i.ok ? 'Atualizar' : '✔ Confirmar', onclick: async () => {
+          try { await API.post('/api/chamados/' + protocolo + '/checklist', { campo: i.confirmar, valor: inp.value }); toast('Parcela / evento confirmado.', 'ok'); recarregar(); } catch (e) { toast('Erro: ' + e.message, 'err'); }
+        } });
+        acoes.push(el('span', { class: 'cd-ck-conf' }, [inp, b]));
+      }
+      ul.appendChild(el('li', { class: 'cd-ck-item ' + (i.ok ? 'ok' : 'bad'), 'data-ck': i.id }, [
+        el('span', { class: 'cd-ck-ico', text: i.ok ? '✔' : '⛔' }),
+        el('div', { class: 'cd-ck-b' }, [el('div', { class: 'cd-ck-t', text: i.texto + (i.obrigatorio ? ' *' : '') }), el('div', { class: 'cd-ck-d', text: i.detalhe || '' })].concat(acoes))
+      ]));
+    });
+    const extras = cmp.bloqueios.filter(b => !itens.some(i => b.startsWith(i.texto)));
+    extras.forEach(t => ul.appendChild(el('li', { class: 'cd-ck-item bad' }, [el('span', { class: 'cd-ck-ico', text: '⛔' }), el('div', { class: 'cd-ck-b' }, [el('div', { class: 'cd-ck-t', text: t })])])));
+    (cmp.alertas || []).forEach(t => ul.appendChild(el('li', { class: 'cd-ck-item warn' }, [el('span', { class: 'cd-ck-ico', text: '⚠' }), el('div', { class: 'cd-ck-b' }, [el('div', { class: 'cd-ck-t', text: t })])])));
+    box.appendChild(ul);
+  }
+
   // Data/hora com segundos: DD/MM/AAAA HH:MM:SS (aceita ISO ou texto pt-BR já formatado).
   function fmtDateTimeSeg(v) {
     if (!v) return '';
@@ -363,41 +437,13 @@
     m.body.insertBefore(govBox, m.body.firstChild.nextSibling);
     const extra = { numeroPO: null, justificativa: null };
     let cmp = { bloqueios: [], alertas: [] };
-    const btnOk = el('button', { class: 'btn btn-classic', 'data-act': 'confirmar-conclusao', html: UI.icoCheck() + 'Concluir' });
+    const btnOk = el('button', { class: 'btn btn-classic', 'data-act': 'confirmar-conclusao', html: UI.icoCheck() + 'Concluir / Encerrar Chamado' });
     async function carregarCompliance() {
       try { cmp = await API.get('/api/chamados/' + protocolo + '/compliance'); } catch (_) { return; }
       govBox.innerHTML = '';
-      cmp.bloqueios.forEach(t => govBox.appendChild(el('div', { class: 'cd-gov-err', text: '⛔ ' + t })));
-      cmp.alertas.forEach(t => govBox.appendChild(el('div', { class: 'cd-gov-warn', text: '⚠ ' + t })));
-      if (cmp.servicoId === 2 && cmp.exigeRi) {
-        const fi = el('input', { type: 'file', accept: '.pdf,.docx,.doc,.msg,.eml', 'data-act': 'ri-file' });
-        fi.addEventListener('change', async () => {
-          const f = fi.files && fi.files[0]; if (!f) return;
-          try {
-            const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
-            await API.post('/api/chamados/' + protocolo + '/anexos', { nome: f.name, base64: b64, origem: 'ri' });
-            toast('Aprovação R&I anexada.', 'ok'); carregarCompliance();
-          } catch (e) { toast('Erro: ' + e.message, 'err'); }
-        });
-        govBox.appendChild(el('div', { class: 'cd-gov-err' + (cmp.temRi ? ' ok' : '') }, [
-          el('b', { text: (cmp.temRi ? '✔ ' : '') + 'E-mail de Aprovação de Risk & Independence (R&I) * ' }),
-          el('span', { text: 'Cliente ' + cmp.cliente.independence + '. ' }), cmp.temRi ? null : fi]));
-      }
-      if (cmp.exigeOverrun) {
-        const fo = el('input', { type: 'file', accept: '.pdf,.docx,.doc,.msg,.eml', multiple: 'multiple', 'data-act': 'overrun-file' });
-        fo.addEventListener('change', async () => {
-          for (const f of Array.from(fo.files || [])) {
-            try {
-              const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
-              await API.post('/api/chamados/' + protocolo + '/anexos', { nome: f.name, base64: b64, origem: 'overrun' });
-            } catch (e) { toast('Erro: ' + e.message, 'err'); }
-          }
-          toast('Comprovante de overrun anexado.', 'ok'); carregarCompliance();
-        });
-        govBox.appendChild(el('div', { class: 'cd-gov-err' + (cmp.temOverrun ? ' ok' : ''), 'data-k': 'overrunBox' }, [
-          el('b', { text: (cmp.temOverrun ? '✔ ' : '⛔ ') + 'Anexo Comprobatório de Overrun (' + cmp.overrunTipo + ') * ' }),
-          el('div', { text: 'Proposta aditiva assinada, SOW complementar ou e-mail de aceite formal do cliente (.pdf, .docx, .msg, .eml).' }), fo]));
-      }
+      const ck = el('div', { class: 'cd-checklist' });
+      govBox.appendChild(ck);
+      pintarChecklist(ck, cmp, protocolo, carregarCompliance);
       if (cmp.servicoId === 6 && cmp.exigePo) {
         const po = el('input', { type: 'text', 'data-k': 'numeroPO', value: cmp.po || cmp.poPadrao || '', style: 'width:220px;' });
         extra.numeroPO = po;
@@ -410,48 +456,33 @@
       }
       const travado = cmp.bloqueios.length > 0;
       btnOk.disabled = travado; btnOk.title = travado ? 'Resolva as pendências de governança para concluir.' : '';
-      if (cmp.assuntoPadrao && !assInp.dataset.editado) assInp.value = cmp.assuntoPadrao;
+
     }
-    const chkEmail = el('input', { type: 'checkbox', 'data-act': 'chk-email-pdf' });
-    chkEmail.checked = true;
     const emailBox = el('div', { class: 'cd-email-box' });
-    const paraInp = el('input', { type: 'text', value: ch.solicitante_email || '', style: 'width:100%;', placeholder: 'email1@pwc.com, email2@pwc.com', 'data-k': 'para' });
-    const assInp = el('input', { type: 'text', style: 'width:100%;', 'data-k': 'assunto',
-      value: '[BS Finanças • ' + ch.protocolo + '] ' + (ch.servico_nome || '') + ' | ' + ((ch.form_data && ch.form_data.cliente) || '—') + ' | PEP: ' + (pepConhecido || PEP_PEND) });
-    assInp.addEventListener('input', () => { assInp.dataset.editado = '1'; });
+    const paraInp = el('input', { type: 'text', value: (ch.resumo && ch.resumo.solicitante && ch.resumo.solicitante.email) || ch.solicitante_email || '', style: 'width:100%;', placeholder: 'email1@pwc.com, email2@pwc.com', 'data-k': 'para' });
     destinatarioPadrao(ch).then(v => { if (v && !paraInp.value) paraInp.value = v; });
+    const rsm = ch.resumo || {};
+    const assPrev = '[BS Finanças | Chamado #' + ch.protocolo + '] Solicitação Concluída — ' + (ch.servico_nome || '') + ' (' + ([rsm.cliente && rsm.cliente.nome, rsm.pep || pepConhecido].filter(Boolean).join(' / ') || 'sem cliente/PEP') + ')';
     const fldE = (lbl, ctrl) => el('div', { class: 'row', style: 'margin:3px 0;' }, [el('div', { class: 'field', style: 'width:100%;' }, [el('label', { text: lbl, style: 'min-width:90px;' }), ctrl])]);
+    emailBox.appendChild(el('div', { style: 'font-weight:bold; margin-top:8px;', text: '✉ E-mail automático de conclusão (Gmail) com o PDF oficial anexado' }));
     emailBox.appendChild(fldE('Para (E-mail):', paraInp));
-    emailBox.appendChild(fldE('Assunto:', assInp));
-    chkEmail.addEventListener('change', () => { emailBox.style.display = chkEmail.checked ? '' : 'none'; });
-    m.body.appendChild(el('label', { class: 'cd-chk', style: 'display:flex; gap:6px; align-items:center; margin-top:8px;' }, [
-      chkEmail, document.createTextNode('Enviar e-mail de retorno padronizado com o PDF de confirmação ao concluir')
-    ]));
+    emailBox.appendChild(el('div', { class: 'cd-email-ass', 'data-k': 'assunto', text: 'Assunto: ' + assPrev }));
     m.body.appendChild(emailBox);
     carregarCompliance();
 
     btnOk.addEventListener('click', async () => {
-      if (chkEmail.checked && !paraInp.value.trim()) { toast('Informe o e-mail do destinatário ou desmarque o envio.', 'err'); paraInp.focus(); return; }
+      if (btnOk.disabled) return;
       if (extra.numeroPO && !extra.numeroPO.value.trim()) { toast('Informe o Número do PO.', 'err'); extra.numeroPO.focus(); return; }
       if (extra.justificativa && !extra.justificativa.value.trim()) { toast('Informe a justificativa formal.', 'err'); extra.justificativa.focus(); return; }
-      const done = UI.progressOverlay('Aguarde...', 'Concluindo chamado...');
+      const done = UI.progressOverlay('Aguarde...', 'Concluindo chamado e enviando o e-mail de conclusão...');
       let out;
       try {
-        out = await API.concluir(protocolo, { parecer: parecer.value, numeroPO: extra.numeroPO ? extra.numeroPO.value.trim() : undefined, justificativaSubstituicao: extra.justificativa ? extra.justificativa.value.trim() : undefined });
+        out = await API.concluir(protocolo, { parecer: parecer.value, emailPara: paraInp.value.trim() || undefined, numeroPO: extra.numeroPO ? extra.numeroPO.value.trim() : undefined, justificativaSubstituicao: extra.justificativa ? extra.justificativa.value.trim() : undefined });
       } catch (e) { await done(); toast('Conclusão bloqueada: ' + e.message, 'err'); carregarCompliance(); return; }
-      let msgEmail = '';
-      if (chkEmail.checked) {
-        const r = (out && out.resultado) || {};
-        const pepGerado = r.codigoPepGerado || r.codigoPep || pepConhecido;
-        let assunto = assInp.value;
-        if (assunto.includes(PEP_PEND)) assunto = assunto.replace(PEP_PEND, pepGerado || '—');
-        const anexos = ((out && out.anexos) || []).map(a => a.caminho_rel).filter(Boolean);
-        try {
-          const env = await API.enviarPdfChamado(protocolo, { para: paraInp.value, assunto, mensagem: parecer.value, anexos, padrao: true });
-          msgEmail = env.mode === 'gmail' ? ' Retorno enviado por e-mail para ' + env.para.join(', ') + '.' : ' Gmail desconectado: e-mail salvo como .eml.';
-        } catch (e) { msgEmail = ' Falha ao enviar o e-mail: ' + e.message; }
-      }
-      await done(); m.close(); toast('Chamado concluído.' + msgEmail, /Falha/.test(msgEmail) ? 'err' : 'ok'); renderDetail(root, protocolo);
+      const em = (out && out.email) || {};
+      const msgEmail = em.erro ? ' Falha ao enviar o e-mail de conclusão: ' + em.erro
+        : (em.mode === 'gmail' ? ' E-mail de conclusão enviado para ' + (em.para || []).join(', ') : ' Gmail desconectado: e-mail de conclusão salvo como .eml') + (em.anexos && em.anexos.length ? ' com ' + em.anexos.join(', ') + '.' : '.');
+      await done(); m.close(); toast('Chamado concluído.' + msgEmail, em.erro ? 'err' : 'ok'); renderDetail(root, protocolo);
     });
     m.foot.appendChild(el('div'));
     m.foot.appendChild(el('div', { class: 'btn-row' }, [btnOk, el('button', { class: 'btn btn-classic', html: UI.icoX() + 'Cancelar', onclick: () => m.close() })]));
