@@ -1135,3 +1135,57 @@ html body #content .cd-content button.cd-enviar-pdf, html body #content .cd-cont
 #content .ct-side .cd-ck-inp { width: 100%; }
 #content .ct-side .cd-ck-conf, #content .ct-side .cd-ck-up { flex-wrap: wrap; }
 #content .ct-side .cd-ck-up input[type=file] { width: 100%; font-size: 10px !important; }
+
+/* ===================== Estilo legado clássico: Lista de Chamados + Detalhes do Chamado =====================
+   Georgia compacta, geometria reta (sem raio/sombra), botões retangulares com gradiente sutil. */
+#content .lc-wrap, #content .lc-wrap *:not(svg):not(path),
+#content .ct-wrap, #content .ct-wrap *:not(svg):not(path) {
+  font-family: Georgia, "Times New Roman", serif !important; font-size: 11px !important;
+  border-radius: 0 !important; box-shadow: none !important; text-shadow: none !important;
+}
+#content .lc-wrap .lc-kpi-v { font-size: 18px !important; font-weight: bold; }
+#content .ct-wrap .ct-top-l, #content .ct-wrap .ct-prot, #content .ct-wrap .ct-mail-ass { font-size: 12px !important; }
+#content .ct-wrap .ct-mail-id { font-family: Consolas, "Courier New", monospace !important; font-size: 10px !important; }
+#content .ct-wrap .lc-trilha, #content .lc-wrap .lc-trilha, #content .ct-wrap .ct-nota, #content .ct-wrap .ct-mail-meta { font-size: 10px !important; }
+/* painéis */
+#content .lc-panel, #content .ct-sec, #content .ct-side-p { border: 1px solid #B5C2D0 !important; background: #FFFFFF; }
+#content .lc-head, #content .ct-sec-h, #content .ct-side-h { background: #DCE3EA !important; border-bottom: 1px solid #B5C2D0 !important; padding: 3px 4px 3px 8px !important;
+  display: flex; align-items: center; justify-content: space-between; font-weight: bold; color: #1E2F40; cursor: pointer; user-select: none; font-size: 12px !important; }
+#content .ct-sec-h .ct-sec-t, #content .ct-side-h > span:first-child, #content .lc-head > span:first-child { font-size: 12px !important; }
+#content .ct-tog { width: 15px; height: 15px; flex: 0 0 15px; border: 1px solid #8D99A6; background: linear-gradient(180deg, #FFFFFF 0%, #E8EDF2 100%);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+#content .ct-tog:hover { background: #FFFFFF; }
+#content .lc-body.closed, #content .ct-side-b.closed { display: none; }
+/* tabelas: rótulo #E6ECF2 / valor branco, bordas retas 1px */
+#content table.lc-grid, #content table.ct-grid, #content table.ct-form { border-collapse: collapse; border: 1px solid #B5C2D0 !important; }
+#content table.lc-grid th { background: #DCE3EA !important; border: 1px solid #B5C2D0 !important; color: #1E2F40; font-weight: bold; }
+#content table.lc-grid td { border: 1px solid #CFD8E1 !important; }
+#content table.ct-grid td, #content table.ct-form td { border: 1px solid #CFD8E1 !important; }
+#content table.ct-grid td.k, #content table.ct-form td.k { background: #E6ECF2 !important; color: #1E2F40; font-weight: bold; }
+#content table.ct-grid td.v, #content table.ct-form td.v { background: #FFFFFF !important; }
+#content table.ct-form tr.ct-grp td { background: #F0F3F6 !important; }
+#content .lc-kpi, #content .ct-box, #content .ct-mail, #content .ct-prot { border: 1px solid #B5C2D0 !important; }
+#content .lc-kpi { background: #FFFFFF !important; }
+/* botões clássicos (padrão "↻ Atualizar") */
+#content .lc-wrap button, #content .ct-wrap button {
+  border: 1px solid #8D99A6 !important; background: linear-gradient(180deg, #FFFFFF 0%, #E8EDF2 100%) !important; color: #1F4E78 !important;
+  height: 22px; padding: 0 10px; cursor: pointer; font-weight: normal !important; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+}
+#content .lc-wrap button:hover:not([disabled]), #content .ct-wrap button:hover:not([disabled]) { background: linear-gradient(180deg, #FFFFFF 0%, #DDE5EC 100%) !important; border-color: #6F7E8D !important; }
+#content .lc-wrap button:active:not([disabled]), #content .ct-wrap button:active:not([disabled]) { background: linear-gradient(180deg, #DDE5EC 0%, #FFFFFF 100%) !important; }
+#content .ct-wrap button.ct-act { width: 100%; margin: 0 0 5px; }
+#content .ct-wrap button.ct-act-ok, #content .lc-wrap button.lc-btn-novo { font-weight: bold !important; }
+#content .ct-wrap button[disabled] { opacity: .5; cursor: not-allowed; }
+/* inputs / selects retos */
+#content .lc-wrap input, #content .lc-wrap select, #content .ct-wrap input, #content .ct-wrap select, #content .ct-wrap textarea { border: 1px solid #8D99A6 !important; background: #FFFFFF; }
+#content .lc-wrap select, #content .lc-wrap input[type=text] { height: 20px; }
+/* badges retos */
+#content .lc-wrap .lc-badge, #content .ct-wrap .lc-badge { font-size: 10px !important; }
+/* descrição em tópicos */
+#content .ct-wrap .ct-desc p { margin: 0 0 4px; }
+#content .ct-wrap .ct-topicos { margin: 2px 0 6px 18px; padding: 0; list-style: square; }
+#content .ct-wrap .ct-topicos li { margin: 1px 0; }
+#content .ct-wrap .ct-desc-sub { margin-top: 6px !important; font-style: italic; color: #3F4F60; }
+#content .ct-wrap .lc-link, #content .ct-wrap .ct-link, #content .lc-wrap .lc-link { color: #1F4E78 !important; }
+#content .lc-wrap button.lc-btn-novo, #content .ct-wrap button.ct-act-ok { background: linear-gradient(180deg, #FFFFFF 0%, #FBDCC6 100%) !important; border-color: #C98A5C !important; color: #7A3300 !important; }
+#content .ct-wrap button.ct-act-canc { background: linear-gradient(180deg, #FFFFFF 0%, #F6DADA 100%) !important; border-color: #C08A8A !important; color: #8F1D1D !important; }

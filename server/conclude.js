@@ -18,6 +18,7 @@ import { planejarRedistribuicao, aplicarNoHorasJson, horasAtuaisDoPricing, gerar
 import { aplicarStatusCascata } from './sap.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 import { registrarLancamento } from './lancamentos.js';
+import { resumoChamado } from './chamado-emails.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
 
@@ -504,6 +505,19 @@ export async function concluirChamado(protocolo, opts = {}) {
     evid.anexos.forEach(a => anexos.push(a));
   }
 
+  // Comprovante oficial de conclusão para os serviços que não emitem documento próprio (01, 10, 13, 14,
+  // 05 cadastral, 09 convertido em Substituição/NC, 11 sem PEP ativo): todo chamado concluído tem PDF.
+  if (!anexos.some(a => /\.pdf$/i.test(a.filename))) {
+    const rs = resumoChamado({ ...ch, form_data: JSON.stringify(f), conclusao: JSON.stringify(resultado), status: 'Concluído' });
+    const linhas = [['Chamado BS Finanças', '#' + protocolo], ['Serviço', servico.nome], ['Cliente (BP - Razão Social)', rs.cliente.rotulo],
+      ['Projeto / PEP', rs.pep || '—'], ['Solicitante', [rs.solicitante.nome, rs.solicitante.email].filter(Boolean).join(' — ') || '—']]
+      .concat(rs.campos.filter(c => c.grupo !== 'Dados complementares').map(c => [c.rotulo, c.valor]))
+      .concat(Object.entries(resultado).filter(([k]) => !['protocolo', 'servicoId', 'dataHora'].includes(k) && resultado[k] != null && typeof resultado[k] !== 'object').map(([k, v]) => [k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()), String(v)]))
+      .concat([['Concluído em', resultado.dataHora], ['Status', 'CONCLUÍDO']]);
+    anexos.push({ filename: `Comprovante_Conclusao_${protocolo}.pdf`, mime: 'application/pdf',
+      content: await docs.docGenerico({ ...f, protocolo, parecer: opts.parecer || undefined }, { titulo: 'Comprovante de Conclusão — ' + servico.nome, subtitulo: rs.cliente.nome || '', linhas }) });
+  }
+
   // Razão de lançamentos (06/07/08): abate WIP / despesas do PEP uma única vez por protocolo.
   if ([6, 7, 8].includes(ch.servico_id)) {
     const lc = registrarLancamento({ ...ch, concluido_em: nowBR() }, f, resultado);
@@ -846,6 +860,8 @@ export async function gerarEvidenciasRedistribuicao(protocolo, { atualizarPricin
 
 export async function persistAnexo(protocolo, a) {
   const db = getDb();
+  // Nome de arquivo seguro: separadores de caminho e caracteres inválidos no Windows viram "_".
+  a = { ...a, filename: String(a.filename || 'documento.pdf').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').slice(0, 150) };
   const rel = path.join('pdfs', `${protocolo}_${a.filename}`);
   fs.writeFileSync(path.join(dataDir, rel), a.content);
   db.prepare(`INSERT INTO anexos (protocolo,nome,mime,origem,caminho_rel,criado_em) VALUES (?,?,?,?,?,?)`)

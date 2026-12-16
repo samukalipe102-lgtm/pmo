@@ -184,6 +184,7 @@ function finalizarConclusao(m, anexosNomes) {
 }
 
 // PDF oficial por serviço (o primeiro da lista é o comprovante principal).
+const PDF_OFICIAL_PADRAO = /^Comprovante_Conclusao/;
 const PDF_OFICIAL = { 2: /^Confirmacao_Cadastro_PEP/, 3: /^Confirmacao_Cadastro_PEP/, 4: /^Confirmacao_Cadastro_PEP/, 5: /^Termo_Aditivo|^Pricing_Tool_Atualizada|^Redistribuicao/, 6: /^NFSe_/, 7: /^NFSe_/, 8: /^Comprovante_Baixa_WriteOff/, 9: /^NFSe_Cancelada/, 11: /^Espelho_Status_Encerrado/, 12: /^Autorizacao_Excepcional/ };
 
 async function despachar(ch, { assunto, bodyText, bodyHtml, attachments = [], para, cc, tipo }) {
@@ -216,7 +217,8 @@ export async function enviarEmailConclusao(protocolo, { para, cc, parecer, dataD
   if (!ch) throw new Error('Chamado não encontrado');
   const m = montarEmailConclusao(ch, { parecer });
   const base = dataDir || path.join(process.cwd(), 'data');
-  const oficial = PDF_OFICIAL[ch.servico_id];
+  const proprio = PDF_OFICIAL[ch.servico_id];
+  const oficial = { test: (n) => (proprio && proprio.test(n)) || PDF_OFICIAL_PADRAO.test(n) };
   const gerados = db.prepare("SELECT nome, mime, caminho_rel FROM anexos WHERE protocolo=? AND origem='gerado' AND caminho_rel IS NOT NULL ORDER BY id").all(String(protocolo))
     .filter(a => fs.existsSync(path.join(base, a.caminho_rel)))
     .sort((a, b) => (oficial && oficial.test(b.nome) ? 1 : 0) - (oficial && oficial.test(a.nome) ? 1 : 0));

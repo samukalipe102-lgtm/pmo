@@ -34,8 +34,9 @@
   async function render(root) {
     root.innerHTML = '';
     const painel = el('div', { class: 'lc-panel' });
-    painel.appendChild(el('div', { class: 'lc-head', text: 'Lista de Chamados' }));
     const corpo = el('div', { class: 'lc-body' });
+    const tgL = controleQuadrado(corpo, true);
+    painel.appendChild(el('div', { class: 'lc-head', onclick: () => { corpo.classList.toggle('closed'); tgL.sync(); } }, [el('span', { text: 'Lista de Chamados' }), tgL]));
     painel.appendChild(corpo);
     root.appendChild(el('div', { class: 'lc-wrap' }, [painel]));
 
@@ -97,16 +98,27 @@
   function openChamado(protocolo) {
     App.openChamadoTab(protocolo, (root) => renderDetail(root, protocolo));
   }
-  const CH_UP = '<svg viewBox="0 0 10 10" width="9" height="9"><path d="M1.5 6.8L5 3.2l3.5 3.6" fill="none" stroke="#3F4F60" stroke-width="1.5"/></svg>', CH_DN = '<svg viewBox="0 0 10 10" width="9" height="9"><path d="M1.5 3.2L5 6.8l3.5-3.6" fill="none" stroke="#3F4F60" stroke-width="1.5"/></svg>';
+  // Controle quadrado ▲ / ▼ no canto direito dos cabeçalhos (recolhe/expande o painel).
+  const TRI_UP = '<svg viewBox="0 0 8 8" width="7" height="7"><path d="M4 1.5L7 6H1z" fill="#1F4E78"/></svg>';
+  const TRI_DN = '<svg viewBox="0 0 8 8" width="7" height="7"><path d="M4 6.5L7 2H1z" fill="#1F4E78"/></svg>';
+  function controleQuadrado(corpo, aberto) {
+    const b = el('span', { class: 'ct-tog', 'data-act': 'recolher', title: aberto ? 'Recolher' : 'Expandir', html: aberto ? TRI_UP : TRI_DN });
+    b.sync = () => { const ab = !corpo.classList.contains('closed'); b.innerHTML = ab ? TRI_UP : TRI_DN; b.title = ab ? 'Recolher' : 'Expandir'; };
+    return b;
+  }
   // Bloco sanfonado com cabeçalho cinza-azulado.
   function accordion(titulo, icone, corpo, { aberto = true, k } = {}) {
     const b = el('div', { class: 'ct-body' + (aberto ? '' : ' closed') }, corpo);
-    const car = el('span', { class: 'ct-car', html: aberto ? CH_UP : CH_DN });
-    const h = el('div', { class: 'ct-sec-h', 'data-sec': k || titulo, onclick: () => { const fechar = !b.classList.contains('closed'); b.classList.toggle('closed', fechar); car.innerHTML = fechar ? CH_DN : CH_UP; } },
+    const car = controleQuadrado(b, aberto);
+    const h = el('div', { class: 'ct-sec-h', 'data-sec': k || titulo, onclick: () => { b.classList.toggle('closed'); car.sync(); } },
       [el('span', { class: 'ct-sec-t', html: (icone || '') + ' ' + esc(titulo) }), car]);
     return el('div', { class: 'ct-sec', 'data-k': k || '' }, [h, b]);
   }
-  const painelLateral = (titulo, corpo, k) => el('div', { class: 'ct-side-p', 'data-k': k || '' }, [el('div', { class: 'ct-side-h', text: titulo }), el('div', { class: 'ct-side-b' }, corpo)]);
+  function painelLateral(titulo, corpo, k) {
+    const b = el('div', { class: 'ct-side-b' }, corpo);
+    const tg = controleQuadrado(b, true);
+    return el('div', { class: 'ct-side-p', 'data-k': k || '' }, [el('div', { class: 'ct-side-h', onclick: () => { b.classList.toggle('closed'); tg.sync(); } }, [el('span', { text: titulo }), tg]), b]);
+  }
   const linkArquivo = (a) => a.caminho_rel ? el('a', { class: 'ct-link', target: '_blank', href: '/api/pdf/' + a.caminho_rel, text: a.nome }) : el('span', { text: a.nome });
 
   async function renderDetail(root, protocolo) {
@@ -143,9 +155,12 @@
     const campos = rs.campos || [];
     // Descrição: o texto da abertura; sem descrição, monta a partir dos campos registrados no formulário.
     const doForm = campos.filter(c => c.grupo !== 'Dados complementares');
-    const descHtml = String(ch.descricao || '').trim() ? ch.descricao
-      : 'Prezados, segue solicitação de <b>' + esc(m.titulo || ch.servico_nome) + '</b> conforme dados registrados no formulário:<br>' +
-        ((doForm.length ? doForm : campos).length ? (doForm.length ? doForm : campos).map(c => '<b>' + esc(c.rotulo) + ':</b> ' + esc(c.valor)).join('<br>') : 'Nenhum campo registrado no formulário.') + '<br>Atenciosamente, PMO.';
+    // Descrição em tópicos: o texto da abertura + os dados registrados no formulário do serviço.
+    const base = (doForm.length ? doForm : campos);
+    const topicos = base.length ? '<ul class="ct-topicos">' + base.map(c => '<li><b>' + esc(c.rotulo) + ':</b> ' + esc(c.valor) + '</li>').join('') + '</ul>' : '<p>Nenhum campo registrado no formulário.</p>';
+    const descHtml = String(ch.descricao || '').trim()
+      ? ch.descricao + (base.length ? '<p class="ct-desc-sub">Dados registrados no formulário:</p>' + topicos : '')
+      : '<p>Prezados, segue solicitação de <b>' + esc(m.titulo || ch.servico_nome) + '</b> conforme dados registrados no formulário:</p>' + topicos + '<p>Atenciosamente, PMO.</p>';
     col.appendChild(accordion('Dados do Chamado', ico.doc, [
       grade,
       el('div', { class: 'ct-lbl', text: 'Título' }), el('div', { class: 'ct-box', 'data-k': 'titulo', text: ch.titulo || m.titulo || ch.servico_nome }),
