@@ -238,3 +238,25 @@ export async function sendEmail(msg) {
   fs.writeFileSync(full, mime);
   return { mode: 'eml', file: path.join('emails-eml', fname), gmail_message_id: null, gmail_thread_id: null };
 }
+
+// Lê as mensagens de uma thread do Gmail (para sincronizar respostas na linha do tempo do chamado).
+// Sem conexão OAuth devolve null (modo offline).
+export async function lerThread(threadId) {
+  if (!isConnected() || !threadId) return null;
+  const gmail = google.gmail({ version: 'v1', auth: oauthClient() });
+  const r = await gmail.users.threads.get({ userId: 'me', id: threadId, format: 'full' });
+  const dec = (s) => Buffer.from(String(s || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+  const corpo = (p) => {
+    if (!p) return '';
+    if (p.mimeType === 'text/plain' && p.body && p.body.data) return dec(p.body.data);
+    for (const x of p.parts || []) { const t = corpo(x); if (t) return t; }
+    if (p.mimeType === 'text/html' && p.body && p.body.data) return htmlParaTexto(dec(p.body.data));
+    return '';
+  };
+  return (r.data.messages || []).map(m => {
+    const h = Object.fromEntries((m.payload.headers || []).map(x => [x.name.toLowerCase(), x.value]));
+    return { id: m.id, threadId: m.threadId, de: h.from || '', para: h.to || '', cc: h.cc || '', assunto: h.subject || '',
+      data: m.internalDate ? new Date(Number(m.internalDate)).toLocaleString('pt-BR') : (h.date || ''), corpo: corpo(m.payload).trim() };
+  });
+}
+export const emailConectado = () => getConfig().gmail.connectedEmail || '';

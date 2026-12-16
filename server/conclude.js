@@ -247,6 +247,7 @@ export async function concluirChamado(protocolo, opts = {}) {
   const db = getDb();
   const ch = db.prepare('SELECT * FROM chamados WHERE protocolo = ?').get(protocolo);
   if (!ch) throw new Error('Chamado não encontrado');
+  if (!['Aberto', 'Em Andamento'].includes(ch.status)) throw Object.assign(new Error(`O chamado ${protocolo} já está ${String(ch.status).toLowerCase()}.`), { status: 400 });
   const f = JSON.parse(ch.form_data || '{}');
   // Complementos informados no modal de conclusão (PO, justificativa de substituição).
   const extra = {};

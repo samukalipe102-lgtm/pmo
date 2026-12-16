@@ -262,3 +262,66 @@ export function normalizarChamados() {
   })();
   return n;
 }
+
+// ---------------- Metadados da Lista de Chamados / cabeçalho do protocolo ----------------
+// Nome curto do serviço na Lista ("08 · Baixa de Despesas (Write Off)") e trilha produto > processo > módulo > caminho.
+const TITULO_LISTA = { 2: 'Abertura de Projeto Cobrável', 3: 'Abertura de PEP Apoio', 4: 'Abertura de PEP Espelho', 6: 'Emissão de Honorários (NF)',
+  8: 'Baixa de Despesas (Write Off)', 9: 'Cancelamento de Nota Fiscal', 10: 'Carta de Correção - NF', 13: 'Atualização Cadastral de Entidades', 14: 'PwC no Cliente' };
+export const STATUS_ABERTOS = ['Aberto', 'Em Andamento'];
+// Datas gravadas em ISO (abertura/vencimento) ou pt-BR "dd/mm/aaaa, hh:mm:ss" (conclusão).
+export function parseData(v) {
+  if (!v) return null;
+  const m = String(v).match(/^(\d{2})\/(\d{2})\/(\d{4})[,\s]+(\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (m) return new Date(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +(m[6] || 0));
+  const d = new Date(v);
+  return isNaN(d) ? null : d;
+}
+export function slaDe(ch, agora = new Date()) {
+  const venc = parseData(ch.vencimento_em);
+  if (ch.status === 'Cancelado' && !ch.concluido_em) return { codigo: 'cancelado', rotulo: '—' };
+  if (!venc) return { codigo: 'na', rotulo: '—' };
+  const fim = parseData(ch.concluido_em);
+  if (fim) return fim.getTime() <= venc.getTime() ? { codigo: 'no', rotulo: 'Concluído no SLA' } : { codigo: 'fora', rotulo: 'Concluído fora do SLA' };
+  return agora.getTime() <= venc.getTime() ? { codigo: 'dentro', rotulo: 'Dentro do SLA' } : { codigo: 'vencido', rotulo: 'Fora do SLA' };
+}
+export function metaChamado(ch) {
+  const s = getService(ch.servico_id) || {};
+  const numero = String(ch.servico_id || '').padStart(2, '0');
+  const titulo = TITULO_LISTA[ch.servico_id] || String(s.nome || ch.servico_nome || '').replace(/^\d+\.\s*/, '');
+  const trilha = [ch.produto || s.produto, ch.processo || s.processo, ch.modulo || s.modulo, ch.caminho || s.caminhoNome].filter(Boolean).join(' > ');
+  return { numero, titulo, servicoRotulo: `${numero} · ${titulo}`, trilha, sla: slaDe(ch), aberto: STATUS_ABERTOS.includes(ch.status) };
+}
+// Pricing vinculado ESTRITAMENTE ao protocolo (coluna protocolo ou "Chamado BS Finanças" da Pricing).
+export function pricingDoProtocolo(protocolo) {
+  const rows = getDb().prepare('SELECT * FROM pricing ORDER BY id DESC').all();
+  const r = rows.find(x => String(x.protocolo || '') === String(protocolo)) || rows.find(x => String(safe(x.data).chamadoBsFinancas || '') === String(protocolo));
+  if (!r) return null;
+  const d = safe(r.data);
+  return { id: r.id, status: r.status, cliente: d.clientePwcBrasil || '', projeto: d.nomeProjeto || d.codigoProjetoPrincipal || '', valorProposta: Number(d.valorProposta) || 0,
+    margem: d.margemEngajamentoPct != null ? Number(d.margemEngajamentoPct) : null, opportunityId: d.opportunityId || '', socio: d.socioProjeto || '', gerente: d.gerenteProjeto || '',
+    criado_em: r.criado_em, atualizado_em: r.atualizado_em };
+}
+
+// "Atualizar": importa respostas novas do Gmail das threads ligadas ao protocolo.
+export async function sincronizarGmailChamado(protocolo) {
+  const { lerThread, emailConectado, isConnected } = await import('./gmail.js');
+  if (!isConnected()) return { modo: 'offline', novos: 0 };
+  const db = getDb();
+  const ch = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(String(protocolo));
+  if (!ch) throw new Error('Chamado não encontrado');
+  const threads = [...new Set([ch.gmail_thread_id].concat(db.prepare('SELECT DISTINCT gmail_thread_id t FROM emails WHERE protocolo=? AND gmail_thread_id IS NOT NULL').all(String(protocolo)).map(r => r.t)).filter(Boolean))];
+  const meu = String(emailConectado() || getConfig().operador.email).toLowerCase();
+  let novos = 0;
+  for (const t of threads) {
+    const msgs = await lerThread(t);
+    for (const m of msgs || []) {
+      if (db.prepare('SELECT 1 FROM emails WHERE gmail_message_id=?').get(m.id)) continue;
+      const dir = meu && String(m.de).toLowerCase().includes(meu) ? 'enviado' : 'recebido';
+      db.prepare('INSERT INTO emails (protocolo,direcao,de,para,cc,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        .run(String(protocolo), dir, m.de, m.para, m.cc, m.assunto, m.corpo, m.id, m.threadId, '[]', m.data || nowBR());
+      if (dir === 'recebido') db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(String(protocolo), nowBR(), 'email_recebido', `Resposta recebida no Gmail de ${m.de}: ${m.assunto}`);
+      novos++;
+    }
+  }
+  return { modo: 'gmail', novos, threads: threads.length };
+}

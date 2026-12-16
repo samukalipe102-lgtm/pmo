@@ -17,7 +17,7 @@ import { seedBase, normalizarClientes, garantirContatosReais, seedGovernanca } f
 import { initBrasoes } from './brasoes.js';
 import * as SF from './salesforce.js';
 import * as GOV from './governanca.js';
-import { enviarEmailAbertura, enviarEmailConclusao, resumoChamado, normalizarChamados } from './chamado-emails.js';
+import { enviarEmailAbertura, enviarEmailConclusao, resumoChamado, normalizarChamados, metaChamado, pricingDoProtocolo, sincronizarGmailChamado, STATUS_ABERTOS } from './chamado-emails.js';
 import * as WipN from './wip-notificacao.js';
 import { gerarTermoAditivoPdf } from './pdf/termo-aditivo.js';
 import { termoDaPricing } from './termo-aditivo.js';
@@ -303,7 +303,7 @@ export async function startServer({ userDataPath } = {}) {
 
   app.get('/api/chamados', (req, res) => {
     const rows = db.prepare('SELECT * FROM chamados ORDER BY protocolo DESC').all();
-    res.json(rows.map(r => ({ ...r, form_data: safeJson(r.form_data), conclusao: safeJson(r.conclusao) })));
+    res.json(rows.map(r => ({ ...r, form_data: safeJson(r.form_data), conclusao: safeJson(r.conclusao), meta: metaChamado(r) })));
   });
   app.get('/api/chamados/:protocolo', (req, res) => {
     const r = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
@@ -312,7 +312,7 @@ export async function startServer({ userDataPath } = {}) {
     const anexos = db.prepare('SELECT * FROM anexos WHERE protocolo=? ORDER BY id').all(r.protocolo);
     const emails = db.prepare('SELECT * FROM emails WHERE protocolo=? ORDER BY id').all(r.protocolo);
     let resumo = null; try { resumo = resumoChamado(r); } catch (e) { console.error('[resumo]', e.message); }
-    res.json({ ...r, form_data: safeJson(r.form_data), conclusao: safeJson(r.conclusao), timeline, anexos, emails, resumo });
+    res.json({ ...r, form_data: safeJson(r.form_data), conclusao: safeJson(r.conclusao), timeline, anexos, emails, resumo, meta: metaChamado(r), pricing: pricingDoProtocolo(r.protocolo), operador: getConfig().operador });
   });
 
   // Validação do protocolo (Pricing Tool)
@@ -337,6 +337,22 @@ export async function startServer({ userDataPath } = {}) {
     } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   });
 
+  // Cancelamento do protocolo (motivo obrigatório) — só chamados Aberto / Em Andamento.
+  app.post('/api/chamados/:protocolo/cancelar', (req, res) => {
+    const ch = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
+    if (!ch) return res.status(404).json({ error: 'Chamado não encontrado' });
+    if (!STATUS_ABERTOS.includes(ch.status)) return res.status(400).json({ error: 'Só é possível cancelar chamados Aberto ou Em Andamento.' });
+    const motivo = String((req.body || {}).motivo || '').trim().slice(0, 1000);
+    if (motivo.length < 5) return res.status(400).json({ error: 'Informe o motivo do cancelamento.' });
+    db.prepare("UPDATE chamados SET status='Cancelado', conclusao=? WHERE protocolo=?").run(JSON.stringify({ cancelamento: motivo, canceladoEm: nowBR() }), ch.protocolo);
+    db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(ch.protocolo, nowBR(), 'cancelamento', 'Chamado cancelado: ' + motivo);
+    res.json({ ok: true, status: 'Cancelado' });
+  });
+  // Atualizar: sincroniza respostas novas do Gmail nas threads do protocolo.
+  app.post('/api/chamados/:protocolo/sync-gmail', async (req, res) => {
+    try { res.json(await sincronizarGmailChamado(req.params.protocolo)); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // Painel de compliance do chamado (alertas/bloqueios exibidos no modal de conclusão).
   app.get('/api/chamados/:protocolo/compliance', (req, res) => {
     const ch = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
@@ -354,7 +370,7 @@ export async function startServer({ userDataPath } = {}) {
     const ch = db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(req.params.protocolo);
     if (!ch) return res.status(404).json({ error: 'Chamado não encontrado' });
     if (!['confirmacaoParcela'].includes(b.campo)) return res.status(400).json({ error: 'Campo do checklist inválido.' });
-    if (ch.status !== 'Aberto') return res.status(400).json({ error: 'Chamado já concluído.' });
+    if (!STATUS_ABERTOS.includes(ch.status)) return res.status(400).json({ error: 'Chamado já ' + String(ch.status).toLowerCase() + '.' });
     const f = safeJson(ch.form_data);
     const v = String(b.valor || '').trim().slice(0, 300);
     if (v) f[b.campo] = v; else delete f[b.campo];
@@ -438,6 +454,7 @@ export async function startServer({ userDataPath } = {}) {
     const tipo = b.tipo === 'duvida' ? 'tramite_duvida' : 'tramite';
     const txt = String(b.texto || '').trim() || '(trâmite sem descrição)';
     db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(p, nowBR(), tipo, txt);
+    db.prepare("UPDATE chamados SET status='Em Andamento' WHERE protocolo=? AND status='Aberto'").run(p);
     Teams.publicarChamado(p, 'tramitado', { tramite: txt });
     res.json({ ok: true });
   });
@@ -882,9 +899,11 @@ export async function startServer({ userDataPath } = {}) {
         attachments: anexos
       });
       db.prepare('INSERT INTO emails (protocolo,direcao,de,para,cc,assunto,corpo,gmail_message_id,gmail_thread_id,anexos,ts) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-        .run(ch.protocolo, 'enviado', getConfig().operador.email, b.para || ch.solicitante_email, b.cc || '', b.assunto, b.corpo, sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(anexos.map(a => a.filename)), nowBR());
+        .run(ch.protocolo, 'enviado', getConfig().operador.email, b.para || ch.solicitante_email || getConfig().operador.email, b.cc || '', b.assunto || `Re: ${ch.gmail_subject || ch.servico_nome}`, b.corpo, sent.gmail_message_id, sent.gmail_thread_id, JSON.stringify(anexos.map(a => a.filename)), nowBR());
       db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao,meta) VALUES (?,?,?,?,?)')
-        .run(ch.protocolo, nowBR(), 'email_enviado', `Resposta enviada ao solicitante`, JSON.stringify({ gmail_message_id: sent.gmail_message_id, mode: sent.mode }));
+        .run(ch.protocolo, nowBR(), 'email_enviado', `Resposta enviada ao solicitante (${b.para || ch.solicitante_email || getConfig().operador.email})${sent.mode === 'gmail' ? '' : ' — Gmail desconectado: salvo como .eml'}`, JSON.stringify({ gmail_message_id: sent.gmail_message_id, mode: sent.mode }));
+      db.prepare("UPDATE chamados SET status='Em Andamento' WHERE protocolo=? AND status='Aberto'").run(ch.protocolo);
+      if (!ch.gmail_thread_id && sent.gmail_thread_id) db.prepare('UPDATE chamados SET gmail_thread_id=? WHERE protocolo=?').run(sent.gmail_thread_id, ch.protocolo);
       res.json({ mode: sent.mode, gmail_message_id: sent.gmail_message_id });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });

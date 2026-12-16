@@ -1044,3 +1044,94 @@ html body #content .cd-content button.cd-enviar-pdf, html body #content .cd-cont
 .cd-content .cd-sec-t { font-weight: bold; color: #D04A02 !important; border-bottom: 1px solid #D04A02; margin: 8px 0 2px; }
 .cd-content .cd-desc { margin-bottom: 6px; }
 .cd-content .cd-vazio { color: #666 !important; padding: 4px 8px; }
+
+/* ===================== Lista de Chamados (padrão Central 0800) ===================== */
+#content .lc-wrap { padding: 14px 18px; }
+#content .lc-panel { border: 1px solid #A9B8C8; background: #FFFFFF; max-width: 1180px; margin: 0 auto; }
+#content .lc-head { background: #DCE3EA; border-bottom: 1px solid #A9B8C8; padding: 4px 8px; font-weight: bold; color: #1E2F40; }
+#content .lc-body { padding: 8px 10px 10px; }
+#content .lc-filtros { display: flex; align-items: center; gap: 14px; margin: 2px 0 8px; }
+#content .lc-lbl { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: #1E2F40; }
+#content .lc-sel { width: 130px; height: 20px; }
+#content .lc-busca { width: 210px; height: 20px; padding: 0 4px; }
+#content .lc-spacer { flex: 1; }
+#content button.lc-btn { height: 22px; padding: 0 10px; border: 1px solid #9AA6B2; background: linear-gradient(#FFFFFF, #E9EDF1); color: #1E2F40; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+#content button.lc-btn:hover { background: #F2F5F8; }
+#content button.lc-btn-novo { background: #FDDCC4; border-color: #E59A66; color: #6B2C00; font-weight: bold; }
+#content button.lc-btn-novo:hover { background: #FBCBA8; }
+#content .lc-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
+#content .lc-kpi { border: 1px solid #C7CED6; background: #F7F8FA; padding: 4px 8px 5px; }
+#content .lc-kpi-l { color: #3F4F60; font-size: 10px !important; }
+#content .lc-kpi-v { font-size: 17px !important; font-weight: bold; color: #1E2F40; line-height: 1.2; }
+#content table.lc-grid { width: 100%; border-collapse: collapse; border: 1px solid #B9C4CF; }
+#content table.lc-grid th { background: #DCE3EA; color: #1E2F40; text-align: left; font-weight: bold; padding: 4px 6px; border: 1px solid #B9C4CF; }
+#content table.lc-grid td { padding: 4px 6px; border: 1px solid #D5DCE3; vertical-align: top; background: #FFF; }
+#content table.lc-grid tbody tr:nth-child(even) td { background: #F6F8FA; }
+#content table.lc-grid tbody tr:hover td { background: #EEF3F8; }
+#content .lc-link, #content .ct-link { color: #1F4E9A !important; text-decoration: underline; cursor: pointer; }
+#content .lc-nw { white-space: nowrap; }
+#content .lc-serv { font-weight: bold; color: #1A1A1A; }
+#content .lc-trilha { color: #666; font-size: 10px !important; margin-top: 1px; }
+#content .lc-vazio { text-align: center; color: #666; padding: 10px !important; }
+.lc-badge { display: inline-block; padding: 0 5px; border: 1px solid; line-height: 15px; font-size: 10px !important; white-space: nowrap; }
+.lc-badge.sev-baixa, .lc-badge.sev-media { background: #F1F1F1; border-color: #BDBDBD; color: #444; }
+.lc-badge.sev-alta { background: #FFF4D6; border-color: #E0B84E; color: #6B4A00; }
+.lc-badge.sev-critica { background: #FDE2E2; border-color: #E08A8A; color: #8F1D1D; }
+.lc-badge.sla-no, .lc-badge.sla-dentro { background: #E7F5E8; border-color: #8CC59A; color: #1E6B34; }
+.lc-badge.sla-fora { background: #FFF4D6; border-color: #E0B84E; color: #6B4A00; }
+.lc-badge.sla-vencido { background: #FDE2E2; border-color: #E08A8A; color: #8F1D1D; }
+.lc-badge.sla-na, .lc-badge.sla-cancelado { background: #F1F1F1; border-color: #CCC; color: #666; }
+.lc-badge.st-concluido { background: #E7F5E8; border-color: #8CC59A; color: #1E6B34; }
+.lc-badge.st-aberto { background: #E6EEF9; border-color: #8FAAD6; color: #1F3F78; }
+.lc-badge.st-em-andamento { background: #FFF4D6; border-color: #E0B84E; color: #6B4A00; }
+.lc-badge.st-cancelado { background: #F1F1F1; border-color: #BDBDBD; color: #555; }
+.lc-badge.mail-env { background: #E7F5E8; border-color: #8CC59A; color: #1E6B34; }
+.lc-badge.mail-rec { background: #E6EEF9; border-color: #8FAAD6; color: #1F3F78; }
+
+/* ===================== Detalhes / Conclusão do Chamado ===================== */
+#content .ct-wrap { padding: 10px 18px 16px; max-width: 1180px; margin: 0 auto; }
+#content .ct-loading { padding: 20px; color: #555; }
+#content .ct-top { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+#content .ct-top-l { font-weight: bold; font-size: 12px !important; color: #1E2F40; }
+#content .ct-prot { border: 1px solid #9AA6B2; background: #FFF; color: #1F4E9A; padding: 2px 8px; font-weight: bold; letter-spacing: .5px; }
+#content .ct-cols { display: grid; grid-template-columns: minmax(0, 1fr) 228px; gap: 8px; align-items: start; }
+#content .ct-sec, #content .ct-side-p { border: 1px solid #A9B8C8; background: #FFF; margin-bottom: 8px; }
+#content .ct-sec-h { background: #DCE3EA; border-bottom: 1px solid #A9B8C8; padding: 3px 8px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; user-select: none; }
+#content .ct-sec-t { font-weight: bold; color: #1E2F40; display: inline-flex; align-items: center; gap: 5px; }
+#content .ct-car { color: #3F4F60; font-size: 12px !important; line-height: 1; }
+#content .ct-body { padding: 8px 10px; }
+#content .ct-body.closed { display: none; }
+#content table.ct-grid, #content table.ct-form { width: 100%; border-collapse: collapse; }
+#content table.ct-grid td, #content table.ct-form td { border: 1px solid #C7D0D9; padding: 3px 6px; vertical-align: top; word-break: break-word; }
+#content table.ct-grid td.k, #content table.ct-form td.k { background: #DCE3EA; color: #1E2F40; font-weight: bold; width: 18%; white-space: nowrap; }
+#content table.ct-form td.k { width: 30%; white-space: normal; }
+#content table.ct-grid td.v, #content table.ct-form td.v { background: #FFF; color: #1A1A1A; }
+#content table.ct-form tr.ct-grp td { background: #EEF2F6; color: #3F4F60; font-weight: bold; font-style: italic; }
+#content .ct-lbl { margin: 8px 0 2px 30px; color: #1E2F40; }
+#content .ct-box { border: 1px solid #C7D0D9; padding: 5px 7px; background: #FFF; min-height: 18px; line-height: 1.5; }
+#content .ct-desc p { margin: 0 0 4px; }
+#content .ct-vazio, #content .ct-mut { color: #666; }
+#content .ct-mail { border: 1px solid #C7D0D9; padding: 6px 8px; margin-bottom: 8px; background: #FFF; }
+#content .ct-mail-h { display: flex; align-items: center; gap: 8px; }
+#content .ct-mail-ass { font-size: 12px !important; color: #1A1A1A; }
+#content .ct-mail-meta { color: #555; font-size: 10px !important; margin: 3px 0; }
+#content .ct-mail-b { color: #222; line-height: 1.5; margin: 4px 0; white-space: normal; }
+#content .ct-mail-b.full { white-space: pre-wrap; }
+#content .ct-mail-id { color: #888; font-family: Consolas, "Courier New", monospace !important; font-size: 10px !important; margin-top: 4px; }
+#content .ct-side-h { background: #DCE3EA; border-bottom: 1px solid #A9B8C8; padding: 3px 8px; font-weight: bold; color: #1E2F40; }
+#content .ct-side-b { padding: 6px; }
+#content button.ct-act { display: flex; width: 100%; align-items: center; justify-content: center; gap: 5px; height: 22px; margin: 0 0 5px; border: 1px solid #9AA6B2; background: linear-gradient(#FFFFFF, #E9EDF1); color: #1E2F40; cursor: pointer; }
+#content button.ct-act:hover:not([disabled]) { background: #F2F5F8; }
+#content button.ct-act-ok { background: #FDE6D4; border-color: #E5A77A; color: #6B2C00; font-weight: bold; }
+#content button.ct-act-canc { background: #FBE3E3; border-color: #E3A3A3; color: #8F1D1D; }
+#content button.ct-act[disabled] { opacity: .55; cursor: not-allowed; }
+#content .ct-nota { color: #555; font-size: 10px !important; line-height: 1.45; margin-top: 4px; }
+#content .ct-docs { list-style: none; margin: 0; padding: 0; }
+#content .ct-docs li { display: flex; gap: 5px; align-items: flex-start; padding: 2px 0; word-break: break-all; }
+#content .ct-side .cd-checklist { margin: 0; border: none; background: transparent; padding: 0; }
+#content .ct-side .cd-ck-h { flex-direction: column; align-items: flex-start; gap: 2px; font-size: 10px !important; }
+#content .ct-side .cd-ck-h > span:first-child { display: none; }
+#content .ct-side .cd-ck-d { font-size: 10px !important; word-break: break-word; }
+#content .ct-side .cd-ck-inp { width: 100%; }
+#content .ct-side .cd-ck-conf, #content .ct-side .cd-ck-up { flex-wrap: wrap; }
+#content .ct-side .cd-ck-up input[type=file] { width: 100%; font-size: 10px !important; }
