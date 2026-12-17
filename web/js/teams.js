@@ -388,26 +388,55 @@
     ]);
   }
 
-  const EVENTO_LB = { criado: 'Chamado aberto', tramitado: 'Novo trâmite', concluido: 'Chamado concluído', vinculado: 'Chamado vinculado', aprovada: 'Pricing aprovada', alerta: 'Alerta de WIP', alertaDespesas: 'Alerta de Despesas' };
+  const EVENTO_LB = { criado: 'Chamado aberto', tramitado: 'Novo trâmite', concluido: 'Chamado concluído', vinculado: 'Chamado vinculado', aprovada: 'Pricing aprovada', alerta: 'Alerta de WIP', alertaDespesas: 'Alerta de Despesas', pendencia: 'Pendência de compliance' };
+  // Respostas rápidas do Gerente/Sócio para destravar o checklist do chamado.
+  function respostasRapidas(c) {
+    const box = el('div', { class: 'tm-qr', 'data-k': 'respostas-rapidas' });
+    if (c.status === 'Resolvido') {
+      box.appendChild(el('div', { class: 'tm-qr-ok', text: '✓ ' + (c.respondidoPor || '') + ' respondeu: ' + (c.opcaoEscolhida || '') + (c.respondidoEm ? ' (' + c.respondidoEm + ')' : '') }));
+      return box;
+    }
+    if (c.status && c.status !== 'Aguardando resposta') { box.appendChild(el('div', { class: 'tm-sub', text: 'Notificação ' + c.status.toLowerCase() + '.' })); return box; }
+    box.appendChild(el('div', { class: 'tm-qr-t', text: 'Resposta de ' + (c.responsavel || 'Gerente/Sócio') + ':' }));
+    const obs = el('input', { type: 'text', class: 'tm-qr-obs', 'data-k': 'qr-obs', placeholder: 'Justificativa / motivo (opcional)' });
+    box.appendChild(obs);
+    const bts = el('div', { class: 'tm-qr-bts' });
+    (c.opcoes || []).forEach(o => bts.appendChild(el('button', { class: o.id === 'cancelar' ? 'tm-btn-sec' : 'tm-btn-pri', 'data-act': 'qr-' + o.id, text: o.rotulo, onclick: async (e) => {
+      bts.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      try {
+        const r = await API.post('/api/compliance-teams/' + c.ctId + '/responder', { opcao: o.id, motivo: obs.value, por: c.responsavel });
+        toast(r.statusChamado === 'Cancelado' ? 'Chamado #' + c.protocolo + ' cancelado.' : (r.checklistOk ? 'Checklist do chamado #' + c.protocolo + ' liberado para conclusão.' : 'Resposta registrada no chamado #' + c.protocolo + '.'), 'ok');
+        const ativo = S.chats.find(x => x.id === S.ativo); const feed = S.root && S.root.querySelector('.tm-feed');
+        if (ativo && feed) await carregarFeed(ativo, feed);
+      } catch (er) { toast('Erro: ' + er.message, 'err'); bts.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
+    } })));
+    box.appendChild(bts);
+    return box;
+  }
   function cardAdaptativo(c) {
     const card = el('div', { class: 'tm-card', 'data-card': c.protocolo || c.id });
     card.appendChild(el('div', { class: 'tm-card-top' }, [
       el('span', { class: 'tm-card-app', text: 'Central de Solicitações 0800 – PMO' }),
       el('span', { class: 'tm-card-ev ev-' + (c.evento || ''), text: EVENTO_LB[c.evento] || c.evento || '' })
     ]));
-    const linhas = c.tipo === 'despesas'
+    const linhas = c.tipo === 'compliance'
+      ? [['Número do Chamado', '#' + c.protocolo], ['Serviço', c.servico], ['Cliente', c.cliente], ['Código PEP', c.pep]]
+        .concat(c.saldo != null ? [['Valor do contrato', fmtBRL(c.contrato)], ['Saldo a faturar atual', fmtBRL(c.saldo)], ['Valor solicitado na NF', fmtBRL(c.valor)], ['Excedente (Overrun)', fmtBRL(c.excedente)]] : [])
+        .concat([['Pendências', (c.pendencias || []).join(' | ')]])
+      : c.tipo === 'despesas'
       ? [['PEP', c.pep], ['Cliente', c.cliente], ['Total de despesas', fmtBRL(c.totalDespesas)], ['Total ND', fmtBRL(c.totalNd)], ['Total baixado (W.O)', fmtBRL(c.totalWo)], ['Total a faturar', fmtBRL(c.totalAFaturar)], ['Aging', c.aging + ' dias'], ['Ação necessária', c.acao], ['Diagnóstico', c.motivo || '']]
       : c.tipo === 'wip'
       ? [['PEP', c.pep], ['Cliente', c.cliente], ['Saldo WIP', c.saldoFmt], ['Aging', c.aging + ' dias (' + c.faixa + ')'], ['Valor contrato', c.contrato != null ? fmtBRL(c.contrato) : ''], ['Já faturado', fmtBRL(c.faturado)], ['Saldo a faturar', c.saldoFaturar != null ? fmtBRL(c.saldoFaturar) : ''], ['Ação necessária', c.acao], ['Diagnóstico', c.motivo || '']]
       : c.tipo === 'pricing'
       ? [['Pricing Tool', '#' + (c.idExibicao || c.id)], ['Cliente', c.cliente], ['Projeto', c.projeto], ['Valor da proposta', fmtBRL(c.valor)], ['Sócio', c.socio], ['Gerente', c.gerente], ['Chamado', c.protocolo ? '#' + c.protocolo : ''], ['Status', c.status]]
       : [['Número do Chamado', '#' + c.protocolo], ['Título', c.titulo], ['PEP', c.pep], ['Solicitante', c.solicitante], ['Status', c.statusAtual || c.status]];
-    card.appendChild(el('div', { class: 'tm-card-title', text: c.tipo === 'despesas' ? 'Despesas a Faturar — saldo pendente' : c.tipo === 'wip' ? 'Controle de WIP & Aging — saldo não faturado' : c.tipo === 'pricing' ? 'Pricing Tool aprovada' : (c.servico || c.titulo || '') }));
+    card.appendChild(el('div', { class: 'tm-card-title', text: c.tipo === 'compliance' ? 'Checklist de compliance — chamado bloqueado' : c.tipo === 'despesas' ? 'Despesas a Faturar — saldo pendente' : c.tipo === 'wip' ? 'Controle de WIP & Aging — saldo não faturado' : c.tipo === 'pricing' ? 'Pricing Tool aprovada' : (c.servico || c.titulo || '') }));
     const tb = el('div', { class: 'tm-card-facts' });
     linhas.forEach(([k, v]) => { tb.appendChild(el('div', { class: 'tm-fk', text: k })); tb.appendChild(el('div', { class: 'tm-fv' + (k === 'Status' ? ' st' : ''), text: v || '—' })); });
     card.appendChild(tb);
     if (c.tramite) card.appendChild(el('div', { class: 'tm-card-note', text: '“' + c.tramite + '”' }));
     if (c.anexos && c.anexos.length) card.appendChild(el('div', { class: 'tm-anexos' }, c.anexos.map(chipArquivo)));
+    if (c.tipo === 'compliance') card.appendChild(respostasRapidas(c));
     const acts = el('div', { class: 'tm-card-acts' });
     if (c.protocolo) acts.appendChild(el('button', { class: 'tm-btn-pri', 'data-act': 'abrir-chamado', text: 'Abrir Chamado na Central', onclick: () => abrirChamadoCentral(c.protocolo) }));
     if (c.tipo === 'wip') acts.appendChild(el('button', { class: 'tm-btn-sec', text: 'Abrir Controle de WIP', onclick: () => App.navigate('wip') }));

@@ -17,6 +17,7 @@ import { seedBase, normalizarClientes, garantirContatosReais, seedGovernanca } f
 import { initBrasoes } from './brasoes.js';
 import * as SF from './salesforce.js';
 import * as GOV from './governanca.js';
+import * as CT from './compliance-teams.js';
 import { enviarEmailAbertura, enviarEmailConclusao, resumoChamado, normalizarChamados, metaChamado, pricingDoProtocolo, sincronizarGmailChamado, STATUS_ABERTOS } from './chamado-emails.js';
 import * as WipN from './wip-notificacao.js';
 import { gerarTermoAditivoPdf } from './pdf/termo-aditivo.js';
@@ -262,11 +263,11 @@ export async function startServer({ userDataPath } = {}) {
   // ---------- Chamados ----------
   app.get('/api/next-protocolo', (req, res) => res.json({ protocolo: novoProtocolo() }));
 
-  app.post('/api/chamados', async (req, res) => {
-    const b = req.body || {};
+  // Abertura de chamado (usada pela rota e pelos fluxos internos, ex.: Aditivo 05 gerado pelo Teams).
+  async function criarChamadoInterno(b = {}) {
     const servico = getService(b.servicoId);
-    if (!servico) return res.status(400).json({ error: 'Serviço inválido' });
-    if (servico.id === 10) { const e = GOV.validarCce(b.formData || {}); if (e.length) return res.status(400).json({ error: e.join(' ') }); }
+    if (!servico) throw Object.assign(new Error('Serviço inválido'), { status: 400 });
+    if (servico.id === 10) { const e = GOV.validarCce(b.formData || {}); if (e.length) throw Object.assign(new Error(e.join(' ')), { status: 400 }); }
     const protocolo = novoProtocolo();
     const criado = new Date();
     const venc = new Date(criado.getTime() + 10 * 60 * 1000); // +10 min
@@ -298,7 +299,14 @@ export async function startServer({ userDataPath } = {}) {
     // E-mail 1 — confirmação de abertura (Gmail; sem conexão vira .eml). Falha no envio não impede a abertura.
     let email = null;
     try { email = await enviarEmailAbertura(protocolo); } catch (e) { email = { erro: e.message }; console.error('[email abertura]', e.message); }
-    res.json({ protocolo, vencimento_em: venc.toISOString(), email });
+    return { protocolo, vencimento_em: venc.toISOString(), email };
+  }
+  CT.initComplianceTeams({ criarChamado: criarChamadoInterno, dataDir: userDataPath || path.join(process.cwd(), 'data') });
+  app.post('/api/chamados/:protocolo/teams-notificar', (req, res) => { try { res.json(CT.notificar(req.params.protocolo, req.body || {})); } catch (e) { res.status(e.status || 500).json({ error: e.message }); } });
+  app.get('/api/chamados/:protocolo/teams', (req, res) => res.json(CT.registros(req.params.protocolo)));
+  app.post('/api/compliance-teams/:id/responder', async (req, res) => { try { res.json(await CT.responder(req.params.id, req.body || {})); } catch (e) { res.status(e.status || 500).json({ error: e.message }); } });
+  app.post('/api/chamados', async (req, res) => {
+    try { res.json(await criarChamadoInterno(req.body || {})); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   });
 
   app.get('/api/chamados', (req, res) => {
@@ -359,6 +367,7 @@ export async function startServer({ userDataPath } = {}) {
     if (!ch) return res.status(404).json({ error: 'Chamado não encontrado' });
     try {
       const out = GOV.complianceChamado(ch);
+      out.teams = CT.registros(ch.protocolo);
       const f = safeJson(ch.form_data);
       out.assuntoPadrao = `[BS Finanças • ${ch.protocolo}] ${ch.servico_nome} | ${f.cliente || '—'} | PEP: ${f.numeroPep || f.codigoPep || f.elementoCustoPep || '(gerado na conclusão)'}`;
       res.json(out);
@@ -376,7 +385,7 @@ export async function startServer({ userDataPath } = {}) {
     if (v) f[b.campo] = v; else delete f[b.campo];
     db.prepare('UPDATE chamados SET form_data=? WHERE protocolo=?').run(JSON.stringify(f), ch.protocolo);
     db.prepare('INSERT INTO timeline (protocolo,ts,tipo,descricao) VALUES (?,?,?,?)').run(ch.protocolo, nowBR(), 'checklist', v ? 'Checklist: parcela/evento confirmado — ' + v : 'Checklist: confirmação de parcela removida');
-    res.json(GOV.complianceChamado(db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(ch.protocolo)));
+    res.json({ ...GOV.complianceChamado(db.prepare('SELECT * FROM chamados WHERE protocolo=?').get(ch.protocolo)), teams: CT.registros(ch.protocolo) });
   });
   // Anexo do chamado enviado pelo analista (ex.: e-mail de aprovação de Risk & Independence).
   app.post('/api/chamados/:protocolo/anexos', (req, res) => {

@@ -1189,3 +1189,9 @@ html body #content .cd-content button.cd-enviar-pdf, html body #content .cd-cont
 #content .ct-wrap .lc-link, #content .ct-wrap .ct-link, #content .lc-wrap .lc-link { color: #1F4E78 !important; }
 #content .lc-wrap button.lc-btn-novo, #content .ct-wrap button.ct-act-ok { background: linear-gradient(180deg, #FFFFFF 0%, #FBDCC6 100%) !important; border-color: #C98A5C !important; color: #7A3300 !important; }
 #content .ct-wrap button.ct-act-canc { background: linear-gradient(180deg, #FFFFFF 0%, #F6DADA 100%) !important; border-color: #C08A8A !important; color: #8F1D1D !important; }
+/* Checklist: resolução via Teams */
+.cd-ck-tbts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+#content .ct-wrap .cd-ck-tbts button { width: auto; height: 20px; padding: 0 6px; font-size: 10px !important; }
+.cd-ck-teams { margin-top: 3px; padding: 2px 5px; border: 1px solid #B5C2D0; font-size: 10px !important; }
+.cd-ck-teams.wait { background: #F3F6FA; color: #1F4E78; }
+.cd-ck-teams.ok { background: #E7F5E8; border-color: #8CC59A; color: #1E6B34; }

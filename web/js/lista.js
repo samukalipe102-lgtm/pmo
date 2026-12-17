@@ -221,6 +221,9 @@
     // ---- Coluna lateral: Ações do protocolo ----
     const bConcluir = el('button', { class: 'ct-act ct-act-ok', 'data-act': 'concluir-chamado', html: ico.ok + ' Concluir chamado', onclick: () => { if (!bConcluir.disabled) openConcluirModal(ch, root, protocolo); } });
     const bResp = el('button', { class: 'ct-act', 'data-act': 'responder', html: ico.mail + ' Responder Solicitante via Gmail', onclick: () => openResponderModal(ch, root, protocolo) });
+    const pessoas = { gerente: rs.gerente, socio: rs.socio };
+    const bTeams = el('button', { class: 'ct-act', 'data-act': 'notificar-teams', html: ico.mail + ' Notificar via Teams', onclick: () => { if (!bTeams.disabled) notificarTeams(protocolo, null, () => renderDetail(root, protocolo)); } });
+    if (!aberto) bTeams.disabled = true;
     const bAtual = el('button', { class: 'ct-act', 'data-act': 'atualizar', html: ico.reload + ' Atualizar', onclick: async () => {
       try { const r = await API.post('/api/chamados/' + protocolo + '/sync-gmail', {}); toast(r.modo === 'gmail' ? (r.novos ? r.novos + ' nova(s) mensagem(ns) do Gmail.' : 'Nenhuma resposta nova no Gmail.') : 'Protocolo atualizado (Gmail desconectado: sem sincronização).', 'ok'); }
       catch (e) { toast('Erro ao sincronizar o Gmail: ' + e.message, 'err'); }
@@ -228,16 +231,27 @@
     } });
     const bCanc = el('button', { class: 'ct-act ct-act-canc', 'data-act': 'cancelar-chamado', html: ico.x + ' Cancelar chamado', onclick: () => { if (!bCanc.disabled) openCancelarModal(ch, root, protocolo); } });
     if (!aberto) { bConcluir.disabled = true; bCanc.disabled = true; bConcluir.title = 'Chamado ' + String(ch.status).toLowerCase() + '.'; }
-    side.appendChild(painelLateral('Ações do protocolo', [bConcluir, bResp, bAtual, bCanc,
+    side.appendChild(painelLateral('Ações do protocolo', [bConcluir, bResp, bTeams, bAtual, bCanc,
       el('div', { class: 'ct-nota', text: 'A conclusão valida o checklist obrigatório, registra o resultado no protocolo, gera os documentos oficiais, atualiza os saldos (SAP, WIP e Despesas a Faturar) e envia o e-mail de conclusão com o PDF anexado. Respostas adicionais ao solicitante são redigidas e enviadas manualmente pelo operador.' })], 'acoes'));
 
     // Checklist de compliance (trava o Concluir enquanto houver pendência).
     if (aberto) {
       const ck = el('div', { class: 'cd-checklist', 'data-k': 'checklist' }, [el('div', { class: 'cd-ck-h', text: 'Carregando...' })]);
       side.appendChild(painelLateral('Checklist de compliance', [ck], 'checklist-p'));
+      let assinatura = null, timer = null;
       const aplicar = (cmp) => {
-        pintarChecklist(ck, cmp, protocolo, () => API.get('/api/chamados/' + protocolo + '/compliance').then(aplicar));
+        const sig = JSON.stringify((cmp.teams || []).map(r => [r.id, r.status]));
+        // Resposta chegou pelo Teams (opção aplicada no chamado): recarrega a tela inteira (status, descrição, formulário).
+        if (assinatura !== null && sig !== assinatura) { clearInterval(timer); renderDetail(root, protocolo); return; }
+        assinatura = sig;
+        pintarChecklist(ck, cmp, protocolo, () => renderDetail(root, protocolo), pessoas);
         const trav = cmp.bloqueios.length > 0;
+        bTeams.disabled = !trav;
+        bTeams.title = trav ? 'Enviar as pendências do checklist ao Gerente/Sócio no Teams' : 'Checklist sem pendências';
+        if (!timer && (cmp.teams || []).some(r => r.status === 'Aguardando resposta')) timer = setInterval(() => {
+          if (!document.body.contains(ck)) { clearInterval(timer); return; }
+          API.get('/api/chamados/' + protocolo + '/compliance').then(aplicar).catch(() => {});
+        }, 4000);
         bConcluir.disabled = trav;
         bConcluir.title = trav ? 'Bloqueado: ' + cmp.bloqueios.length + ' pendência(s) no checklist de compliance' : 'Concluir chamado';
       };
@@ -302,7 +316,22 @@
 
   // Checklist de Validação & Compliance: itens ✔/⛔ com ações (anexar comprovante / confirmar parcela).
   const lerArquivo = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
-  function pintarChecklist(box, cmp, protocolo, recarregar) {
+  // Teams: notificar o Gerente/Sócio sobre a pendência e abrir a conversa.
+  async function notificarTeams(protocolo, item, recarregar) {
+    try {
+      const r = await API.post('/api/chamados/' + protocolo + '/teams-notificar', item ? { item } : {});
+      toast('Pendência enviada no Teams para ' + [r.gerente, r.socio].filter(Boolean).join(' e ') + '. Aguardando a resposta.', 'ok');
+      recarregar && recarregar();
+    } catch (e) { toast('Erro: ' + e.message, 'err'); }
+  }
+  async function abrirChatTeams(nome) {
+    if (!nome) { toast('Gerente/Sócio do PEP não identificado.', 'err'); return; }
+    try { const c = await API.post('/api/teams/chats', { nome }); App.navigate('teams', { chatId: c.id }); } catch (e) { toast('Erro: ' + e.message, 'err'); }
+  }
+  function registroTeamsDoItem(cmp, id) {
+    return (cmp.teams || []).find(r => ['Aguardando resposta', 'Resolvido'].includes(r.status) && (r.itens || []).some(i => i.id === id));
+  }
+  function pintarChecklist(box, cmp, protocolo, recarregar, pessoas = {}) {
     box.innerHTML = '';
     const itens = cmp.checklist || [];
     const pend = cmp.bloqueios.length;
@@ -331,6 +360,17 @@
           try { await API.post('/api/chamados/' + protocolo + '/checklist', { campo: i.confirmar, valor: inp.value }); toast('Parcela / evento confirmado.', 'ok'); recarregar(); } catch (e) { toast('Erro: ' + e.message, 'err'); }
         } });
         acoes.push(el('span', { class: 'cd-ck-conf' }, [inp, b]));
+      }
+      const reg = registroTeamsDoItem(cmp, i.id);
+      if (reg) acoes.push(el('div', { class: 'cd-ck-teams ' + (reg.status === 'Resolvido' ? 'ok' : 'wait'), 'data-k': 'ck-teams' }, [document.createTextNode(reg.status === 'Resolvido'
+        ? '✓ Resposta do Teams: ' + reg.respondidoPor + ' escolheu "' + ((reg.opcoes || []).find(o => o.id === reg.opcao) || {}).rotulo + '" em ' + reg.respondidoEm
+        : '💬 Notificado no Teams em ' + reg.notificadoEm + ' — aguardando resposta de ' + [reg.gerente, reg.socio].filter(Boolean).join(' / '))]));
+      if (!i.ok && cmp.aberto !== false) {
+        const chatDe = (reg && (reg.gerente || reg.socio)) || pessoas.gerente || pessoas.socio;
+        acoes.push(el('div', { class: 'cd-ck-tbts' }, [
+          el('button', { type: 'button', class: 'btn btn-classic', 'data-act': 'ck-teams-notificar', text: 'Notificar Sócio/Gerente via Teams', onclick: () => notificarTeams(protocolo, i.id, recarregar) }),
+          el('button', { type: 'button', class: 'btn btn-classic', 'data-act': 'ck-teams-chat', text: 'Abrir chat', onclick: () => abrirChatTeams(chatDe) })
+        ]));
       }
       ul.appendChild(el('li', { class: 'cd-ck-item ' + (i.ok ? 'ok' : 'bad'), 'data-ck': i.id }, [
         el('span', { class: 'cd-ck-ico', text: i.ok ? '✔' : '⛔' }),
@@ -377,7 +417,7 @@
       govBox.innerHTML = '';
       const ck = el('div', { class: 'cd-checklist' });
       govBox.appendChild(ck);
-      pintarChecklist(ck, cmp, protocolo, carregarCompliance);
+      pintarChecklist(ck, cmp, protocolo, carregarCompliance, { gerente: ch.resumo && ch.resumo.gerente, socio: ch.resumo && ch.resumo.socio });
       if (cmp.servicoId === 6 && cmp.exigePo) {
         const po = el('input', { type: 'text', 'data-k': 'numeroPO', value: cmp.po || cmp.poPadrao || '', style: 'width:220px;' });
         extra.numeroPO = po;
