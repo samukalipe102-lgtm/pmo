@@ -10,6 +10,7 @@ import { prestadorPara } from './empresas.js';
 import { sincronizarLancamentos, lancamentosPorPep, textoHistorico, resolverPepWip } from './lancamentos.js';
 import { completarComCliente, tomadorNfse } from './cliente-cadastro.js';
 import { RETENCOES } from './pdf/nfse.js';
+import { vincularClienteDoPep } from './pdf/identificacao.js';
 
 export const STATUS_INDEPENDENCIA = ['Unrestricted', 'Restricted - Audit Client', 'SEC Restricted'];
 export const TETO_PRE_PROJETO_HORAS = 40;
@@ -201,7 +202,7 @@ const brl2 = (v) => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFr
 
 export function complianceChamado(ch) {
   const db = getDb();
-  const f = completarComCliente({ ...safe(ch.form_data) });
+  const f = completarComCliente(vincularClienteDoPep({ ...safe(ch.form_data) }));
   const out = { servicoId: ch.servico_id, alertas: [], bloqueios: [], checklist: [] };
   const item = (id, texto, ok, detalhe, extra = {}) => out.checklist.push({ id, texto, ok: !!ok, detalhe: detalhe || '', obrigatorio: true, ...extra });
   const cli = govCliente(f.cliente);

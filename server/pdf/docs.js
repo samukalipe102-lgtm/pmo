@@ -2,6 +2,7 @@
 // pré-existentes, enviados pelo Gerente/Sócio). NUNCA usam o cabeçalho "Central 0800".
 // Design corporativo profissional, sem caixas vazias, com word-wrap e margens 15-20mm.
 import PDFDocument from 'pdfkit';
+import { completarIdentificacao } from './identificacao.js';
 
 const MARGIN = 54; // ~19mm
 
@@ -207,20 +208,27 @@ function exSecao(d, y, texto) {
 }
 // Grade de campos (células com borda): cada célula = rótulo pequeno + valor. cells: [{label,value,span}]
 function exInfoGrid(d, y, cells) {
-  const w = EXW(d), col = w / 4, rh = 30;
-  let x = EXM, yy = y, usados = 0;
-  cells.forEach((c) => {
-    const span = c.span || 1;
-    const cw = col * span;
-    if (usados + span > 4) { usados = 0; x = EXM; yy += rh; }
-    d.rect(x, yy, cw, rh).lineWidth(0.8).strokeColor(EX.borda).stroke();
-    d.font('Helvetica-Bold').fontSize(7).fillColor(EX.cinza).text(String(c.label).toUpperCase(), x + 7, yy + 5, { width: cw - 14 });
-    d.font('Helvetica-Bold').fontSize(9).fillColor(EX.texto).text(val(c.value), x + 7, yy + 15, { width: cw - 14, lineBreak: false, height: 11 });
-    x += cw; usados += span;
+  const w = EXW(d), col = w / 4;
+  // Agrupa as células em linhas de 4 colunas; a altura da linha cresce para o valor caber inteiro (quebra de linha).
+  const linhas = []; let atual = [], usados = 0;
+  cells.forEach((c) => { const span = c.span || 1; if (usados + span > 4) { linhas.push(atual); atual = []; usados = 0; } atual.push(c); usados += span; });
+  if (atual.length) linhas.push(atual);
+  let yy = y;
+  linhas.forEach((ln) => {
+    d.font('Helvetica-Bold').fontSize(8.5);
+    const rh = Math.max(30, ...ln.map(c => 18 + d.heightOfString(val(c.value), { width: col * (c.span || 1) - 14 })));
+    let x = EXM;
+    ln.forEach((c) => {
+      const cw = col * (c.span || 1);
+      d.rect(x, yy, cw, rh).lineWidth(0.8).strokeColor(EX.borda).stroke();
+      d.font('Helvetica-Bold').fontSize(7).fillColor(EX.cinza).text(String(c.label).toUpperCase(), x + 7, yy + 5, { width: cw - 14, lineBreak: false, height: 9 });
+      d.font('Helvetica-Bold').fontSize(8.5).fillColor(EX.texto).text(val(c.value), x + 7, yy + 15, { width: cw - 14 });
+      x += cw;
+    });
+    yy += rh;
   });
   d.fillColor('#000');
-  const linhas = Math.ceil((cells.reduce((s, c) => s + (c.span || 1), 0)) / 4);
-  return y + linhas * rh + 12;
+  return yy + 12;
 }
 // Tabela dinâmica: cabeçalho preto, zebra, rodapé laranja (total). cols:[{t,w,num}], rows:[[...]], foot:[...]
 function exTabela(d, y, cols, rows, foot) {
@@ -299,6 +307,7 @@ function exRodape(d) {
 // Monta o documento executivo completo. opts define título/badge/parecer/tabela da Seção 2.
 // ctx carrega os dados reais (cliente, bp, cnpj, pep, empresa, etc.).
 async function docExecutivo(ctx, opts = {}) {
+  ctx = completarIdentificacao(ctx);   // Seção 1 sempre a partir do SQLite (PEP/Cliente/Empresa/Filial)
   const d = docEx();
   const remNome = ctx.parceiro || ctx.socio || ctx.gerente || 'Responsável PwC';
   const remEmail = ctx.socioEmail || ctx.gerenteEmail || emailCorpPdf(remNome);
@@ -335,8 +344,7 @@ async function docExecutivo(ctx, opts = {}) {
   return render(d);
 }
 function emailCorpPdf(nome) { return String(nome || 'responsavel').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@corp.com.br'; }
-// Formata o Código BP sempre como "(BP-XXXXXX, Nome do Cliente)".
-// Normaliza o BP para 5 dígitos (remove prefixo legado "BP-", pad/trunca p/ 5) e formata "(XXXXX, Nome)".
+// Normaliza o BP para 5 dígitos e formata "XXXXX, Razão Social".
 function bpDigitos(bp) {
   if (bp == null || String(bp).trim() === '') return null;
   const num = String(bp).replace(/\D/g, '');
@@ -346,7 +354,7 @@ function bpDigitos(bp) {
 function bpNome(bp, cliente) {
   const b = bpDigitos(bp);
   if (!b && !cliente) return '—';
-  if (b && cliente) return `(${b}, ${cliente})`;
+  if (b && cliente) return `${b}, ${cliente}`;
   return b || cliente;
 }
 

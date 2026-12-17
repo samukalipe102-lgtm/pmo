@@ -19,6 +19,7 @@ import { aplicarStatusCascata } from './sap.js';
 import { emailDe as emailLideranca } from './lideranca-data.js';
 import { registrarLancamento } from './lancamentos.js';
 import { resumoChamado } from './chamado-emails.js';
+import { completarIdentificacao, vincularClienteDoPep } from './pdf/identificacao.js';
 
 const nowBR = () => new Date().toLocaleString('pt-BR');
 
@@ -274,6 +275,7 @@ export async function concluirChamado(protocolo, opts = {}) {
 
   // Cadastro do cliente (CNPJ, grupo, indústria, endereço, contatos) completa os campos vazios
   // de TODOS os anexos gerados nesta conclusão.
+  vincularClienteDoPep(f);
   completarComCliente(f);
   salvarCliente(f);
   // Checklist de Validação & Compliance (02 valida dentro do próprio bloco, após completar os dados da abertura).
@@ -483,10 +485,11 @@ export async function concluirChamado(protocolo, opts = {}) {
     resultado.valorBaixado = v;
     resultado.codigoPep = resultado.codigoPep || cod;
     resultado.tipoBaixa = f.motivoBaixa === 'WIP não faturável' || f.tipoBaixa === 'WIP' ? 'WIP não faturável (horas)' : 'Despesas';
+    const idt = completarIdentificacao({ ...f });   // cliente/sócio/gerente/projeto do PEP no SQLite
     anexos.push({ filename: `Comprovante_Baixa_WriteOff_${protocolo}.pdf`, mime: 'application/pdf',
-      content: await docs.docGenerico({ ...f, protocolo }, { titulo: 'Comprovante de Baixa — Write-Off (WO)', subtitulo: f.cliente || '', linhas: [
-        ['Chamado BS Finanças', '#' + protocolo], ['Número do Projeto', f.numeroProjeto || String(cod).split(/-[BI]\./)[0]], ['Código do PEP', cod],
-        ['Cliente', f.cliente || '-'], ['Sócio', f.socio || '-'], ['Gerente', f.gerente || '-'],
+      content: await docs.docGenerico({ ...f, protocolo, titulo: servico.nome }, { titulo: 'Comprovante de Baixa — Write-Off (WO)', subtitulo: idt.cliente || '', linhas: [
+        ['Chamado BS Finanças', '#' + protocolo], ['Número do Projeto', idt.projeto || '-'], ['Código do PEP', idt.pep || cod],
+        ['Cliente', idt.cliente || '-'], ['Sócio', idt.socio || '-'], ['Gerente', idt.gerente || '-'],
         ['Tipo de baixa', resultado.tipoBaixa], ['Natureza', f.naturezaDespesa || '-'], ['Motivo', f.motivoBaixa || '-'],
         ['Valor baixado', 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2 })], ['Justificativa', f.justificativa || '-'],
         ['Baixado em', nowBR()], ['Status', 'WRITE-OFF CONCLUÍDO']
@@ -515,7 +518,7 @@ export async function concluirChamado(protocolo, opts = {}) {
       .concat(Object.entries(resultado).filter(([k]) => !['protocolo', 'servicoId', 'dataHora'].includes(k) && resultado[k] != null && typeof resultado[k] !== 'object').map(([k, v]) => [k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()), String(v)]))
       .concat([['Concluído em', resultado.dataHora], ['Status', 'CONCLUÍDO']]);
     anexos.push({ filename: `Comprovante_Conclusao_${protocolo}.pdf`, mime: 'application/pdf',
-      content: await docs.docGenerico({ ...f, protocolo, parecer: opts.parecer || undefined }, { titulo: 'Comprovante de Conclusão — ' + servico.nome, subtitulo: rs.cliente.nome || '', linhas }) });
+      content: await docs.docGenerico({ ...f, protocolo, titulo: servico.nome, parecer: opts.parecer || undefined }, { titulo: 'Comprovante de Conclusão — ' + servico.nome, subtitulo: rs.cliente.nome || '', linhas }) });
   }
 
   // Razão de lançamentos (06/07/08): abate WIP / despesas do PEP uma única vez por protocolo.
